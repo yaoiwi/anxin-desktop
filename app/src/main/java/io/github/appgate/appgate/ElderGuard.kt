@@ -11,7 +11,7 @@ import javax.crypto.spec.PBEKeySpec
  * 设计约束：
  *  - 零 root / 零 Xposed / 零网络依赖，没 root 的手机上桌面照常完整可用；
  *  - PIN 哈希单独存 SharedPreferences（不进 Config JSON，避免导出配置/发给 hook 进程时泄露）；
- *  - 永不锁死用户：只保护「进入 AppGate 子女设置」，不拦截「返回原桌面」和紧急拨号。
+ *  - 不锁死用户：只保护「进入安心桌面子女设置」，不拦截家人页、求助页和紧急拨号；退出出口在子女设置与系统默认桌面设置里。
  */
 object ElderGuard {
     // 内置动作磁贴的 key（用 @ 前缀与普通包名区分）

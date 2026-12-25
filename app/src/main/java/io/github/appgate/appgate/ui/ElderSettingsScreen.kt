@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -121,6 +122,7 @@ fun ElderSettingsScreen() {
             modifier = Modifier
                 .fillMaxSize()
                 .background(SettingsBg)
+                .safeDrawingPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 18.dp),
         ) {
@@ -173,6 +175,12 @@ fun ElderSettingsScreen() {
                         title = "预览长辈桌面",
                         summary = "先看看长辈看到的界面长什么样",
                         onClick = { context.startActivity(Intent(context, ElderHomeActivity::class.java)) },
+                    )
+                    SectionDivider()
+                    ActionRow(
+                        title = "返回系统桌面",
+                        summary = "临时切回手机原来的桌面；该出口放在这里，避免老人首屏误触离开",
+                        onClick = { returnToOriginalLauncher(context) },
                     )
                 }
             }
@@ -271,7 +279,7 @@ fun ElderSettingsScreen() {
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 if (pinEnabled) "进本设置页需先输密码；5 分钟内免重复输，连错 5 次锁定 1 分钟"
-                                else "开启后防止老人误改设置；长辈桌面与「返回原桌面」永不受影响",
+                                else "开启后防止老人误改设置；长辈桌面本身不设密码，老人正常使用不受影响",
                                 fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                             )
                         }

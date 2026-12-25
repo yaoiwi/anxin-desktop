@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import io.github.appgate.appgate.ui.ElderSettingsScreen
 import io.github.appgate.appgate.ui.PinGate
+import io.github.appgate.appgate.ui.enableElderEdgeToEdge
 
 /**
  * 「安心桌面」子女设置入口：应用图标、桌面右上角「子女设置」都进这里。
@@ -17,6 +18,7 @@ import io.github.appgate.appgate.ui.PinGate
 class ElderSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableElderEdgeToEdge()
         setContent {
             PinGate {
                 Box(Modifier.fillMaxSize()) {

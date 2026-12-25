@@ -53,7 +53,7 @@ fun ElderPinEditDialog(onSaved: () -> Unit, onDismiss: () -> Unit) {
             Text("设置子女密码（PIN）", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             Text(
-                "4~8 位数字。设置后进入「安心桌面」子女设置需输此密码；长辈桌面本身不受影响，「返回原桌面」也永远可直接点。",
+                "4~8 位数字。设置后进入「安心桌面」子女设置需输此密码；长辈桌面本身不受影响，老人正常使用不需要输入。需要切回系统桌面时，可在「子女设置 → 桌面 → 返回系统桌面」操作。",
                 fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(12.dp))

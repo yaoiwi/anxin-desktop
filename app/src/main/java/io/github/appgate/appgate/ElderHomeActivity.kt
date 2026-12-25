@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
 import io.github.appgate.appgate.ui.ElderHomeScreen
+import io.github.appgate.appgate.ui.enableElderEdgeToEdge
 import java.io.File
 
 /**
@@ -22,6 +23,7 @@ class ElderHomeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableElderEdgeToEdge()
         reload()
         setContent {
             ElderHomeScreen(

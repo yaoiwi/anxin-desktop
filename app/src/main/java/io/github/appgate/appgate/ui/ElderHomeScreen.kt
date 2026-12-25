@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -77,8 +78,10 @@ import java.util.Locale
  *      1) 家人页（乐龄桌面 / BaldPhone）：大头像卡片，点一下进拨号盘；
  *      2) 紧急求助（BaldPhone / Senioren）：左下角长按 2 秒进入，120/110/119 + 家人快速拨号；
  *      3) 三档字号（工信部适老化规范）：标准 / 大 / 特大，只改长辈桌面；
- *  - 永不锁死：底部常驻「紧急求助」与「返回原桌面」；PIN 只挡子女设置。
+ *  - 底部常驻「紧急求助」（长按 2 秒）与「家人」；不把「返回原桌面」放在首屏，避免老人误触离开。
+ *    需要切回系统桌面时，在「子女设置 → 桌面 → 返回系统桌面」里操作。
  *  - 不申请通讯录/通话权限：家人通过系统选择器逐个挑；拨号一律 ACTION_DIAL，由老人按绿色拨号键。
+ *  - 顶部使用 safeDrawingPadding 避开状态栏、挖孔与手势条。
  */
 
 private const val SOS_HOLD_MS = 2_000L
@@ -173,27 +176,30 @@ fun ElderHomeScreen(
 
     MiuixTheme(controller = remember { ThemeController(colorSchemeMode = ColorSchemeMode.Light) }) {
         Box(modifier = Modifier.fillMaxSize().background(ElderBg)) {
-            when (overlay) {
-                HomeOverlay.FAMILY -> FamilyOverlay(
-                    contacts = contacts,
-                    fontTier = fontTier,
-                    onDial = { dialPhone(context, it) },
-                    onBack = closeOverlay,
-                )
-                HomeOverlay.SOS -> SosOverlay(
-                    contacts = contacts,
-                    fontTier = fontTier,
-                    onDial = { dialPhone(context, it) },
-                    onBack = closeOverlay,
-                )
-                HomeOverlay.NONE -> HomeContent(
-                    configuredTiles = configuredTiles,
-                    fontTier = fontTier,
-                    refreshTick = refreshTick,
-                    onOpenFamily = { openOverlay(HomeOverlay.FAMILY) },
-                    onOpenSos = { openOverlay(HomeOverlay.SOS) },
-                    onRefreshTiles = onRefreshTiles,
-                )
+            // 内容统一避开状态栏、挖孔、手势条；外层背景仍铺满全屏
+            Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+                when (overlay) {
+                    HomeOverlay.FAMILY -> FamilyOverlay(
+                        contacts = contacts,
+                        fontTier = fontTier,
+                        onDial = { dialPhone(context, it) },
+                        onBack = closeOverlay,
+                    )
+                    HomeOverlay.SOS -> SosOverlay(
+                        contacts = contacts,
+                        fontTier = fontTier,
+                        onDial = { dialPhone(context, it) },
+                        onBack = closeOverlay,
+                    )
+                    HomeOverlay.NONE -> HomeContent(
+                        configuredTiles = configuredTiles,
+                        fontTier = fontTier,
+                        refreshTick = refreshTick,
+                        onOpenFamily = { openOverlay(HomeOverlay.FAMILY) },
+                        onOpenSos = { openOverlay(HomeOverlay.SOS) },
+                        onRefreshTiles = onRefreshTiles,
+                    )
+                }
             }
         }
     }
@@ -256,7 +262,7 @@ private fun HomeContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp),
     ) {
         // 顶部：大时钟日期 + 子女设置入口（点进去经 ElderSettingsActivity 的 PIN 门）
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -313,7 +319,7 @@ private fun HomeContent(
 
         Spacer(Modifier.height(12.dp))
 
-        // 底部常驻安全区：紧急求助（长按 2 秒）+ 返回原桌面（永不禁用、永不隐藏）
+        // 底部常驻操作：紧急求助（长按 2 秒）+ 家人（进入大头像联系人页）
         val buttonHeight = bigButtonHeightDp(fontTier)
         val sosWidth = when (ElderFontTier.clamp(fontTier)) {
             ElderFontTier.XLARGE -> 128.dp
@@ -331,10 +337,10 @@ private fun HomeContent(
             )
             Spacer(Modifier.width(12.dp))
             BigActionButton(
-                text = "返回原桌面",
+                text = "家人",
                 fontTier = fontTier,
                 modifier = Modifier.weight(1f),
-                onClick = { returnToOriginalLauncher(context) },
+                onClick = onOpenFamily,
             )
         }
     }
