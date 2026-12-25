@@ -150,4 +150,55 @@ class WeChatAutomationLogicTest {
         val onlyOld = listOf(WeChatUiLogic.MenuTarget("视频通话", "[700,1500][900,1600]"))
         assertTrue(WeChatUiLogic.filterFreshMenuTargets(onlyOld, "视频通话", "[700,1500][900,1600]").isEmpty())
     }
+
+    @Test
+    fun `v0_7_5_搜索入口可容忍非精确占位文案`() {
+        assertTrue(WeChatUiLogic.matchesSearchEntryLoose("搜索", null))
+        assertTrue(WeChatUiLogic.matchesSearchEntryLoose("搜索内容", null))
+        assertTrue(WeChatUiLogic.matchesSearchEntryLoose(" 搜索聊天记录 ", null))
+        assertTrue(WeChatUiLogic.matchesSearchEntryLoose(null, "点这里搜索"))
+        assertFalse(WeChatUiLogic.matchesSearchEntryLoose("微信", "通讯录"))
+        assertFalse(WeChatUiLogic.matchesSearchEntryLoose(null, null))
+        assertFalse(WeChatUiLogic.matchesSearchEntryLoose("", ""))
+    }
+
+    @Test
+    fun `v0_7_5_搜索页提交项识别_不把正文误判成搜索`() {
+        assertTrue(WeChatUiLogic.isSearchSubmitLabel("搜索「妈妈」", "妈妈"))
+        assertTrue(WeChatUiLogic.isSearchSubmitLabel("搜索“妈妈”", "妈妈"))
+        assertTrue(WeChatUiLogic.isSearchSubmitLabel("搜索 妈妈", "妈妈"))
+        assertTrue(WeChatUiLogic.isSearchSubmitLabel("搜索妈妈", "妈妈"))
+        assertFalse(WeChatUiLogic.isSearchSubmitLabel("搜索", "妈妈"))
+        assertFalse(WeChatUiLogic.isSearchSubmitLabel("聊天记录里提到妈妈", "妈妈"))
+        assertFalse(WeChatUiLogic.isSearchSubmitLabel("搜索公众号", "妈妈"))
+        assertFalse(WeChatUiLogic.isSearchSubmitLabel(null, "妈妈"))
+        assertFalse(WeChatUiLogic.isSearchSubmitLabel("搜索妈妈", "  "))
+    }
+
+    @Test
+    fun `v0_7_5_最常使用等标题不再当成非联系人分区拦截`() {
+        assertNull(WeChatUiLogic.sectionKindOf("最常使用"))
+        assertNull(WeChatUiLogic.sectionKindOf("搜索指定内容"))
+        assertEquals(WeChatUiLogic.SECTION_OTHER, WeChatUiLogic.sectionKindOf("聊天记录"))
+        assertEquals(WeChatUiLogic.SECTION_CONTACTS, WeChatUiLogic.sectionKindOf("联系人"))
+    }
+
+    @Test
+    fun `v0_7_5_无障碍服务组件类名保持微信兼容值`() {
+        assertEquals(
+            "com.google.android.accessibility.selecttospeak.SelectToSpeakService",
+            WeChatCallLauncher.ACCESSIBILITY_SERVICE_CLASS,
+        )
+        assertTrue(WeChatCallLauncher.ACCESSIBILITY_SERVICE_CLASS.endsWith("SelectToSpeakService"))
+    }
+
+    @Test
+    fun `v0_7_5_拨出中识别覆盖更多微信提示文案`() {
+        assertTrue(WeChatUiLogic.isInCall(listOf("等待对方接听")))
+        assertTrue(WeChatUiLogic.isInCall(listOf("正在等待对方接受邀请")))
+        assertTrue(WeChatUiLogic.isInCall(listOf("邀请对方中")))
+        assertTrue(WeChatUiLogic.isInCall(listOf("对方忙线中")))
+        assertTrue(WeChatUiLogic.isInCall(listOf("正在呼叫")))
+        assertFalse(WeChatUiLogic.isInCall(listOf("语音通话", "视频通话")))
+    }
 }

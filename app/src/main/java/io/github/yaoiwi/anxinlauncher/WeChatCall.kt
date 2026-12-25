@@ -30,7 +30,11 @@ object WeChatUiLogic {
     val ATTACH_PANEL_HINTS = setOf("相册", "拍摄", "位置", "红包", "转账", "收藏", "个人名片")
 
     /** 进入微信 VoIP 通话页后出现的特征词（只用于判断成功并停止自动化，绝不点击挂断/取消） */
-    val IN_CALL_MARKERS = listOf("挂断", "正在呼叫", "等待对方接受", "正在接通", "取消呼叫")
+    val IN_CALL_MARKERS = listOf(
+        "挂断", "正在呼叫", "等待对方接受", "正在接通", "取消呼叫",
+        // v0.7.5：不同微信版本的拨出中提示
+        "等待对方接听", "正在等待对方", "邀请对方中", "等待对方加入", "对方忙线中", "对方已拒绝",
+    )
 
     val SEARCH_LABELS = listOf("搜索")
     val CONTACTS_TAB_LABELS = listOf("通讯录")
@@ -172,13 +176,34 @@ object WeChatUiLogic {
     /**
      * 搜索结果页其他分区标题（明确属于这些分区的同名项不自动点，避免把聊天记录里的同名条目当联系人）。
      * 只纳入微信搜索页常见的分组名，宁缺毋滥：识别不到分组时仍按原有「取最靠上」逻辑。
+     * v0.7.5：去掉「最常使用」「搜索指定内容」——它们可能出现在联系人上方或搜索空态里，
+     * 误当成非联系人分区会把真正的联系人条目也拦掉。
      */
     val OTHER_SECTION_TITLES = setOf(
-        "聊天记录", "群聊", "公众号", "服务号", "小程序", "视频号", "功能", "最常使用",
-        "朋友圈", "文章", "表情", "收藏", "文件", "音乐", "转账", "位置", "游戏", "搜索指定内容",
+        "聊天记录", "群聊", "公众号", "服务号", "小程序", "视频号", "功能",
+        "朋友圈", "文章", "表情", "收藏", "文件", "音乐", "转账", "位置", "游戏",
     )
     const val SECTION_CONTACTS = "contacts"
     const val SECTION_OTHER = "other"
+
+    /** v0.7.5：首页搜索入口的宽松匹配（占位文案不是精确「搜索」时兜底） */
+    fun matchesSearchEntryLoose(text: String?, desc: String?): Boolean {
+        val t = normalizeLabel(text)
+        val d = normalizeLabel(desc)
+        return t.contains("搜索") || d.contains("搜索")
+    }
+
+    /**
+     * v0.7.5：搜索页顶部提交项（如「搜索「妈妈」」「搜索 妈妈」）——点它可进入完整结果列表。
+     * 限制长度，避免把含「搜索」的整段文案误判成提交项。
+     */
+    fun isSearchSubmitLabel(raw: String?, name: String): Boolean {
+        val r = normalizeLabel(raw)
+        val n = normalizeLabel(name)
+        if (r.isEmpty() || n.isEmpty()) return false
+        if (!r.contains("搜索") || !r.contains(n)) return false
+        return r.length <= n.length + 8
+    }
 
     /** 搜索结果候选（top 为控件顶边像素；section 为所在分区，未知为 null） */
     data class ContactCandidate(val top: Int, val section: String?)
@@ -242,6 +267,16 @@ object WeChatUiLogic {
 object WeChatCallLauncher {
     const val PKG = "com.tencent.mm"
 
+    /**
+     * v0.7.5：无障碍服务在清单里注册的组件类名（不是本 App 自己的类名）。
+     * 微信 8.0.52+ 只向系统同名无障碍服务（如 SelectToSpeakService）开放真实界面节点，
+     * 普通第三方包名的服务只能读到被混淆/清空的节点树。社区公开方案（Assists 等）验证：
+     * 微信只校验组件类名的后半段，因此本 App 在自己的包下定义同名类即可正常读取。
+     * 修改这个字符串或清单声明会导致微信里重新「找不到家人」。
+     */
+    const val ACCESSIBILITY_SERVICE_CLASS =
+        "com.google.android.accessibility.selecttospeak.SelectToSpeakService"
+
     fun isWeChatInstalled(context: Context): Boolean = try {
         context.packageManager.getLaunchIntentForPackage(PKG) != null
     } catch (_: Throwable) { false }
@@ -249,7 +284,7 @@ object WeChatCallLauncher {
     /** 系统「已开启的无障碍服务」列表里是否包含本服务的组件名（纯系统设置判断） */
     fun isAccessibilityEnabledInSettings(context: Context): Boolean {
         return try {
-            val expected = ComponentName(context, WeChatCallAccessibilityService::class.java)
+            val expected = ComponentName(context, ACCESSIBILITY_SERVICE_CLASS)
             val raw = Settings.Secure.getString(
                 context.contentResolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
@@ -270,8 +305,7 @@ object WeChatCallLauncher {
             am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
                 it.resolveInfo?.serviceInfo?.let { si ->
                     si.packageName == context.packageName &&
-                        (si.name == WeChatCallAccessibilityService::class.java.name ||
-                            si.name == ".WeChatCallAccessibilityService")
+                        (si.name == ACCESSIBILITY_SERVICE_CLASS || si.name == ".SelectToSpeakService")
                 } == true
             }
         } catch (_: Throwable) { false }

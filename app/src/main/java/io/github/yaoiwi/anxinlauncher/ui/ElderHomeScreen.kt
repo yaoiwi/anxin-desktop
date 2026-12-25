@@ -399,7 +399,7 @@ fun ElderHomeScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "开启步骤：\n1. 点下面「去开启微信通话助手」\n2. 在列表找到「安心桌面 · 微信通话助手」，打开开关\n3. 返回安心桌面，再点一次这张卡片即可",
+                        "开启步骤：\n1. 点下面「去开启微信通话助手」\n2. 在列表找到「安心桌面 · 微信通话助手」，打开开关（从旧版升级后要关一下再重新打开）\n3. 返回安心桌面，再点一次这张卡片即可",
                         fontSize = 14.sp, lineHeight = 22.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                     Spacer(Modifier.height(14.dp))

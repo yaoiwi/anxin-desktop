@@ -3,6 +3,7 @@ package io.github.yaoiwi.anxinlauncher.ui
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
@@ -43,6 +44,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.yaoiwi.anxinlauncher.BuildConfig
 import io.github.yaoiwi.anxinlauncher.ElderBackup
+import io.github.yaoiwi.anxinlauncher.ElderCredits
 import io.github.yaoiwi.anxinlauncher.ElderFamily
 import io.github.yaoiwi.anxinlauncher.ElderFamilyStore
 import io.github.yaoiwi.anxinlauncher.ElderGuard
@@ -93,6 +95,15 @@ private fun loadTileSnapshot(context: Context): ElderTileStore.Snapshot =
 
 private fun toast(context: Context, msg: String) {
     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+}
+
+/** 开源致谢：点一行用系统浏览器打开项目仓库；打不开（无浏览器）时把地址显示出来 */
+private fun openCreditLink(context: Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Throwable) {
+        toast(context, "项目地址：$url")
+    }
 }
 
 private fun openSystemSettings(context: Context, vararg actions: String) {
@@ -580,7 +591,7 @@ fun ElderSettingsScreen(
                     summary = if (wxHelperOn) {
                         "点「微信语音 / 微信视频」自动找人拨出；点「微信/支付宝收款码、扫一扫」也能自动找到入口"
                     } else {
-                        "微信语音/视频、收款码与扫一扫共用这个无障碍服务代点正向入口；不开启时也能只打开应用手动操作"
+                        "微信语音/视频、收款码与扫一扫共用；若刚从旧版升级，请到系统无障碍把「安心桌面 · 微信通话助手」重新开启一次"
                     },
                     onClick = {
                         wxHelperOn = WeChatCallLauncher.isAccessibilityConnected(context)
@@ -839,7 +850,30 @@ fun ElderSettingsScreen(
                 )
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(20.dp))
+
+        // —— v0.7.5：关于与开源致谢（列出实际参考/用到的开源项目，点一行用浏览器打开仓库） ——
+        Text("关于与开源致谢", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+        Spacer(Modifier.height(6.dp))
+        AppCard {
+            Column {
+                ElderCredits.projects.forEachIndexed { index, credit ->
+                    if (index > 0) SectionDivider()
+                    ActionRow(
+                        title = "${credit.name} · ${credit.license}",
+                        summary = "${credit.note}\n${credit.url}",
+                        onClick = { openCreditLink(context, credit.url) },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "感谢以上开源项目作者与社区的无私分享；没有这些公开作品，安心桌面的适老化与微信辅助功能难以做成。",
+            fontSize = 12.sp, lineHeight = 18.sp, color = SettingsSubInk,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(14.dp))
 
         Text(
             "安心桌面 v${BuildConfig.VERSION_NAME} · GPL-3.0 开源 · 纯本地运行，不联网、免通讯录权限",
@@ -1011,8 +1045,7 @@ fun ElderSettingsScreen(
 }
 
 @Composable
-private fun ActionRow(title: String, summary: String, onClick: () -> Unit) {
-    Row(
+private fun ActionRow(title: String, summary: String, onClick: () -> Unit) {    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)

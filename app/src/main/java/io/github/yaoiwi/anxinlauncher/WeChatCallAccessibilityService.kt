@@ -3,7 +3,10 @@ package io.github.yaoiwi.anxinlauncher
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -34,8 +37,11 @@ import android.widget.Toast
  *  - 绝不点击「挂断 / 取消 / 接听」，检测到通话页特征后立即停止自动化并交还用户；
  *  - 用户按 Home / 返回离开微信超过约 4 秒，或总时长超过 45 秒，立即取消；
  *  - 不读取、不保存、不上传任何聊天内容；节点树只在内存里即时查找按钮。
+ * 由 [com.google.android.accessibility.selecttospeak.SelectToSpeakService] 继承并注册到系统：
+ * 微信 8.0.52+ 只向系统白名单同名类（SelectToSpeakService 等）开放真实界面节点，普通第三方服务
+ * 读到的是被混淆/清空的节点树，所以清单里声明的子类必须保留这个类名（详见子类注释）。
  */
-class WeChatCallAccessibilityService : AccessibilityService() {
+open class WeChatCallAccessibilityService : AccessibilityService() {
 
     private class Task(
         val primaryName: String,
@@ -83,6 +89,13 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         var lastDiagSig: String = ""
         var lastDiagLogAt: Long = 0L
         var lastPermHintAt: Long = 0L
+        /** v0.7.5：连续多久微信界面一个文字节点都读不到（微信节点树被限制时的特征） */
+        var emptyTreeSince: Long = 0L
+        /** v0.7.5：搜索框点过几次以申请焦点（个别微信版本不回报 isFocused） */
+        var focusClickCount: Int = 0
+        /** v0.7.5：是否点过搜索页的「搜索「名字」」提交项，以及点击时间 */
+        var searchSubmitClickCount: Int = 0
+        var lastSearchSubmitAt: Long = 0L
     }
 
     private class QrTask(
@@ -211,7 +224,10 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         instance = this
         ElderLog.init(applicationContext)
         val info = try { serviceInfo?.let { "eventTypes=${it.eventTypes} flags=${it.flags}" }.orEmpty() } catch (_: Throwable) { "" }
-        ElderLog.log(applicationContext, "WX", "无障碍服务已连接 $info | ${ElderLog.deviceSnapshot(applicationContext)}")
+        ElderLog.log(
+            applicationContext, "WX",
+            "无障碍服务已连接 class=${javaClass.name} $info | ${ElderLog.deviceSnapshot(applicationContext)}",
+        )
         setAutoAnswer(try { ElderPrefs(applicationContext).wxAutoAnswer } catch (_: Throwable) { false })
     }
 
@@ -517,6 +533,25 @@ class WeChatCallAccessibilityService : AccessibilityService() {
             val h = resources.displayMetrics.heightPixels
             logSnapshot(t, nodes, h, now)
 
+            // v0.7.5：微信 8.0.52+ 会对普通无障碍服务隐藏/混淆节点。若进微信后一直读不到任何文字，
+            // 说明兼容组件名没生效或服务没重新开启，直接给出可操作的提示，不再空等 45 秒。
+            if (t.phase == PHASE_FIND_CONTACT) {
+                val sinceEnter = if (t.enteredAt > 0L) now - t.enteredAt else 0L
+                if (texts.isEmpty() && sinceEnter > 3_500L) {
+                    if (t.emptyTreeSince == 0L) t.emptyTreeSince = now
+                    if (now - t.emptyTreeSince > 3_500L) {
+                        ElderLog.log(
+                            applicationContext, "WX",
+                            "微信界面读不到任何文字（nodes=${nodes.size}，可能是节点树被微信限制）",
+                        )
+                        finish("微信没有向无障碍服务开放界面：请到系统设置 → 无障碍，把「安心桌面 · 微信通话助手」关闭后重新打开一次")
+                        return
+                    }
+                } else {
+                    t.emptyTreeSince = 0L
+                }
+            }
+
             if (t.phase == PHASE_FIND_CONTACT) {
                 tickFindContact(t, nodes, texts, now)
             } else {
@@ -584,29 +619,92 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                 t.lastMenuLabel = null
                 t.lastMenuRectKey = null
                 t.clickedContactAt = 0L
+                t.searchSubmitClickCount = 0
+                t.lastSearchSubmitAt = 0L
+                t.focusClickCount = 0
                 hint("已进入「$name」的聊天，正在打开通话菜单", 2_200L)
             }
             return
         }
 
-        // 2) 顶部搜索框：写入目标名字（底部聊天输入框不算搜索框，避免把名字打进聊天）
-        val searchEditable = nodes.firstOrNull { n ->
-            isEditableNode(n) && boundsOf(n).let { it.top < h * 0.35 && it.height() > 0 && it.width() > 0 }
+        // 1.5) v0.7.5：有些微信版本点搜索结果会先打开「联系人资料页」（有「发消息」「音视频通话」）。
+        //      确认页顶标题就是目标后，直接点「音视频通话 / 语音通话 / 视频通话」，同样进入菜单阶段。
+        if (!onMainTabs && !bottomEditable && texts.any { WeChatUiLogic.normalizeLabel(it) == "发消息" }) {
+            val profileTitle = nodes.any { n ->
+                !isEditableNode(n) && WeChatUiLogic.matchesChatTitle(n.text?.toString(), name) &&
+                    boundsOf(n).let { it.top < h * 0.25 && it.height() in 1..360 && it.width() > 0 }
+            }
+            if (profileTitle) {
+                val directLabels = if (t.mode.isVoice) listOf("语音通话") else listOf("视频通话")
+                val direct = nodes.filter { n ->
+                    WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), directLabels) &&
+                        boundsOf(n).let { it.top > h * 0.25 && it.height() in 1..400 && it.width() > 0 } &&
+                        hasClickableSelfOrParent(n)
+                }.minByOrNull { boundsOf(it).top }
+                val anyCall = nodes.filter { n ->
+                    WeChatUiLogic.matchesExact(
+                        n.text?.toString(), n.contentDescription?.toString(),
+                        listOf("音视频通话"),
+                    ) && boundsOf(n).let { it.top > h * 0.25 && it.height() in 1..400 && it.width() > 0 } &&
+                        hasClickableSelfOrParent(n)
+                }.minByOrNull { boundsOf(it).top }
+                val target = direct ?: anyCall
+                if (target != null && now - t.lastClickAt >= 900L) {
+                    val ok = clickNodeOrParent(target)
+                    val label = if (target === direct) directLabels.first() else "音视频通话"
+                    ElderLog.log(
+                        applicationContext, "WX",
+                        "联系人资料页点「$label」${if (ok) "成功" else "失败"} rect=${boundsOf(target).toShortString()}",
+                    )
+                    if (ok) {
+                        t.lastClickAt = now
+                        t.noMainSince = 0L
+                        t.phase = PHASE_MENU
+                        t.phaseStartedAt = now
+                        t.sameClickCount = 0
+                        t.lastClickRect = ""
+                        t.lastMenuLabel = null
+                        t.lastMenuRectKey = null
+                        t.menuOpenAttempts = 1
+                        t.openedVideoEntry = false
+                        t.clickedCallEntry = direct != null
+                        hint("正在点「$label」…", 2_200L)
+                    }
+                    return
+                }
+            }
         }
+
+        // 2) 顶部搜索框：写入目标名字（底部聊天输入框不算搜索框，避免把名字打进聊天）
+        val searchEditable = nodes.filter { n ->
+            isEditableNode(n) && boundsOf(n).let { it.top < h * 0.35 && it.height() > 0 && it.width() > 0 }
+        }.minByOrNull { boundsOf(it).top }
         if (searchEditable != null) {
             t.noMainSince = 0L
             t.backCount = 0
             val current = searchEditable.text?.toString()?.trim().orEmpty()
             if (current != name) {
                 if (t.lastSearchQuery == name && now - t.lastSearchAt < 1_600L) return
-                if (t.inputAttempts >= 8) {
+                if (t.inputAttempts >= 12) {
                     finish("没能在微信搜索框输入「$name」，请手动在微信里搜索并拨号")
                     return
                 }
-                if (now - t.lastClickAt >= 500L) {
-                    val focused = searchEditable.isFocused ||
-                        runCatching { searchEditable.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }.getOrDefault(false)
-                    if (!focused) clickNodeOrParent(searchEditable)
+                // 先让搜索框拿到焦点：单独一次点击后等下一轮再写，避免刚点开就写入失败；
+                // 个别微信版本不回报 isFocused，所以最多补点 2 次后照样尝试写入。
+                val focused = searchEditable.isFocused ||
+                    runCatching { searchEditable.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }.getOrDefault(false)
+                if (!focused && t.focusClickCount < 2 && now - t.lastClickAt >= 900L) {
+                    t.focusClickCount++
+                    t.lastClickAt = now
+                    val clickOk = clickNodeOrParent(searchEditable)
+                    ElderLog.log(
+                        applicationContext, "WX",
+                        "搜索框未聚焦，先点击聚焦第${t.focusClickCount}次 ${if (clickOk) "成功" else "失败"} " +
+                            "rect=${boundsOf(searchEditable).toShortString()}",
+                    )
+                    return
+                }
+                if (now - t.lastClickAt >= 400L) {
                     val ok = setNodeText(searchEditable, name)
                     t.lastClickAt = now
                     t.inputAttempts++
@@ -620,39 +718,86 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                         t.lastSearchAt = now
                         t.searchEntryClicks = 0
                         t.backCount = 0
+                        t.searchSubmitClickCount = 0
+                        t.lastSearchSubmitAt = 0L
+                        hint("正在微信里搜索「$name」", 2_200L)
+                        return
+                    }
+                    // ACTION_SET_TEXT 明确失败时，退一步用剪贴板粘贴到已聚焦的搜索框
+                    val pasted = pasteText(searchEditable, name)
+                    ElderLog.log(applicationContext, "WX", "搜索框 ACTION_SET_TEXT 失败，尝试粘贴结果=$pasted")
+                    if (pasted) {
+                        t.lastSearchQuery = name
+                        t.lastSearchAt = now
                         hint("正在微信里搜索「$name」", 2_200L)
                     }
                 }
                 return
             }
+            t.focusClickCount = 0
             if (t.lastSearchQuery != name) {
                 t.lastSearchQuery = name
                 t.lastSearchAt = now
                 t.inputAttempts = 0
+                t.searchSubmitClickCount = 0
+                t.lastSearchSubmitAt = 0L
                 ElderLog.log(applicationContext, "WX", "搜索框已有目标名字「$name」，开始等待搜索结果")
                 hint("正在微信里搜索「$name」", 2_200L)
             }
             if (now - t.lastSearchAt < 800L) return
         }
 
-        // 3) 搜索不到：界面出现无结果提示，或搜索 9 秒仍没有可点联系人
-        if (searchEditable != null && t.lastSearchQuery == name && now - t.lastSearchAt > 1_500L) {
-            val noResultHint = WeChatUiLogic.hasNoResultHint(texts)
-            if (noResultHint || now - t.lastSearchAt > 9_000L) {
+        // 3) 搜索不到：界面出现无结果提示，或搜索 13 秒仍没有可点联系人
+        //    （先给结果页留足渲染时间；点过「搜索「名字」」提交项后从点击时刻重新计时）
+        val rows = findContactRows(nodes, name, h)
+        val rowPick = pickContactRow(rows, nodes, h, useSections = searchEditable != null)
+        val waitedSinceSearch = now - maxOf(t.lastSearchAt, t.lastSearchSubmitAt)
+        val noResultHint = WeChatUiLogic.hasNoResultHint(texts)
+        if (searchEditable != null && t.lastSearchQuery == name && waitedSinceSearch > 1_500L) {
+            if (noResultHint || waitedSinceSearch > 13_000L) {
                 if (switchToAlternateName(t, now)) return
                 finish("微信里没找到「$name」，请子女在「管理家人」里填对微信备注名")
                 return
             }
         }
 
+        // 3.5) v0.7.5：部分微信版本输入名字后只显示「搜索「名字」」入口，需点一下才出完整结果列表。
+        //      还没找到可点的联系人（含「只在聊天记录分区里」的情况）时补点，最多 2 次；无结果提示时不点。
+        if (searchEditable != null && t.lastSearchQuery == name && rowPick?.node == null && !noResultHint &&
+            waitedSinceSearch in 1_800L..8_000L && t.searchSubmitClickCount < 2 &&
+            now - t.lastSearchSubmitAt >= 2_200L
+        ) {
+            val submit = nodes.filter { n ->
+                !isEditableNode(n) &&
+                    (WeChatUiLogic.isSearchSubmitLabel(n.text?.toString(), name) ||
+                        WeChatUiLogic.isSearchSubmitLabel(n.contentDescription?.toString(), name)) &&
+                    boundsOf(n).let { it.top < h * 0.55 && it.height() in 1..400 && it.width() > 0 } &&
+                    hasClickableSelfOrParent(n)
+            }.minByOrNull { boundsOf(it).top }
+            if (submit != null) {
+                val ok = clickNodeOrParent(submit)
+                t.searchSubmitClickCount++
+                t.lastSearchSubmitAt = now
+                t.lastClickAt = now
+                ElderLog.log(
+                    applicationContext, "WX",
+                    "点搜索页提交项「${(submit.text ?: submit.contentDescription)?.toString()?.take(24)}」" +
+                        "${if (ok) "成功" else "失败"} rect=${boundsOf(submit).toShortString()}",
+                )
+                if (ok) {
+                    hint("正在打开微信搜索结果…", 2_000L)
+                    return
+                }
+            }
+        }
+
         // 4) 会话列表 / 搜索结果 / 通讯录里点目标联系人（同名时取最靠上的那行）
         //    v0.7.4：在搜索结果页按分区挑——优先「联系人」分区；同名项只在「聊天记录/群聊」等
         //    分区里时（联系人里根本没这个人）不点，避免拨错人。
-        val rows = findContactRows(nodes, name, h)
-        val rowPick = pickContactRow(rows, nodes, h, useSections = searchEditable != null)
         if (rowPick?.blocked == true) {
-            // 刚搜出来可能还在陆续渲染，先等 1.5 秒稳定再判定「只有非联系人分区」
-            if (now - t.lastSearchAt < 1_500L) return
+            // 刚搜出来（或刚点过搜索提交项）可能还在陆续渲染，等稳定后再判定「只有非联系人分区」
+            val settle = if (t.searchSubmitClickCount > 0) 3_000L else 1_500L
+            if (waitedSinceSearch < settle) return
             if (switchToAlternateName(t, now)) return
             finish("微信联系人里没找到「$name」（同名只在聊天记录里），请子女核对「管理家人」里的微信备注名")
             return
@@ -790,6 +935,10 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         t.backCount = 0
         t.clickedContactAt = 0L
         t.phaseStartedAt = now
+        t.searchSubmitClickCount = 0
+        t.lastSearchSubmitAt = 0L
+        t.focusClickCount = 0
+        t.emptyTreeSince = 0L
         ElderLog.log(applicationContext, "WX", "首名「${t.primaryName}」未搜到，改用备用名「$alt」重搜")
         hint("没搜到「${t.primaryName}」，改搜「$alt」", 3_000L)
         return true
@@ -801,6 +950,28 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }
             node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        } catch (_: Throwable) { false }
+    }
+
+    /** v0.7.5：个别微信版本拒绝 ACTION_SET_TEXT 时，临时用剪贴板粘贴一次，1.5 秒后清掉 */
+    private fun pasteText(node: AccessibilityNodeInfo, text: String): Boolean {
+        return try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+            cm.setPrimaryClip(ClipData.newPlainText("anxin_search", text))
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            val ok = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            if (ok) {
+                handler.postDelayed({
+                    try {
+                        val cur = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val clip = cur?.primaryClip
+                        if (clip != null && clip.itemCount > 0 && clip.getItemAt(0).text?.toString() == text) {
+                            cur.setPrimaryClip(ClipData.newPlainText("", ""))
+                        }
+                    } catch (_: Throwable) {}
+                }, 1_500L)
+            }
+            ok
         } catch (_: Throwable) { false }
     }
 
@@ -970,6 +1141,9 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         t.lastMenuLabel = null
         t.lastMenuRectKey = null
         t.clickedContactAt = 0L
+        t.searchSubmitClickCount = 0
+        t.lastSearchSubmitAt = 0L
+        t.focusClickCount = 0
         t.phaseStartedAt = SystemClock.uptimeMillis()
         t.lastClickAt = t.phaseStartedAt
     }
@@ -998,11 +1172,21 @@ class WeChatCallAccessibilityService : AccessibilityService() {
     }
 
     private fun findSearchEntry(nodes: List<AccessibilityNodeInfo>, screenH: Int): AccessibilityNodeInfo? {
-        return nodes.filter { n ->
+        val exact = nodes.filter { n ->
             val b = boundsOf(n)
             WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), WeChatUiLogic.SEARCH_LABELS) &&
                 b.top < screenH * 0.38 && b.height() in 1..400 && b.width() > 0 &&
                 hasClickableSelfOrParent(n)
+        }.minByOrNull { boundsOf(it).top }
+        if (exact != null) return exact
+        // v0.7.5：个别微信版本首页搜索栏占位文案不是精确「搜索」（如「搜索内容」「搜索聊天记录」），
+        // 在页面顶部放宽为包含「搜索」；仍要求可点击，且限定在顶部条内避免误点正文。
+        val screenW = resources.displayMetrics.widthPixels
+        return nodes.filter { n ->
+            val b = boundsOf(n)
+            WeChatUiLogic.matchesSearchEntryLoose(n.text?.toString(), n.contentDescription?.toString()) &&
+                b.top < screenH * 0.28 && b.height() in 1..400 &&
+                b.width() in 1..(screenW * 0.92f).toInt() && hasClickableSelfOrParent(n)
         }.minByOrNull { boundsOf(it).top }
     }
 

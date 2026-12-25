@@ -107,9 +107,11 @@
             </intent-filter>
         </activity>
 
-        <!-- 可选的微信语音/视频自动点击服务：默认关闭，需用户在系统无障碍设置里手动开启 -->
+        <!-- 可选的微信语音/视频自动点击服务：默认关闭，需用户在系统无障碍设置里手动开启。
+             v0.7.5：组件类名必须用 com.google.android.accessibility.selecttospeak.SelectToSpeakService，
+             微信 8.0.52+ 才会向本服务开放真实界面节点（详见 SelectToSpeakService.kt 注释）。 -->
         <service
-            android:name=".WeChatCallAccessibilityService"
+            android:name="com.google.android.accessibility.selecttospeak.SelectToSpeakService"
             android:exported="true"
             android:label="@string/wechat_accessibility_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
