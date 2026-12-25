@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Compose-1.12-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
   <img src="https://img.shields.io/badge/Miuix-0.9.4-FF6B00?style=flat-square" alt="Miuix" />
-  <img src="https://img.shields.io/badge/Release-0.7.7-brightgreen?style=flat-square" alt="Release" />
+  <img src="https://img.shields.io/badge/Release-0.7.8-brightgreen?style=flat-square" alt="Release" />
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License" />
 </p>
 
@@ -28,7 +28,7 @@
 | **💬 微信一键通话** | **📲 微信来电自动接听** |
 | 「微信语音 / 微信视频」磁贴点开选家人<br>或在磁贴管理给某位家人直接生成专属卡<br>由可选的无障碍服务代点按钮，不碰接听挂断 | 子女打微信语音/视频过来自动接听（v0.4.1）<br>**只认「管理家人」里的备注名/姓名**，陌生人绝不代接<br>默认关闭，绝不点挂断或拒绝 |
 | **💊 吃药提醒** | **👨‍👩‍👧 家人与紧急求助** |
-| 每天定时锁屏全屏大字提醒（v0.4.1）<br>点「已服用」留下确认记录，10 分钟可再提醒<br>可给每种药拍药盒照片：「照着这盒吃」 | 大头像家人页点一下就拨号<br>底部「紧急求助」长按 2 秒进入，防误触<br>零通讯录权限，家人由子女预置（v0.6.0 移入）<br>点家人头像 / 「换照片」从相册换照片，只存本机（v0.7.7） |
+| 每天定时锁屏全屏大字提醒（v0.4.1）<br>点「已服用」留下确认记录，10 分钟可再提醒<br>可给每种药拍药盒照片：「照着这盒吃」 | 大头像家人页点一下就拨号<br>底部「紧急求助」长按 2 秒进入，防误触<br>零通讯录权限，家人由子女预置（v0.6.0 移入）<br>点家人头像 / 「换照片」从相册换照片，只存本机（v0.7.7）<br>设置页「关于 → 开源致谢」点进去看全部开源库与参考项目（v0.7.8） |
 | **🪪 紧急信息卡** | **🔦 手电筒与夜灯** |
 | 大字住址、血型、病史、过敏、常用药<br>一键「导航回家」（geo: 免权限）<br>紧急求助页自动出现入口 | 手电筒免 CAMERA 权限，系统回调防状态错位<br>夜灯全屏暖光，晚上起夜不刺眼（v0.4.1） |
 | **🕐 时钟与农历** | **🌓 深色模式与字号** |
@@ -40,7 +40,7 @@
 
 ## 📖 使用文档
 
-1. 打开 [Release](https://github.com/yaoiwi/anxin-launcher/releases/latest)，下载 `anxin-launcher-0.7.7-debug-signed.apk` 安装。
+1. 打开 [Release](https://github.com/yaoiwi/anxin-launcher/releases/latest)，下载 `anxin-launcher-0.7.8-debug-signed.apk` 安装。
    - **v0.6.0 起包名改为 `io.github.yaoiwi.anxinlauncher`**（安心桌面英文名 AnxinLauncher）：和旧版 `io.github.appgate.launcher` 是两个独立应用，不会覆盖安装。想保留旧配置，请先在旧版「备份与恢复」导出 JSON，装好新版后导入即可；不保留可直接卸载旧版。
 2. 打开「安心桌面」App（即子女设置），首次进入会显示 6 步向导（**权限 → 默认桌面 → 家人 → 磁贴 → PIN**），可随时跳过；也可手动做：
    - 「桌面 → 设为默认桌面」，按 Home 键即进入长辈桌面；
@@ -88,7 +88,7 @@
 需要 JDK 17+ 与 Android SDK 36：
 
 ```bash
-./gradlew :app:test          # 79 项纯逻辑 JVM 单测（Debug / Release 各跑一遍）
+./gradlew :app:test          # 80 项纯逻辑 JVM 单测（Debug / Release 各跑一遍）
 ./gradlew :app:assembleRelease
 ```
 
@@ -107,6 +107,7 @@ Release 未配置 `keystore.properties` 或同名环境变量时回落 debug 签
 | 升级 v0.7.5 后点微信磁贴仍提示未开启 / 找不到 | 先到系统「无障碍」把「安心桌面 · 微信通话助手」**关闭再重新打开一次**（服务组件已换成兼容微信 8.0.52+ 的名字，旧开关不会自动迁移）；若提示「微信没有向无障碍服务开放界面」，说明兼容组件未生效，请确认微信版本是否已更新到更新的版本，并把「运行日志」复制给子女 |
 | 一直重复提示「正在打开聊天菜单…」 | v0.7.6 已修复：合并读取微信的「+」面板等独立窗口，并在面板打不开时限次结束、提示手动点聊天页右下角「+」。请确认已安装 0.7.6 并把「运行日志」复制给子女 |
 | 怎么把家人头像换成照片 | v0.7.7 起：子女设置 →「管理家人」→ 点那位家人的头像或头像下的「换照片」→ 从相册选一张（自动裁成 256px 小图存在本机，不申请存储权限、不上传）；桌面家人磁贴、家人页大头像、微信语音/视频卡都会一起换。家人头像图片不进备份，换机恢复后需重新选 |
+| 在哪里看开源致谢 | 子女设置页底部「关于」→「开源致谢」：设置页只保留一个入口，点进去能看到全部 19 个开源库与参考项目（含名称、许可证、用途和仓库地址），点任意一项用浏览器打开仓库 |
 | 搜索同名出现在聊天记录里（v0.7.4 处理） | 若微信搜索时只搜到「聊天记录 / 群聊」里的同名条目而没有对应联系人，应用不会自动点击，会提示核对「管理家人」里的微信备注名（避免拨错人） |
 | 点微信磁贴后停在微信首页或没拨出 | v0.7.1 起微信顶部会显示当前步骤和失败原因（如「微信里没找到「XX」」）。若提示没找到，请在「管理家人」里把该家人的**微信备注名**填成微信里显示的名字（填了备注名仍搜不到会自动改用家人姓名再搜）；若提示需要权限，请先在系统弹窗点「允许」（v0.7.2 起点完允许会自动继续）。v0.7.2 起若仍卡住，请到「长辈辅助 → 运行日志」点「复制日志」发给子女；日志已含手机型号、系统 / ROM、微信版本与每一步识别结果 |
 | 双卡每次弹窗选卡（v0.7.3 修复） | 默认沿用系统默认通话卡；首次拨号需允许「读取电话状态」（或在「权限管理」补开）。若仍弹选卡，通常是系统把通话卡设成了「每次都询问」：请到系统「双卡与移动网络 → 默认通话卡」选一张；没有默认时应用会依次用系统默认语音卡 / 流量卡 / 卡1，并在「通话与微信 → 默认电话卡」显示当前选择 |
@@ -130,7 +131,25 @@ Release 未配置 `keystore.properties` 或同名环境变量时回落 debug 签
 
 ## 🙏 开源致谢
 
-本项目参考、借鉴或直接使用了以下开源项目（设置页「关于与开源致谢」里也逐条列出，可点击打开仓库）：
+本项目直接使用或参考、借鉴了以下开源项目（设置页「关于 → 开源致谢」点进去可逐项查看，点任意一项用浏览器打开仓库）：
+
+**直接使用的开源库与工具**
+
+| 项目 | 许可证 | 使用内容 |
+| --- | --- | --- |
+| [Miuix](https://github.com/compose-miuix-ui/miuix) | Apache-2.0 | 界面组件库：卡片、弹窗、按钮与主题样式 |
+| [Jetpack Compose / Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) | Apache-2.0 | 声明式界面运行时（runtime / foundation / ui / animation） |
+| [AndroidX Activity Compose](https://github.com/androidx/androidx) | Apache-2.0 | Activity 与 Compose 集成、系统选择器回调，含 Core / Lifecycle 等基础库 |
+| [Kotlin](https://github.com/JetBrains/kotlin) | Apache-2.0 | 开发语言、标准库与 Compose 编译器插件 |
+| [JSON-java（org.json）](https://github.com/stleary/JSON-java) | JSON License | 配置、备份与家人等数据的 JSON 读写 |
+| [JUnit 4](https://github.com/junit-team/junit4) | EPL-1.0 | 单元测试框架（仅测试） |
+| [Gradle](https://github.com/gradle/gradle) | Apache-2.0 | 构建工具（仅构建） |
+| [Android Gradle Plugin](https://android.googlesource.com/platform/tools/base/) | Apache-2.0 | Android 构建与打包插件（仅构建） |
+
+**参考与借鉴的开源项目**
+
+| 项目 | 许可证 | 借鉴 / 参考内容 |
+| --- | --- | --- |
 
 | 项目 | 许可证 | 借鉴 / 使用内容 |
 | --- | --- | --- |
@@ -144,7 +163,6 @@ Release 未配置 `keystore.properties` 或同名环境变量时回落 debug 签
 | [银杏 OldLauncher（yinxing）](https://github.com/bjfwan/yinxing) | GPL-3.0 | 微信来电自动接听（只认家人名单）、老人桌面交互参考 |
 | [BaldPhone](https://github.com/UriahShaulMandel/BaldPhone) | Apache-2.0 | 手电筒、吃药提醒、亲情联系人等适老化功能参考 |
 | [Senioren Launcher](https://github.com/cma58/senioren-launcher) | GPL-3.0 | 带照片的吃药提醒与老人桌面设计参考 |
-| [Miuix](https://github.com/compose-miuix-ui/miuix) | Apache-2.0 | 界面组件库（部分弹窗与控件样式） |
 
 感谢以上项目作者与社区的无私分享。
 

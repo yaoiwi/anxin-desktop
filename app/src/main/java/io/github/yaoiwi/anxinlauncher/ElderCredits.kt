@@ -1,6 +1,6 @@
 package io.github.yaoiwi.anxinlauncher
 
-/** 关于页「开源致谢」的一条：项目名、许可证、仓库地址与借鉴内容 */
+/** 关于页「开源致谢」的一条：项目名、许可证、仓库地址与用途 / 借鉴内容 */
 data class ElderCredit(
     val name: String,
     val license: String,
@@ -9,12 +9,67 @@ data class ElderCredit(
 )
 
 /**
- * 开源致谢清单（纯数据，设置页「关于与开源致谢」直接渲染）。
- * 原则：只列本项目实际参考过设计、思路或社区方案的开源项目，并写明借鉴点与许可证；
- * 微信自动拨号部分的参考项目集中在前面，之前做桌面/提醒/来电接听时参考的项目列在后面。
+ * 开源致谢清单（纯数据，设置页「开源致谢」弹窗直接渲染）。
+ * 分两组：
+ * 1. libraries：本项目直接引入、随 APK 或构建/测试实际使用的开源库与工具；
+ * 2. references：设计、思路或社区方案上参考过的开源项目。
+ * 每条的 url 都是可以点开查看的项目主页 / 源码仓库，点一下用系统浏览器打开。
  */
 object ElderCredits {
-    val projects: List<ElderCredit> = listOf(
+    /** v0.7.8：直接使用的开源库与构建 / 测试工具 */
+    val libraries: List<ElderCredit> = listOf(
+        ElderCredit(
+            name = "Miuix",
+            license = "Apache-2.0",
+            url = "https://github.com/compose-miuix-ui/miuix",
+            note = "界面组件库：卡片、弹窗、按钮与主题样式（top.yukonga.miuix.kmp，0.9.4）",
+        ),
+        ElderCredit(
+            name = "Jetpack Compose / Compose Multiplatform",
+            license = "Apache-2.0",
+            url = "https://github.com/JetBrains/compose-multiplatform",
+            note = "声明式界面运行时：runtime / foundation / ui / animation（1.12.0），桌面与设置页都基于它",
+        ),
+        ElderCredit(
+            name = "AndroidX Activity Compose",
+            license = "Apache-2.0",
+            url = "https://github.com/androidx/androidx",
+            note = "Activity 与 Compose 集成、系统相册 / 文件选择器结果回调；连同 Core、Lifecycle 等 AndroidX 基础库",
+        ),
+        ElderCredit(
+            name = "Kotlin",
+            license = "Apache-2.0",
+            url = "https://github.com/JetBrains/kotlin",
+            note = "开发语言、标准库与 Compose 编译器插件（2.4.20）",
+        ),
+        ElderCredit(
+            name = "JSON-java（org.json）",
+            license = "JSON License",
+            url = "https://github.com/stleary/JSON-java",
+            note = "配置、备份文件、家人 / 吃药 / 提醒数据的 JSON 读写（20240303）",
+        ),
+        ElderCredit(
+            name = "JUnit 4",
+            license = "EPL-1.0",
+            url = "https://github.com/junit-team/junit4",
+            note = "单元测试框架（仅测试使用，不打包进 APK）",
+        ),
+        ElderCredit(
+            name = "Gradle",
+            license = "Apache-2.0",
+            url = "https://github.com/gradle/gradle",
+            note = "构建工具（仅构建使用）",
+        ),
+        ElderCredit(
+            name = "Android Gradle Plugin",
+            license = "Apache-2.0",
+            url = "https://android.googlesource.com/platform/tools/base/",
+            note = "Android 构建与打包插件（仅构建使用）",
+        ),
+    )
+
+    /** 设计、思路与社区方案上参考过的开源项目 */
+    val references: List<ElderCredit> = listOf(
         ElderCredit(
             name = "奶奶的家 Grandma Home",
             license = "MIT",
@@ -75,11 +130,8 @@ object ElderCredits {
             url = "https://github.com/cma58/senioren-launcher",
             note = "参考：带照片的吃药提醒与适老化桌面设计",
         ),
-        ElderCredit(
-            name = "Miuix",
-            license = "Apache-2.0",
-            url = "https://github.com/compose-miuix-ui/miuix",
-            note = "界面组件库：部分弹窗与控件样式基于 Miuix Compose 组件",
-        ),
     )
+
+    /** 全部致谢项目（先列实际使用的库，再列参考项目） */
+    val projects: List<ElderCredit> = libraries + references
 }

@@ -3,7 +3,6 @@ package io.github.yaoiwi.anxinlauncher.ui
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
@@ -97,15 +96,6 @@ private fun toast(context: Context, msg: String) {
     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 }
 
-/** 开源致谢：点一行用系统浏览器打开项目仓库；打不开（无浏览器）时把地址显示出来 */
-private fun openCreditLink(context: Context, url: String) {
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: Throwable) {
-        toast(context, "项目地址：$url")
-    }
-}
-
 private fun openSystemSettings(context: Context, vararg actions: String) {
     for (action in actions) {
         try {
@@ -179,6 +169,8 @@ fun ElderSettingsScreen(
     var showPermissionGuide by remember { mutableStateOf(false) }
     var showVoiceEngine by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
+    // v0.7.8：开源致谢收进单独弹窗，设置页只留一个入口
+    var showCredits by remember { mutableStateOf(false) }
     var callLogGranted by remember {
         mutableStateOf(context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -852,27 +844,18 @@ fun ElderSettingsScreen(
         }
         Spacer(Modifier.height(20.dp))
 
-        // —— v0.7.5：关于与开源致谢（列出实际参考/用到的开源项目，点一行用浏览器打开仓库） ——
-        Text("关于与开源致谢", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+        // —— v0.7.8：关于（开源致谢收进一个入口，避免在设置页一条条铺开） ——
+        Text("关于", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
         Spacer(Modifier.height(6.dp))
         AppCard {
             Column {
-                ElderCredits.projects.forEachIndexed { index, credit ->
-                    if (index > 0) SectionDivider()
-                    ActionRow(
-                        title = "${credit.name} · ${credit.license}",
-                        summary = "${credit.note}\n${credit.url}",
-                        onClick = { openCreditLink(context, credit.url) },
-                    )
-                }
+                ActionRow(
+                    title = "开源致谢",
+                    summary = "用到的开源库与参考项目共 ${ElderCredits.projects.size} 个，点进去可逐项查看并打开项目主页",
+                    onClick = { showCredits = true },
+                )
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "感谢以上开源项目作者与社区的无私分享；没有这些公开作品，安心桌面的适老化与微信辅助功能难以做成。",
-            fontSize = 12.sp, lineHeight = 18.sp, color = SettingsSubInk,
-            modifier = Modifier.fillMaxWidth(),
-        )
         Spacer(Modifier.height(14.dp))
 
         Text(
@@ -963,6 +946,9 @@ fun ElderSettingsScreen(
     if (showLog) {
         ElderLogDialog(onDismiss = { showLog = false })
     }
+    if (showCredits) {
+        ElderCreditsDialog(onDismiss = { showCredits = false })
+    }
     if (showWizard) {
         ElderSetupWizardDialog(
             permissionItems = permissionItems,
@@ -1045,7 +1031,8 @@ fun ElderSettingsScreen(
 }
 
 @Composable
-private fun ActionRow(title: String, summary: String, onClick: () -> Unit) {    Row(
+private fun ActionRow(title: String, summary: String, onClick: () -> Unit) {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
