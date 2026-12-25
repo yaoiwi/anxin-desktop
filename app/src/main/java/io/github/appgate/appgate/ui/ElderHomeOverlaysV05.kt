@@ -44,6 +44,7 @@ import io.github.appgate.appgate.ElderVoiceFind
 import io.github.appgate.appgate.MissedCall
 import io.github.appgate.appgate.VoiceMatch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
 
 /** 未接来电大字列表：点一下直接回拨，点「全部已读」清空提醒 */
 @Composable
@@ -207,6 +208,8 @@ internal fun VoiceFindOverlay(
     var error by remember { mutableStateOf("") }
     var runId by remember { mutableStateOf(0) }
     var ready by remember { mutableStateOf(false) }
+    var showManual by remember { mutableStateOf(false) }
+    var manualInput by remember { mutableStateOf("") }
 
     val handleSpoken: (String) -> Unit = { spoken ->
         val family = try { ElderFamilyStore(context).load() } catch (_: Throwable) { emptyList() }
@@ -242,11 +245,17 @@ internal fun VoiceFindOverlay(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PROMPT, "请说要找谁，或要打开哪项功能")
         }
-        try {
-            systemVoiceLauncher.launch(intent)
-        } catch (_: Throwable) {
-            status = "此设备没有可用的语音输入"
-            error = "请直接在桌面点卡片操作"
+        val target = try { intent.resolveActivity(context.packageManager) } catch (_: Throwable) { null }
+        if (target == null) {
+            status = "此设备没有系统语音输入界面"
+            error = "请点「手动输入要找谁」，或到「子女设置 → 语音引擎设置」安装语音输入"
+        } else {
+            try {
+                systemVoiceLauncher.launch(intent)
+            } catch (_: Throwable) {
+                status = "系统语音输入启动失败"
+                error = "请点「手动输入要找谁」，或到「子女设置 → 语音引擎设置」检查"
+            }
         }
     }
 
@@ -258,7 +267,7 @@ internal fun VoiceFindOverlay(
         delay(9_000L)
         if (!ready) {
             status = "语音引擎没响应"
-            error = "请点下方「用系统语音输入」再试"
+            error = "请点「用系统语音输入」或「手动输入要找谁」"
         }
     }
 
@@ -303,12 +312,12 @@ internal fun VoiceFindOverlay(
             try { sr.startListening(intent) } catch (_: Throwable) {
                 ready = true
                 status = "语音识别启动失败"
-                error = "请点下方「用系统语音输入」再试"
+                error = "请点「用系统语音输入」或「手动输入要找谁」"
             }
         } else {
             ready = true
             status = "此设备不支持后台语音识别"
-            error = "可点下方「用系统语音输入」，或直接在桌面点卡片"
+            error = "可点「用系统语音输入」或「手动输入要找谁」"
         }
         onDispose {
             try { sr?.cancel() } catch (_: Throwable) {}
@@ -342,11 +351,61 @@ internal fun VoiceFindOverlay(
             fontSize = 14.sp, color = ElderSubInk, textAlign = TextAlign.Center,
         )
         Spacer(Modifier.weight(1f))
-        BigActionButton(text = "用系统语音输入", fontTier = fontTier, onClick = launchSystemVoice)
-        Spacer(Modifier.height(10.dp))
-        BigActionButton(text = "再说一次", fontTier = fontTier, onClick = { runId++ })
-        Spacer(Modifier.height(10.dp))
-        BigActionButton(text = "返回桌面", fontTier = fontTier, onClick = onBack)
+        if (showManual) {
+            TextField(
+                value = manualInput,
+                onValueChange = { manualInput = it.take(40) },
+                label = "输入要找的家人或功能（如：给大女儿打电话）",
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier.weight(1f).height(bigButtonHeightDp(fontTier))
+                        .clip(RoundedCornerShape(20.dp)).background(ElderCard)
+                        .clickable { showManual = false; manualInput = "" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("收起", fontSize = tierSp(18, fontTier), fontWeight = FontWeight.SemiBold, color = ElderInk)
+                }
+                Box(
+                    modifier = Modifier.weight(1.5f).height(bigButtonHeightDp(fontTier))
+                        .clip(RoundedCornerShape(20.dp)).background(ElderAccentFill)
+                        .clickable(enabled = manualInput.isNotBlank()) {
+                            val text = manualInput.trim()
+                            showManual = false
+                            manualInput = ""
+                            if (text.isNotEmpty()) handleSpoken(text)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("确定 ✓", fontSize = tierSp(20, fontTier), fontWeight = FontWeight.Bold, color = ElderOnAccent)
+                }
+            }
+        } else {
+            BigActionButton(text = "用系统语音输入", fontTier = fontTier, onClick = launchSystemVoice)
+            Spacer(Modifier.height(10.dp))
+            BigActionButton(text = "手动输入要找谁", fontTier = fontTier, onClick = { showManual = true })
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier.weight(1f).height(bigButtonHeightDp(fontTier))
+                        .clip(RoundedCornerShape(20.dp)).background(ElderCard)
+                        .clickable { runId++ },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("再说一次", fontSize = tierSp(18, fontTier), fontWeight = FontWeight.SemiBold, color = ElderInk)
+                }
+                Box(
+                    modifier = Modifier.weight(1f).height(bigButtonHeightDp(fontTier))
+                        .clip(RoundedCornerShape(20.dp)).background(ElderCard)
+                        .clickable { onBack() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("返回桌面", fontSize = tierSp(18, fontTier), fontWeight = FontWeight.SemiBold, color = ElderInk)
+                }
+            }
+        }
     }
 }
 

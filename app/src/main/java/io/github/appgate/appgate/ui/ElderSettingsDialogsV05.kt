@@ -244,6 +244,38 @@ internal fun ElderSetupWizardDialog(
     }
 }
 
+/** 语音引擎诊断与系统设置入口（v0.5.5：点一下报时 / 语音找人出问题时的排查页） */
+@Composable
+internal fun ElderVoiceEngineDialog(
+    diagnosis: String,
+    onOpenTtsSettings: () -> Unit,
+    onOpenVoiceInputSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(0.92f).clip(RoundedCornerShape(24.dp))
+                .background(MiuixTheme.colorScheme.surface).padding(20.dp),
+        ) {
+            Text("语音引擎设置", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text("当前状态：$diagnosis", fontSize = 14.sp, lineHeight = 21.sp)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "报时和语音找人由手机系统提供语音引擎，本应用不联网、不上传声音。国产手机若没声音，通常需要在下面两处下载或选择中文语音包；也请确认媒体音量不是 0。",
+                fontSize = 13.sp, lineHeight = 20.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(14.dp))
+            AppButton(text = "文字转语音设置（点一下报时）", modifier = Modifier.fillMaxWidth(), onClick = onOpenTtsSettings)
+            Spacer(Modifier.height(8.dp))
+            AppButton(text = "语音输入设置（🎤 说话）", modifier = Modifier.fillMaxWidth(), onClick = onOpenVoiceInputSettings)
+            Spacer(Modifier.height(8.dp))
+            AppButton(text = "完成", modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
+        }
+    }
+}
+
 /** 无障碍助手引导弹窗（微信通话 / 收款码 / 扫一扫共用一个入口） */
 @Composable
 internal fun ElderHelperGuideDialog(

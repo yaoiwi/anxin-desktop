@@ -12,8 +12,8 @@ fun signingValue(env: String, prop: String): String? =
 
 // 安心桌面（长辈桌面）独立源码工程 0.5.3
 // 包名 io.github.appgate.launcher，无 root / 无 Xposed / 无网络依赖
-val appVersionCode = 15
-val appVersionName = "0.5.4"
+val appVersionCode = 16
+val appVersionName = "0.5.5"
 
 val storePath = signingValue("KEYSTORE_FILE", "storeFile")
 val storePwd = signingValue("KEYSTORE_PASSWORD", "storePassword")

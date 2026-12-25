@@ -58,6 +58,7 @@ import io.github.appgate.appgate.ElderReminder
 import io.github.appgate.appgate.ElderReminderAlarm
 import io.github.appgate.appgate.ElderRemindersStore
 import io.github.appgate.appgate.ElderSosSms
+import io.github.appgate.appgate.ElderSpeech
 import io.github.appgate.appgate.ElderTileStore
 import io.github.appgate.appgate.WeChatCallAccessibilityService
 import io.github.appgate.appgate.WeChatCallLauncher
@@ -92,6 +93,18 @@ private fun loadTileSnapshot(context: Context): ElderTileStore.Snapshot =
 
 private fun toast(context: Context, msg: String) {
     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+}
+
+private fun openSystemSettings(context: Context, vararg actions: String) {
+    for (action in actions) {
+        try {
+            context.startActivity(Intent(action))
+            return
+        } catch (_: Throwable) { /* 尝试下一个系统设置页 */ }
+    }
+    try {
+        context.startActivity(Intent(Settings.ACTION_SETTINGS))
+    } catch (_: Throwable) { /* 忽略 */ }
 }
 
 private fun openDefaultHomeSettings(
@@ -153,6 +166,7 @@ fun ElderSettingsScreen(
         ) }
     }
     var showPermissionGuide by remember { mutableStateOf(false) }
+    var showVoiceEngine by remember { mutableStateOf(false) }
     var callLogGranted by remember {
         mutableStateOf(context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -507,6 +521,12 @@ fun ElderSettingsScreen(
                     title = if (remindersCount == 0) "通用提醒（复诊 / 缴费 / 生日）" else "管理通用提醒（已设 $remindersCount 条）",
                     summary = "按仅一次 / 每天 / 每月 / 每年重复，到点锁屏全屏大字提醒；与吃药提醒相互独立",
                     onClick = { showReminders = true },
+                )
+                SectionDivider()
+                ActionRow(
+                    title = "语音引擎设置（报时 / 语音找人）",
+                    summary = ElderSpeech.diagnose(context),
+                    onClick = { showVoiceEngine = true },
                 )
             }
         }
@@ -882,6 +902,18 @@ fun ElderSettingsScreen(
             onGrantItem = { permissionLauncher.launch(arrayOf(it.permission)) },
             onOpenAppSettings = { ElderPermissions.openAppSettings(context) },
             onDismiss = { showPermissionGuide = false },
+        )
+    }
+    if (showVoiceEngine) {
+        ElderVoiceEngineDialog(
+            diagnosis = ElderSpeech.diagnose(context),
+            onOpenTtsSettings = {
+                openSystemSettings(context, "android.settings.TTS_SETTINGS")
+            },
+            onOpenVoiceInputSettings = {
+                openSystemSettings(context, Settings.ACTION_VOICE_INPUT_SETTINGS, Settings.ACTION_SETTINGS)
+            },
+            onDismiss = { showVoiceEngine = false },
         )
     }
     if (showWizard) {

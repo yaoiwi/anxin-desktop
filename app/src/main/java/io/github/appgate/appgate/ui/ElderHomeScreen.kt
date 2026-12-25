@@ -109,6 +109,13 @@ private fun toast(context: Context, msg: String) {
     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 }
 
+/** v0.5.5：报时失败时明确提示原因，不再静默无声 */
+private fun speakTime(context: Context, nowMillis: Long) {
+    ElderSpeech.speak(context, ElderSpeech.timeAnnouncement(nowMillis)) { reason ->
+        Toast.makeText(context, "报时失败：$reason", Toast.LENGTH_LONG).show()
+    }
+}
+
 private enum class HomeOverlay {
     NONE, FAMILY, SOS, WX_VOICE, WX_VIDEO, INFO_CARD, NIGHT,
     MISSED, DIALPAD, VOICE,
@@ -237,7 +244,7 @@ fun ElderHomeScreen(
                 }
             }
             io.github.appgate.appgate.VoiceOutcomeKind.SPEAK_TIME ->
-                ElderSpeech.speak(context, ElderSpeech.timeAnnouncement(System.currentTimeMillis()))
+                speakTime(context, System.currentTimeMillis())
             io.github.appgate.appgate.VoiceOutcomeKind.OPEN_SOS -> {
                 if (prefs.sosAutoSms) {
                     val address = try { ElderInfoCardStore(context).load().address } catch (_: Throwable) { "" }
@@ -656,7 +663,7 @@ private fun HomeContent(
                     .fillMaxWidth()
                     // v0.4.1：点一下时钟语音报时（本地 TTS，不联网），参考乐龄桌面的语音辅助
                     .clickable(onClickLabel = "语音报时") {
-                        ElderSpeech.speak(context, ElderSpeech.timeAnnouncement(now))
+                        speakTime(context, now)
                     },
             ) {
                 Text(
