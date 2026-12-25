@@ -7,15 +7,10 @@
   </defs>
   <rect width="512" height="512" rx="116" fill="url(#bg)"/>
   <!-- 月亮 -->
-  <circle cx="109" cy="112" r="37" fill="#FFE9A8"/>
-  <!-- 房身 -->
-  <rect x="130" y="312" width="252" height="120" fill="#4A2E52"/>
-  <!-- 实心屋顶（带出檐） -->
-  <path d="M256,120 L418,316 L94,316 Z" fill="#4A2E52"/>
-  <!-- 两扇对称的暖窗 -->
-  <rect x="158" y="340" width="58" height="58" rx="14" fill="#FFC94D"/>
-  <rect x="296" y="340" width="58" height="58" rx="14" fill="#FFC94D"/>
-  <!-- 居中的门 -->
-  <rect x="226" y="356" width="60" height="76" rx="14" fill="#FFB020"/>
-  <circle cx="274" cy="396" r="5.5" fill="#4A2E52"/>
+  <circle cx="109" cy="116" r="34" fill="#FFE9A8"/>
+  <!-- 白线勾勒的小屋 -->
+  <path d="M256,143 L403,287 L365,287 L365,410 L147,410 L147,287 L109,287 Z"
+        fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linejoin="round"/>
+  <!-- 一扇大暖窗 -->
+  <rect x="208" y="312" width="96" height="82" rx="20" fill="#FFC94D"/>
 </svg>

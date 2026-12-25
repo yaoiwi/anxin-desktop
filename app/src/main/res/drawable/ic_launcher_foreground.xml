@@ -1,16 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 黄昏亮灯的小屋（对称构图），中央 66dp 安全区内 -->
+<!-- 黄昏线稿小屋：白线勾屋 + 大暖窗，中央 66dp 安全区内 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
     <!-- 月亮 -->
     <path android:fillColor="#FFE9A8" android:pathData="M33,32 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
-    <!-- 房身 -->
-    <path android:fillColor="#4A2E52" android:pathData="M33,58 h42 v28 h-42 Z" />
-    <!-- 实心屋顶（带出檐） -->
-    <path android:fillColor="#4A2E52" android:pathData="M54,30 L84,62 L24,62 Z" />
-    <!-- 两扇对称暖窗 -->
-    <path android:fillColor="#FFC94D" android:pathData="M37.5,64 h9 v10 h-9 Z M61.5,64 h9 v10 h-9 Z" />
-    <!-- 居中的门 -->
-    <path android:fillColor="#FFB020" android:pathData="M48,68 h12 v18 h-12 Z" />
+    <!-- 白线小屋 -->
+    <path android:pathData="M54,30 L85,58 L77,58 L77,76 L31,76 L31,58 L23,58 Z"
+        android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineJoin="round" />
+    <!-- 大暖窗 -->
+    <path android:fillColor="#FFC94D" android:pathData="M44,60 h20 v16 h-20 Z" />
 </vector>
