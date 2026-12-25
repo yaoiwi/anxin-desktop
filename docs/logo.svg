@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1E6FD9"/>
+      <stop offset="1" stop-color="#12509E"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <!-- 厚屋顶（带出檐） -->
+  <path d="M270,150 L400,272 L356,272 L270,190 L184,272 L140,272 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="8" stroke-linejoin="round"/>
+  <!-- 爱心（屋檐下的心） -->
+  <path d="M270,376 C237,348 216,329 216,303 C216,284 231,268 251,268 C259,268 266,272 270,279 C274,272 281,268 289,268 C309,268 324,284 324,303 C324,329 303,348 270,376 Z" fill="#FF7043"/>
+</svg>

@@ -1,8 +1,22 @@
-# 安心桌面（长辈桌面）· 独立源码 0.4.0
+<div align="center">
 
-从 AppGate / 安心守护主仓库拆出的 **launcher** 分支源码，独立包名 `io.github.appgate.launcher`，可与防护版「安心守护」同时安装、互不依赖。
+<img src="docs/logo-256.png" alt="安心桌面 logo" width="128"/>
+
+# 安心桌面 · Anxin Desktop
+
+**给长辈用的大磁贴 Android 桌面** · 无 root · 无网络依赖 · 纯本地运行
+
+[![License](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/tag/yaoiwi/anxin-desktop?sort=semver)](../../releases)
+
+</div>
 
 > **一句话定位**：接管手机桌面，只给长辈看大磁贴；无 root、无 Xposed、无网络依赖，纯本地运行。
+
+## 下载安装
+
+- **Releases 页**：到 [Releases](../../releases) 下载对应版本的 APK（debug 签名，覆盖安装升级请保持同签名）。
+- **本地构建**：`gradle assembleRelease`，产物在 `app/build/outputs/apk/release/`；当前源码包内的 `releases/` 目录也带一份与版本对应的 APK。
 
 ## 0.4.0 新增：紧急信息卡、手电筒、配置备份导入导出
 
