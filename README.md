@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Compose-1.12-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
   <img src="https://img.shields.io/badge/Miuix-0.9.4-FF6B00?style=flat-square" alt="Miuix" />
-  <img src="https://img.shields.io/badge/Release-0.5.0-brightgreen?style=flat-square" alt="Release" />
+  <img src="https://img.shields.io/badge/Release-0.5.1-brightgreen?style=flat-square" alt="Release" />
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License" />
 </p>
 
@@ -40,7 +40,7 @@
 
 ## 📖 使用文档
 
-1. 打开 [Release](https://github.com/yaoiwi/anxin-desktop/releases/latest)，下载 `anxin-desktop-0.5.0-debug-signed.apk` 安装（覆盖安装均可，配置保留）。
+1. 打开 [Release](https://github.com/yaoiwi/anxin-desktop/releases/latest)，下载 `anxin-desktop-0.5.1-debug-signed.apk` 安装（覆盖安装均可，配置保留）。
 2. 打开「安心桌面」App（即子女设置），首次进入会显示 5 步向导（默认桌面 → 家人 → 磁贴 → PIN），可随时跳过；也可手动做：
    - 「桌面 → 设为默认桌面」，按 Home 键即进入长辈桌面；
    - 「管理家人」添加 2~6 位家人（走系统通讯录选择器挑选，**免通讯录权限**），给常微信联系的家人填好微信备注名；

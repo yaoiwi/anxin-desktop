@@ -190,24 +190,23 @@ internal fun ElderSetupWizardDialog(
             Text(bodies[step], fontSize = 15.sp, lineHeight = 24.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             Spacer(Modifier.height(18.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppButton(text = "跳过向导", onClick = onDismiss)
-                Spacer(Modifier.weight(1f))
-                if (step > 0) {
-                    AppButton(text = "下一步", onClick = {
-                        if (step < 4) step += 1
-                        else { onFinish(); onDismiss() }
-                    })
-                } else {
-                    AppButton(text = actions[0].first, onClick = actions[0].second)
-                }
-                if (step in 1..4) {
-                    AppButton(text = actions[step].first, onClick = actions[step].second)
-                }
-            }
-            if (step > 0) {
+            if (step == 0) {
+                AppButton(text = "开始配置", modifier = Modifier.fillMaxWidth(), onClick = { step = 1 })
                 Spacer(Modifier.height(8.dp))
-                AppButton(text = "完成配置", modifier = Modifier.fillMaxWidth(), onClick = { onFinish(); onDismiss() })
+                AppButton(text = "以后再说", modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
+            } else {
+                // 每步只放一个主操作按钮，避免三个按钮挤一行被裁切
+                AppButton(text = actions[step].first, modifier = Modifier.fillMaxWidth(), onClick = actions[step].second)
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppButton(text = "跳过向导", onClick = onDismiss)
+                    Spacer(Modifier.weight(1f))
+                    if (step < 4) {
+                        AppButton(text = "下一步", onClick = { step += 1 })
+                    } else {
+                        AppButton(text = "完成配置", onClick = { onFinish(); onDismiss() })
+                    }
+                }
             }
         }
     }

@@ -644,12 +644,6 @@ private fun HomeContent(
         ElderFontTier.LARGE -> 24
         else -> 22
     }
-    val settingsTextSize = when (ElderFontTier.clamp(fontTier)) {
-        ElderFontTier.XLARGE -> 24
-        ElderFontTier.LARGE -> 23
-        else -> 22
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -744,7 +738,7 @@ private fun HomeContent(
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("🎤 说话", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ElderOnAccent, maxLines = 1)
+                Text("🎤 说话", fontSize = tierSp(17, fontTier), fontWeight = FontWeight.Bold, color = ElderOnAccent, maxLines = 1)
             }
             Spacer(Modifier.width(8.dp))
             Box(
@@ -759,7 +753,7 @@ private fun HomeContent(
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("子女设置", fontSize = settingsTextSize.sp, fontWeight = FontWeight.Bold, color = ElderAccent, maxLines = 1)
+                Text("子女设置", fontSize = tierSp(17, fontTier), fontWeight = FontWeight.Bold, color = ElderAccent, maxLines = 1)
             }
         }
 
@@ -1102,10 +1096,11 @@ private fun TileLead(tileKey: String, avatar: FamilyContact?, wide: Boolean, fon
     if (avatar != null) {
         FamilyAvatar(contact = avatar, size = 52.dp, textSize = tierSp(24, fontTier))
     } else if (ElderGuard.isActionKey(tileKey)) {
-        // WP 磁贴：徽标单字直接平铺在色块上，不再套圆底
+        // WP 磁贴：徽标单字直接平铺在色块上，不再套圆底。
+        // 字号与标签保持同一量级，避免挤掉下方的动态副标题。
         Text(
             text = ElderGuard.tileBadge(tileKey),
-            fontSize = if (wide) tierSp(38, fontTier) else tierSp(46, fontTier),
+            fontSize = if (wide) tierSp(30, fontTier) else tierSp(34, fontTier),
             fontWeight = FontWeight.Bold,
             color = content,
             maxLines = 1,
@@ -1147,7 +1142,7 @@ private fun ElderTileCard(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = 16.dp, vertical = if (horizontal) 10.dp else 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         if (horizontal) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1182,13 +1177,13 @@ private fun ElderTileCard(
                     fontWeight = FontWeight.Bold,
                     color = skin.content,
                     maxLines = 2,
-                    lineHeight = tierSp(29, fontTier),
+                    lineHeight = tierSp(27, fontTier),
                 )
                 if (sub != null) {
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = sub,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         color = skin.content.copy(alpha = 0.85f),
                         maxLines = 1,
                     )

@@ -839,9 +839,13 @@ fun ElderSettingsScreen(
             onOpenPin = { showPinEdit = true },
             onFinish = {
                 prefs.setupWizardDone = true
+                showWizard = false
                 toast(context, "配置完成，祝长辈用得顺手")
             },
-            onDismiss = { prefs.setupWizardDone = true },
+            onDismiss = {
+                prefs.setupWizardDone = true
+                showWizard = false
+            },
         )
     }
     pendingImport?.let { data ->
