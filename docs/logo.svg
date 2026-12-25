@@ -1,19 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FF8A5C"/>
-      <stop offset="1" stop-color="#F4511E"/>
+      <stop offset="0" stop-color="#12917F"/>
+      <stop offset="1" stop-color="#0B6455"/>
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="116" fill="url(#bg)"/>
-  <!-- 老人（左，微驼背） -->
-  <circle cx="191" cy="191" r="44" fill="#FFFFFF"/>
-  <path d="M191,236 C160,246 147,280 147,321 L147,396 Q147,410 164,410 L218,410 Q235,410 235,396 L235,321 C235,280 222,246 191,236 Z" fill="#FFFFFF"/>
-  <!-- 子女（右，高） -->
-  <circle cx="355" cy="150" r="44" fill="#FFFFFF"/>
-  <path d="M355,198 C389,205 406,246 406,294 L406,396 Q406,410 389,410 L321,410 Q304,410 304,294 C304,246 321,205 355,198 Z" fill="#FFFFFF"/>
-  <!-- 扶着的手臂 -->
-  <path d="M239,287 Q273,273 304,283" fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round"/>
+  <!-- 伞面 -->
+  <path d="M92,246 A181,181 0 0 1 454,246 Z" fill="#FFFFFF"/>
+  <!-- 伞面上的心 -->
+  <path d="M273,198 C259,186 249,177.5 249,166.6 C249,158.4 255.7,151.9 264,151.9 C268,151.9 271,154.3 273,157.7 C275,154.3 278,151.9 282,151.9 C290.3,151.9 297,158.4 297,166.6 C297,177.5 287,186 273,198 Z" fill="#FF7043"/>
+  <!-- 伞柄 -->
+  <path d="M273,246 L273,382 Q273,410 300,410" fill="none" stroke="#FFFFFF" stroke-width="17" stroke-linecap="round"/>
+  <!-- 伞下的老人 -->
+  <circle cx="198" cy="300" r="38" fill="#FFFFFF"/>
+  <path d="M198,338 C171,348 157,375 157,403 L157,430 Q157,444 174,444 L222,444 Q239,444 239,430 L239,403 C239,375 225,348 198,338 Z" fill="#FFFFFF"/>
   <!-- 拐杖 -->
-  <path d="M235,300 L198,410" fill="none" stroke="#FFE9D1" stroke-width="19" stroke-linecap="round"/>
+  <path d="M239,362 L212,450" fill="none" stroke="#FFE9D1" stroke-width="17" stroke-linecap="round"/>
 </svg>

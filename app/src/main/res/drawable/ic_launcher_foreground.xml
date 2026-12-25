@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 搀扶同行：子女扶着拄拐的老人 -->
+<!-- 伞下老人：一伞护一人，伞面上一颗心 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- 老人（左，微驼背） -->
-    <path android:fillColor="#FFFFFF" android:pathData="M40,40 m-9.5,0 a9.5,9.5 0 1,0 19,0 a9.5,9.5 0 1,0 -19,0" />
-    <path android:fillColor="#FFFFFF" android:pathData="M40,50 C34,52 31,59 31,68 L31,84 Q31,86 35,86 L46,86 Q50,86 50,84 L50,68 C50,59 47,52 40,50 Z" />
-    <!-- 子女（右，高） -->
-    <path android:fillColor="#FFFFFF" android:pathData="M75,32 m-9.5,0 a9.5,9.5 0 1,0 19,0 a9.5,9.5 0 1,0 -19,0" />
-    <path android:fillColor="#FFFFFF" android:pathData="M75,42 C82,43 86,52 86,62 L86,84 Q86,86 82,86 L68,86 Q64,86 64,84 L64,62 C64,52 68,43 75,42 Z" />
-    <!-- 扶着的手臂 -->
-    <path android:pathData="M50,60 Q58,58 64,60" android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" />
+    <!-- 伞面 -->
+    <path android:fillColor="#FFFFFF" android:pathData="M19.5,52 A38,38 0 0 1 96,52 Z" />
+    <!-- 伞面上的心 -->
+    <path android:fillColor="#FF7043" android:pathData="M57.6,41.8 C54.7,39.2 52.6,37.4 52.6,35.1 C52.6,33.4 54,32 55.8,32 C56.7,32 57.3,32.5 57.6,33.2 C57.9,32.5 58.5,32 59.4,32 C61.2,32 62.6,33.4 62.6,35.1 C62.6,37.4 60.5,39.2 57.6,41.8 Z" />
+    <!-- 伞柄 -->
+    <path android:pathData="M57.6,52 L57.6,80.6 Q57.6,86.4 63.4,86.4" android:strokeColor="#FFFFFF" android:strokeWidth="3.5" android:strokeLineCap="round" />
+    <!-- 老人 -->
+    <path android:fillColor="#FFFFFF" android:pathData="M42,63.4 m-8,0 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M42,71 C36,73 33,79 33,85 L33,91 Q33,94 37,94 L47,94 Q50,94 50,91 L50,85 C50,79 47,73 42,71 Z" />
     <!-- 拐杖 -->
-    <path android:pathData="M50,63 L42,86" android:strokeColor="#FFE9D1" android:strokeWidth="4" android:strokeLineCap="round" />
+    <path android:pathData="M50,76 L45,95" android:strokeColor="#FFE9D1" android:strokeWidth="3.5" android:strokeLineCap="round" />
 </vector>
