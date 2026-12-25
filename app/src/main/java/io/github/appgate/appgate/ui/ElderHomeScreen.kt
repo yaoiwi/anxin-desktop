@@ -6,16 +6,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,18 +37,30 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.appgate.appgate.ElderFamilyStore
 import io.github.appgate.appgate.ElderGuard
 import io.github.appgate.appgate.ElderSettingsActivity
-import io.github.appgate.appgate.R
+import io.github.appgate.appgate.FamilyContact
+import io.github.appgate.appgate.queryLaunchableApps
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -55,21 +71,19 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 长辈桌面（Launcher 入口层）：与 AppGate 拦截层（应用内层）互补。
- * 设计原则（对齐工信部适老化规范）：
- *  - 高对比：全部文字用近黑 #111111，白底对比度 > 15:1（远超 4.5:1 要求），不靠颜色单独传状态；
- *  - 大字号大点击区：磁贴名 24sp、标题 22sp+、点击区 ≥ 96dp 高；
- *  - 单击直达、位置固定：不拖拽、不长按改布局、不轮播、不弹广告；
- *  - 零依赖：不跑 shell、不等 root、不联网，立刻可渲染；
- *  - 永不锁死：底部常驻显眼「返回原桌面」，「子女设置」走 PIN 门（ElderSettingsActivity）。
+ * 长辈桌面（Launcher 入口层），v0.2.0：
+ *  - 保留 0.1.0 的底层原则：2 列固定磁贴、单击直达、白底黑字高对比、大点击区、不拖拽、不联网；
+ *  - 参考其他开源适老桌面补三件事：
+ *      1) 家人页（乐龄桌面 / BaldPhone）：大头像卡片，点一下进拨号盘；
+ *      2) 紧急求助（BaldPhone / Senioren）：左下角长按 2 秒进入，120/110/119 + 家人快速拨号；
+ *      3) 三档字号（工信部适老化规范）：标准 / 大 / 特大，只改长辈桌面；
+ *  - 永不锁死：底部常驻「紧急求助」与「返回原桌面」；PIN 只挡子女设置。
+ *  - 不申请通讯录/通话权限：家人通过系统选择器逐个挑；拨号一律 ACTION_DIAL，由老人按绿色拨号键。
  */
 
-private val ElderBg = Color(0xFFF4F5F7)
-private val ElderCard = Color(0xFFFFFFFF)
-private val ElderInk = Color(0xFF111111)
-private val ElderSubInk = Color(0xFF2B2F36)
-private val ElderAccent = Color(0xFF1565C0)
-private val ElderOnAccent = Color(0xFFFFFFFF)
+private const val SOS_HOLD_MS = 2_000L
+
+private enum class HomeOverlay { NONE, FAMILY, SOS }
 
 /** 内置动作与名称解析（与 PackageManager 打交道，放 UI 层，纯过滤逻辑在 ElderGuard 单测） */
 internal fun elderTileLabel(context: Context, key: String): String =
@@ -81,6 +95,7 @@ internal fun elderTileLabel(context: Context, key: String): String =
     }
 
 private fun launchElderTile(context: Context, key: String) {
+    if (key == ElderGuard.ACTION_FAMILY) return
     val intent: Intent = when (key) {
         ElderGuard.ACTION_DIAL -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))
         ElderGuard.ACTION_SMS -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
@@ -133,97 +148,275 @@ internal fun returnToOriginalLauncher(context: Context) {
 }
 
 @Composable
-fun ElderHomeScreen(configuredTiles: List<String>, onRefreshTiles: () -> Unit) {
+fun ElderHomeScreen(
+    configuredTiles: List<String>,
+    fontTier: Int,
+    refreshTick: Int,
+    onRefreshTiles: () -> Unit,
+) {
     val context = LocalContext.current
+    val familyStore = remember { ElderFamilyStore(context) }
+    var overlay by remember { mutableStateOf(HomeOverlay.NONE) }
+    var contacts by remember { mutableStateOf<List<FamilyContact>>(emptyList()) }
+
+    val openOverlay: (HomeOverlay) -> Unit = { target ->
+        contacts = if (target == HomeOverlay.NONE) emptyList() else familyStore.load()
+        overlay = target
+    }
+    val closeOverlay = {
+        overlay = HomeOverlay.NONE
+        onRefreshTiles()
+    }
+
+    // 长辈页打开时，系统返回键先回到桌面，不直接把桌面退到后台
+    BackHandler(enabled = overlay != HomeOverlay.NONE) { closeOverlay() }
+
     MiuixTheme(controller = remember { ThemeController(colorSchemeMode = ColorSchemeMode.Light) }) {
-        SurfaceCompat {
-            var now by remember { mutableStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(Unit) {
-                while (true) {
-                    now = System.currentTimeMillis()
-                    delay(15_000L)
-                }
-            }
-            // 过滤未安装的磁贴，但不改变已保存列表顺序（位置固定）
-            val installed = remember(configuredTiles) {
-                try {
-                    context.packageManager.getInstalledApplications(0).map { it.packageName }.toSet()
-                } catch (_: Exception) { emptySet() }
-            }
-            val actions = remember {
-                setOfNotNull(
-                    if (canResolve(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))) ElderGuard.ACTION_DIAL else null,
-                    if (canResolve(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))) ElderGuard.ACTION_SMS else null,
-                    if (canResolve(context, Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) ElderGuard.ACTION_CAMERA else null,
+        Box(modifier = Modifier.fillMaxSize().background(ElderBg)) {
+            when (overlay) {
+                HomeOverlay.FAMILY -> FamilyOverlay(
+                    contacts = contacts,
+                    fontTier = fontTier,
+                    onDial = { dialPhone(context, it) },
+                    onBack = closeOverlay,
+                )
+                HomeOverlay.SOS -> SosOverlay(
+                    contacts = contacts,
+                    fontTier = fontTier,
+                    onDial = { dialPhone(context, it) },
+                    onBack = closeOverlay,
+                )
+                HomeOverlay.NONE -> HomeContent(
+                    configuredTiles = configuredTiles,
+                    fontTier = fontTier,
+                    refreshTick = refreshTick,
+                    onOpenFamily = { openOverlay(HomeOverlay.FAMILY) },
+                    onOpenSos = { openOverlay(HomeOverlay.SOS) },
+                    onRefreshTiles = onRefreshTiles,
                 )
             }
-            val tiles = remember(configuredTiles, installed, actions) {
-                ElderGuard.normalizeTiles(configuredTiles, installed, actions)
-            }
+        }
+    }
+}
 
-            Column(
+@Composable
+private fun HomeContent(
+    configuredTiles: List<String>,
+    fontTier: Int,
+    refreshTick: Int,
+    onOpenFamily: () -> Unit,
+    onOpenSos: () -> Unit,
+    onRefreshTiles: () -> Unit,
+) {
+    val context = LocalContext.current
+    // 系统语言变化时 LocalConfiguration 会触发重组，时间格式随之更新（避免 lint 的 NonObservableLocale）
+    val locale = LocalConfiguration.current.locales[0]
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(15_000L)
+        }
+    }
+
+    // 只认「有启动入口」的应用：不用 QUERY_ALL_PACKAGES，也不会出现点了没反应的死磁贴
+    val installed = remember(configuredTiles, refreshTick) {
+        queryLaunchableApps(context).map { it.packageName }.toSet()
+    }
+    val actions = remember(refreshTick) {
+        setOfNotNull(
+            if (canResolve(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))) ElderGuard.ACTION_DIAL else null,
+            if (canResolve(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))) ElderGuard.ACTION_SMS else null,
+            if (canResolve(context, Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) ElderGuard.ACTION_CAMERA else null,
+            ElderGuard.ACTION_FAMILY, // 家人页是内置界面，始终可用
+        )
+    }
+    // 过滤未安装/不可用的磁贴，但不改变已保存列表顺序（位置固定）
+    val tiles = remember(configuredTiles, installed, actions) {
+        ElderGuard.normalizeTiles(configuredTiles, installed, actions)
+    }
+
+    // 时钟与「子女设置」同排：特大字时略收一点时钟字号，保证 360dp 宽屏不挤
+    val clockSize = when (ElderFontTier.clamp(fontTier)) {
+        ElderFontTier.XLARGE -> 58
+        ElderFontTier.LARGE -> 56
+        else -> 54
+    }
+    val dateSize = when (ElderFontTier.clamp(fontTier)) {
+        ElderFontTier.XLARGE -> 25
+        ElderFontTier.LARGE -> 24
+        else -> 22
+    }
+    val settingsTextSize = when (ElderFontTier.clamp(fontTier)) {
+        ElderFontTier.XLARGE -> 24
+        ElderFontTier.LARGE -> 23
+        else -> 22
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        // 顶部：大时钟日期 + 子女设置入口（点进去经 ElderSettingsActivity 的 PIN 门）
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = SimpleDateFormat("HH:mm", locale).format(Date(now)),
+                    fontSize = clockSize.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ElderInk,
+                    maxLines = 1,
+                )
+                Text(
+                    text = SimpleDateFormat("M月d日 EEE", Locale.CHINESE).format(Date(now)),
+                    fontSize = dateSize.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = ElderSubInk,
+                    maxLines = 1,
+                )
+            }
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(ElderBg)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .heightIn(min = 56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ElderCard)
+                    .clickable(onClickLabel = "打开子女设置") {
+                        onRefreshTiles()
+                        context.startActivity(Intent(context, ElderSettingsActivity::class.java))
+                    }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                // 顶部：大时钟日期 + 子女设置入口（点进去经 ElderSettingsActivity 的 PIN 门）
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)),
-                            fontSize = 54.sp, fontWeight = FontWeight.Bold, color = ElderInk,
-                        )
-                        Text(
-                            text = SimpleDateFormat("M月d日 EEEE", Locale.CHINESE).format(Date(now)),
-                            fontSize = 22.sp, fontWeight = FontWeight.Medium, color = ElderSubInk,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 56.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(ElderCard)
-                            .clickable {
-                                onRefreshTiles()
-                                context.startActivity(Intent(context, ElderSettingsActivity::class.java))
-                            }
-                            .padding(horizontal = 20.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("子女设置", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ElderAccent)
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                // 中部：2 列大磁贴，位置固定，单击直达
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier.weight(1f, fill = true),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    items(tiles, key = { it }) { key ->
-                        ElderTileCard(key = key, label = elderTileLabel(context, key))
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                // 底部常驻安全出口：返回原桌面（永不禁用、永不隐藏）
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(68.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(ElderAccent)
-                        .clickable { returnToOriginalLauncher(context) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("返回原桌面", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = ElderOnAccent)
-                }
+                Text("子女设置", fontSize = settingsTextSize.sp, fontWeight = FontWeight.Bold, color = ElderAccent, maxLines = 1)
             }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // 中部：2 列大磁贴，位置固定，单击直达
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.weight(1f, fill = true),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(tiles, key = { it }) { key ->
+                ElderTileCard(
+                    tileKey = key,
+                    label = elderTileLabel(context, key),
+                    fontTier = fontTier,
+                    onOpenFamily = onOpenFamily,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // 底部常驻安全区：紧急求助（长按 2 秒）+ 返回原桌面（永不禁用、永不隐藏）
+        val buttonHeight = bigButtonHeightDp(fontTier)
+        val sosWidth = when (ElderFontTier.clamp(fontTier)) {
+            ElderFontTier.XLARGE -> 128.dp
+            ElderFontTier.LARGE -> 125.dp
+            else -> 122.dp
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SosHoldButton(
+                modifier = Modifier.width(sosWidth).height(buttonHeight),
+                fontTier = fontTier,
+                onTrigger = onOpenSos,
+            )
+            Spacer(Modifier.width(12.dp))
+            BigActionButton(
+                text = "返回原桌面",
+                fontTier = fontTier,
+                modifier = Modifier.weight(1f),
+                onClick = { returnToOriginalLauncher(context) },
+            )
+        }
+    }
+}
+
+/**
+ * 紧急求助入口：必须按住约 2 秒才触发，中途松手即取消（防误触）。
+ * 进度用按钮底色从左到右填充表示；读屏用户双击可直接打开求助页（只开页面，不拨号）。
+ */
+@Composable
+private fun SosHoldButton(
+    modifier: Modifier,
+    fontTier: Int,
+    onTrigger: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    var pressed by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0f) }
+    val trigger by rememberUpdatedState(onTrigger)
+
+    LaunchedEffect(pressed) {
+        if (!pressed) {
+            progress = 0f
+            return@LaunchedEffect
+        }
+        val start = SystemClock.uptimeMillis()
+        while (true) {
+            val elapsed = SystemClock.uptimeMillis() - start
+            progress = (elapsed / SOS_HOLD_MS.toFloat()).coerceIn(0f, 1f)
+            if (elapsed >= SOS_HOLD_MS) {
+                progress = 1f
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                trigger()
+                break
+            }
+            delay(24L)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(ElderDanger)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    pressed = true
+                    tryAwaitRelease()
+                    pressed = false
+                })
+            }
+            .semantics {
+                role = Role.Button
+                contentDescription = "紧急求助，长按两秒打开"
+                onClick(label = "打开紧急求助") {
+                    trigger()
+                    true
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (progress > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(progress)
+                    .background(Color(0x40FFFFFF)),
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "紧急求助",
+                fontSize = tierSp(21, fontTier),
+                fontWeight = FontWeight.Bold,
+                color = ElderOnDanger,
+                maxLines = 1,
+            )
+            Text(
+                text = if (pressed) "继续按住…" else "长按 2 秒",
+                fontSize = tierSp(12, fontTier),
+                color = ElderOnDanger,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -232,41 +425,57 @@ private fun canResolve(context: Context, intent: Intent): Boolean =
     try { intent.resolveActivity(context.packageManager) != null } catch (_: Exception) { false }
 
 @Composable
-private fun SurfaceCompat(content: @Composable () -> Unit) = content()
-
-@Composable
-private fun ElderTileCard(key: String, label: String) {
+private fun ElderTileCard(
+    tileKey: String,
+    label: String,
+    fontTier: Int,
+    onOpenFamily: () -> Unit,
+) {
     val context = LocalContext.current
+    val iconSize = tileIconDp(fontTier)
+    val horizontalPadding = when (ElderFontTier.clamp(fontTier)) {
+        ElderFontTier.XLARGE -> 10.dp
+        ElderFontTier.LARGE -> 12.dp
+        else -> 14.dp
+    }
+    val gap = if (ElderFontTier.clamp(fontTier) == ElderFontTier.STANDARD) 12.dp else 10.dp
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(116.dp)
+            .height(tileHeightDp(fontTier))
             .clip(RoundedCornerShape(24.dp))
             .background(ElderCard)
-            .clickable { launchElderTile(context, key) }
-            .padding(horizontal = 14.dp),
+            .clickable(onClickLabel = "打开$label") {
+                if (tileKey == ElderGuard.ACTION_FAMILY) onOpenFamily() else launchElderTile(context, tileKey)
+            }
+            .padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (ElderGuard.isActionKey(key)) {
-            val badge = when (key) {
-                ElderGuard.ACTION_DIAL -> "话"
-                ElderGuard.ACTION_SMS -> "信"
-                else -> "拍"
-            }
+        if (ElderGuard.isActionKey(tileKey)) {
             Box(
-                modifier = Modifier.size(56.dp).clip(CircleShape).background(ElderAccent),
+                modifier = Modifier.size(iconSize).clip(CircleShape).background(ElderAccent),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(badge, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = ElderOnAccent)
+                Text(
+                    text = ElderGuard.tileBadge(tileKey),
+                    fontSize = (iconSize.value * 0.5f).sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ElderOnAccent,
+                    maxLines = 1,
+                )
             }
         } else {
-            AppIcon(packageName = key, size = 54.dp)
+            AppIcon(packageName = tileKey, size = iconSize)
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(gap))
         Text(
             text = label,
-            fontSize = 24.sp, fontWeight = FontWeight.Bold, color = ElderInk,
-            maxLines = 2, lineHeight = 30.sp,
+            fontSize = tierSp(24, fontTier),
+            fontWeight = FontWeight.Bold,
+            color = ElderInk,
+            maxLines = 3,
+            lineHeight = tierSp(30, fontTier),
             modifier = Modifier.weight(1f),
         )
     }

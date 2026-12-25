@@ -31,7 +31,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.appgate.appgate.ElderGuard
 import io.github.appgate.appgate.ElderPrefs
-import io.github.appgate.appgate.InstalledApp
+import io.github.appgate.appgate.LaunchableApp
+import io.github.appgate.appgate.queryLaunchableApps
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -87,19 +88,12 @@ fun ElderPinEditDialog(onSaved: () -> Unit, onDismiss: () -> Unit) {
     }
 }
 
-/** 查询可加入磁贴的应用（非系统应用，按名称排序；纯本地 PackageManager，不联网） */
-private fun querySelectableApps(context: android.content.Context): List<InstalledApp> {
-    val pm = context.packageManager
-    return try {
-        @Suppress("DEPRECATION")
-        pm.getInstalledApplications(0)
-            .asSequence()
-            .filter { (it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 }
-            .map { InstalledApp(it.packageName, pm.getApplicationLabel(it).toString()) }
-            .sortedBy { it.label.lowercase() }
-            .toList()
-    } catch (_: Exception) { emptyList() }
-}
+/**
+ * 查询可加入磁贴的应用：只列有启动入口的应用（含系统自带的相机、时钟、设置等），按名称排序。
+ * 走 MAIN/LAUNCHER 查询，配合清单里的 <queries>，不需要 QUERY_ALL_PACKAGES 权限。
+ */
+private fun querySelectableApps(context: android.content.Context): List<LaunchableApp> =
+    queryLaunchableApps(context)
 
 /**
  * 桌面磁贴管理：最多 12 个，顺序即桌面顺序，用「上移」调整（不拖拽，位置可控可预期）。
@@ -113,7 +107,7 @@ fun ElderTilesDialog(
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
-    var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
+    var apps by remember { mutableStateOf<List<LaunchableApp>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf(initialTiles.toList()) }
 
@@ -139,7 +133,7 @@ fun ElderTilesDialog(
             Text("安心桌面磁贴（${selected.size}/${ElderGuard.MAX_TILES}）", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(
-                "磁贴位置固定，顺序就是桌面上的先后顺序。用「上移」调整位置；桌面只显示已安装且能打开的项目。",
+                "磁贴位置固定，顺序就是桌面上的先后顺序。用「上移」调整位置；桌面只显示已安装且能打开的项目。「家人」是内置页，不依赖通讯录权限。",
                 fontSize = 12.sp, lineHeight = 18.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(10.dp))
@@ -174,12 +168,12 @@ fun ElderTilesDialog(
                 }
                 // 候选：内置动作 + 已安装应用（未添加的）
                 val q = query.trim().lowercase()
-                val actionCandidates = listOf(ElderGuard.ACTION_DIAL, ElderGuard.ACTION_SMS, ElderGuard.ACTION_CAMERA)
+                val actionCandidates = ElderGuard.ACTION_KEYS
                     .filter { it !in selected }
                     .filter { q.isEmpty() || labelOf(it).contains(q) }
                 val appCandidates = apps.filter { it.packageName !in selected }
                     .filter { q.isEmpty() || it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
-                    .take(40)
+                    .take(60)
                 val canAddMore = selected.size < ElderGuard.MAX_TILES
                 if (!canAddMore) {
                     item {

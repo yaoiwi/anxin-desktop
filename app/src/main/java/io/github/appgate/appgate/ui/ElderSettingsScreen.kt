@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.appgate.appgate.BuildConfig
 import io.github.appgate.appgate.Config
+import io.github.appgate.appgate.ElderFamily
+import io.github.appgate.appgate.ElderFamilyStore
 import io.github.appgate.appgate.ElderGuard
 import io.github.appgate.appgate.ElderHomeActivity
 import io.github.appgate.appgate.ElderPrefs
@@ -102,6 +105,10 @@ fun ElderSettingsScreen() {
     var showPinEdit by remember { mutableStateOf(false) }
     var showTiles by remember { mutableStateOf(false) }
     var tiles by remember { mutableStateOf(loadTiles(context)) }
+    val familyStore = remember { ElderFamilyStore(context) }
+    var familyCount by remember { mutableStateOf(familyStore.load().size) }
+    var fontTier by remember { mutableStateOf(prefs.fontTier) }
+    var showFamily by remember { mutableStateOf(false) }
 
     val roleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -120,7 +127,7 @@ fun ElderSettingsScreen() {
             Text("安心桌面 · 子女设置", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = SettingsInk)
             Spacer(Modifier.height(4.dp))
             Text(
-                "独立长辈桌面：无 root 可用、不联网、不申请多余权限。",
+                "独立长辈桌面：无 root 可用，不联网，不申请通讯录、通话、定位等敏感权限。",
                 fontSize = 14.sp, color = SettingsSubInk,
             )
             Spacer(Modifier.height(14.dp))
@@ -181,6 +188,68 @@ fun ElderSettingsScreen() {
                         summary = "当前 ${tiles.size} 个（最多 ${ElderGuard.MAX_TILES} 个），位置固定，可调顺序",
                         onClick = { showTiles = true },
                     )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+
+            // —— 家人（v0.2.0） ——
+            Text("家人", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                    ActionRow(
+                        title = "管理家人",
+                        summary = if (familyCount == 0) {
+                            "还没有添加。添加后桌面「家人」磁贴、紧急求助页都能直接点；最多 ${ElderFamily.MAX_CONTACTS} 位"
+                        } else {
+                            "已添加 $familyCount 位（最多 ${ElderFamily.MAX_CONTACTS} 位）；只保存你挑选的家人，不需要通讯录权限"
+                        },
+                        onClick = { showFamily = true },
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+
+            // —— 长辈界面（v0.2.0） ——
+            Text("长辈界面", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Text("桌面字号", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        "当前：${ElderFontTier.label(fontTier)}。只放大长辈桌面（时钟、磁贴、家人页、求助页），不影响本页和系统字体。",
+                        fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(ElderFontTier.STANDARD, ElderFontTier.LARGE, ElderFontTier.XLARGE).forEach { tier ->
+                            val selected = tier == ElderFontTier.clamp(fontTier)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) SettingsAccent else Color(0xFFE9ECF1))
+                                    .clickable {
+                                        prefs.fontTier = tier
+                                        fontTier = tier
+                                        toast(context, "桌面字号已设为「${ElderFontTier.label(tier)}」，回桌面即生效")
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (selected) "${ElderFontTier.label(tier)} ✓" else ElderFontTier.label(tier),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) Color.White else SettingsInk,
+                                )
+                            }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -255,7 +324,7 @@ fun ElderSettingsScreen() {
             Spacer(Modifier.height(18.dp))
 
             Text(
-                "安心桌面 v${BuildConfig.VERSION_NAME} · GPL-3.0 开源 · 纯本地运行，不联网、无 root 依赖",
+                "安心桌面 v${BuildConfig.VERSION_NAME} · GPL-3.0 开源 · 纯本地运行，不联网、不申请通讯录与通话权限",
                 fontSize = 12.sp, color = SettingsSubInk,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -281,6 +350,12 @@ fun ElderSettingsScreen() {
                 toast(context, "磁贴已保存，回到长辈桌面即生效")
             },
             onDismiss = { showTiles = false },
+        )
+    }
+    if (showFamily) {
+        ElderFamilyDialog(
+            onDismiss = { showFamily = false },
+            onCountChanged = { familyCount = it },
         )
     }
 }

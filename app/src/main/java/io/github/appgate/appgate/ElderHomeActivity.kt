@@ -15,24 +15,36 @@ import java.io.File
  */
 class ElderHomeActivity : ComponentActivity() {
     private val tiles = mutableStateOf<List<String>>(ElderGuard.DEFAULT_TILES)
+    private val fontTier = mutableStateOf(0)
+
+    /** 每次回到桌面自增，让界面重新查询可启动应用（刚装的应用/刚改的磁贴无需重启桌面） */
+    private val refreshTick = mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        reloadTiles()
+        reload()
         setContent {
-            ElderHomeScreen(configuredTiles = tiles.value, onRefreshTiles = { reloadTiles() })
+            ElderHomeScreen(
+                configuredTiles = tiles.value,
+                fontTier = fontTier.value,
+                refreshTick = refreshTick.value,
+                onRefreshTiles = { reload() },
+            )
         }
     }
 
     override fun onResume() {
         super.onResume()
-        reloadTiles()
+        reload()
     }
 
-    private fun reloadTiles() {
+    /** 从子女设置返回时重读：磁贴顺序 + 字号档位都即时生效，不需要重启桌面 */
+    private fun reload() {
         tiles.value = try {
             val f = File(filesDir, "config.json")
             if (f.exists()) Config.fromJson(f.readText()).elderTiles else ElderGuard.DEFAULT_TILES
         } catch (_: Exception) { ElderGuard.DEFAULT_TILES }
+        fontTier.value = ElderPrefs(this).fontTier
+        refreshTick.value += 1
     }
 }

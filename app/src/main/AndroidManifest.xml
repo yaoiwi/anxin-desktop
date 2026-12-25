@@ -1,8 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 只读已安装应用列表，用于桌面磁贴筛选、图标与名称加载；无网络、无 root 权限 -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!--
+      v0.2.0 起不再申请 QUERY_ALL_PACKAGES：
+      Android 11+ 用 <queries> 精确声明「需要看见」的应用/动作即可，不拿全量应用清单，也不申请通讯录、通话、网络权限。
+    -->
+    <queries>
+        <!-- 磁贴可选应用：有启动入口的应用 -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- 返回原桌面：查询其他 HOME 桌面 -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <!-- 内置动作：打电话 -->
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <!-- 内置动作：发短信 -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+        <!-- 内置动作：拍照 -->
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"
