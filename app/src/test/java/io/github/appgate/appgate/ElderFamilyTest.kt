@@ -104,4 +104,13 @@ class ElderFamilyTest {
         )
         assertEquals(listOf("com.tencent.mm", ElderGuard.ACTION_FAMILY), out)
     }
+
+    @Test
+    fun `发短信不在默认磁贴_但仍可手动添加`() {
+        // v0.3.1：短信退出默认首页（易误触），保留为可选项
+        assertTrue(ElderGuard.ACTION_SMS !in ElderGuard.DEFAULT_TILES)
+        assertTrue(ElderGuard.ACTION_SMS in ElderGuard.ACTION_KEYS)
+        assertEquals("发短信", ElderGuard.tileLabel(ElderGuard.ACTION_SMS) { "不该调用" })
+        assertEquals("信", ElderGuard.tileBadge(ElderGuard.ACTION_SMS))
+    }
 }

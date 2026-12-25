@@ -34,15 +34,15 @@ object ElderGuard {
 
     /**
      * 预置磁贴顺序（位置固定，不随使用情况重排——老人靠肌肉记忆找位置）。
-     * 默认 6 个：电话、微信、家人、短信、支付宝、相机；装机后按实际可用性过滤。
+     * 默认 5 个：电话、微信、家人、支付宝、相机；装机后按实际可用性过滤。
      * v0.2.0 起「家人」进入默认位：参考乐龄桌面 / BaldPhone，把最常打的家人放在第一屏。
+     * v0.3.1 起「发短信」退出默认位（老人高频需求是打电话和微信，短信易误触）；仍可在磁贴管理里手动加回。
      * 已有配置的磁贴列表不会被改动（不挪老人已记住的位置），可在磁贴管理里手动添加「家人」。
      */
     val DEFAULT_TILES: List<String> = listOf(
         ACTION_DIAL,
         "com.tencent.mm",
         ACTION_FAMILY,
-        ACTION_SMS,
         "com.eg.android.AlipayGphone",
         ACTION_CAMERA,
     )
