@@ -23,6 +23,9 @@ object ElderGuard {
     const val ACTION_CONTACT_PICK = "@action/contact_pick"
     const val ACTION_WX_VOICE = "@action/wx_voice"
     const val ACTION_WX_VIDEO = "@action/wx_video"
+    /** v0.4.0：紧急信息卡（大字住址/病史 + 一键导航回家）与手电筒 */
+    const val ACTION_INFO = "@action/info"
+    const val ACTION_TORCH = "@action/torch"
 
     /** 绑定到具体人的卡片 key 前缀（参数化内置动作，键里只存号码或家人 id，姓名放标签覆盖表） */
     private const val PREFIX_CALL_PERSON = "@action/call_person/"
@@ -58,6 +61,8 @@ object ElderGuard {
         ACTION_CONTACT_PICK -> "找联系人"
         ACTION_WX_VOICE -> "微信语音"
         ACTION_WX_VIDEO -> "微信视频"
+        ACTION_INFO -> "信息卡"
+        ACTION_TORCH -> "手电筒"
         else -> callPersonPhone(key)
             ?: wxPersonTarget(key)?.let { if (it.first) "微信语音" else "微信视频" }
             ?: labelResolver(key).ifBlank { key }
@@ -72,6 +77,8 @@ object ElderGuard {
         ACTION_CONTACT_PICK -> "联"
         ACTION_WX_VOICE -> "语"
         ACTION_WX_VIDEO -> "视"
+        ACTION_INFO -> "急"
+        ACTION_TORCH -> "灯"
         else -> when {
             callPersonPhone(key) != null -> "拨"
             wxPersonTarget(key) != null -> if (wxPersonTarget(key)?.first == true) "语" else "视"
@@ -85,6 +92,8 @@ object ElderGuard {
         ACTION_CONTACT_PICK,
         ACTION_WX_VOICE,
         ACTION_WX_VIDEO,
+        ACTION_INFO,
+        ACTION_TORCH,
         ACTION_SMS,
         ACTION_CAMERA,
         ACTION_FAMILY,

@@ -56,6 +56,8 @@ data class Config(
     var elderTiles: MutableList<String> = ElderGuard.DEFAULT_TILES.toMutableList(),
     /** v0.3.0：磁贴 key -> 自定义显示名（首页长按卡片或磁贴管理里改名写入） */
     var elderTileLabels: MutableMap<String, String> = mutableMapOf(),
+    /** v0.4.0：紧急信息卡（大字住址/病史/过敏 + 一键导航回家），纯本地 */
+    var elderInfoCard: ElderInfoCard = ElderInfoCard(),
 
     // —— 统计 ——
     var blockCount: Int = 0,
@@ -91,6 +93,7 @@ data class Config(
         put("managedAppLabels", JSONObject().apply { managedAppLabels.forEach { (k, v) -> put(k, v) } })
         put("elderTiles", JSONArray(elderTiles))
         put("elderTileLabels", JSONObject().apply { elderTileLabels.forEach { (k, v) -> put(k, v) } })
+        put("elderInfoCard", ElderInfoCards.toJson(elderInfoCard))
         put("blockCount", blockCount)
         put("blockCountDate", blockCountDate)
         put("heartbeatAt", heartbeatAt)
@@ -579,6 +582,8 @@ data class Config(
                 }
                 c.elderTileLabels = map
             }
+            // 紧急信息卡：v0.4.0 新增。缺字段/损坏时回落全空卡，不影响其余字段
+            c.elderInfoCard = ElderInfoCards.fromJson(o.optJSONObject("elderInfoCard"))
             // 老配置里的 activeScene 已废弃：忽略即可，不影响其余字段读取
             // 今日拦截：读计数及其归属日期，跨天归零（日期不匹配也顺手写回今天）
             val storedCount = o.optInt("blockCount", c.blockCount)

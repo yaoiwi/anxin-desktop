@@ -1,8 +1,25 @@
-# 安心桌面（长辈桌面）· 独立源码 0.3.1
+# 安心桌面（长辈桌面）· 独立源码 0.4.0
 
 从 AppGate / 安心守护主仓库拆出的 **launcher** 分支源码，独立包名 `io.github.appgate.launcher`，可与防护版「安心守护」同时安装、互不依赖。
 
 > **一句话定位**：接管手机桌面，只给长辈看大磁贴；无 root、无 Xposed、无网络依赖，纯本地运行。
+
+## 0.4.0 新增：紧急信息卡、手电筒、配置备份导入导出
+
+### 1. 紧急信息卡（参考乐龄桌面「家庭地址卡」）
+- **「信息卡」磁贴**（徽标「急」）：点开全屏大字展示姓名、家庭住址、血型、慢性病/病史、过敏、常用药、备注——给路人和急救人员看；只显示填了的字段。
+- **一键导航回家**：住址旁大按钮用 `geo:` 调起任意地图 App，**零权限**；没有地图时提示请子女抄写。
+- **紧急求助页联动**：求助页里自动出现「查看信息卡（住址 / 病史）」入口（填过内容才显示）。
+- 内容在「子女设置 → 紧急信息卡」填写，全部选填，纯本地存储（config.json）。
+
+### 2. 手电筒磁贴（参考乐龄桌面 / BaldPhone）
+- **「手电筒」磁贴**（徽标「灯」）：点一下开、再点一下关；用 `CameraManager.setTorchMode`，**免 CAMERA 权限**。
+- 状态用系统 TorchCallback 跟踪：从通知栏/其他 App 关灯后，本地状态不会错位；无闪光灯的设备上磁贴自动隐藏。
+
+### 3. 备份与恢复（子女设置 → 备份与恢复）
+- **导出备份**：把桌面卡片、信息卡、家人列表和界面偏好（字号/深色/一键直拨）存成一个 JSON 文件，走系统 SAF 选择器，**免存储权限**。
+- **导入恢复**：选备份文件 → 确认覆盖 → 应用；导入前统一清洗（非法号码丢弃、同号去重、标签截断、磁贴封顶去重），坏文件直接拒绝。
+- **安全边界**：PIN 及其哈希永远不进备份、不被导入覆盖；家人头像图片不在备份内，导入后回落姓名首字，可在「管理家人」重新选。
 
 ## 0.3.1 变更：发短信退出默认首页
 
@@ -71,7 +88,7 @@ sdk.dir=/你的/Android/Sdk
 ```
 
 ```bash
-./gradlew test              # 24 项纯逻辑单测（Debug / Release 两套变体各跑一遍）
+./gradlew test              # 30 项纯逻辑单测（Debug / Release 两套变体各跑一遍）
 ./gradlew lintRelease       # 0 error
 ./gradlew assembleRelease   # 产物：app/build/outputs/apk/release/app-release.apk
 ```
@@ -104,17 +121,18 @@ app/src/main/java/io/github/appgate/appgate/
 app/src/main/res/xml/elder_wechat_accessibility.xml  无障碍服务声明配置
 app/src/test/java/.../
 ├── ElderDesktopTest.kt              8 项：PIN / 锁定 / 磁贴 / 配置迁移
-├── ElderFamilyTest.kt               8 项：电话规范化 / 清洗 / 序列化 / PBKDF2 / 家人磁贴
+├── ElderFamilyTest.kt               9 项：电话规范化 / 清洗 / 序列化 / PBKDF2 / 家人磁贴 / 短信默认位
 ├── ElderThemeTest.kt                2 项：浅色 / 深色对比度
-└── ElderContactAndCardsTest.kt      6 项：参数化卡片 key / 排序替换删除 / 改名 JSON / 微信备注名 / 微信菜单选择
-releases/anxin-desktop-0.3.1-debug-signed.apk   预构建 APK（debug 签名，可直接覆盖 0.2.x）
+├── ElderContactAndCardsTest.kt      6 项：参数化卡片 key / 排序替换删除 / 改名 JSON / 微信备注名 / 微信菜单选择
+└── ElderBackupTest.kt               5 项：信息卡清洗序列化 / 备份构建解析 / 坏文件拒绝 / 导入清洗 / 配置字段往返
+releases/anxin-desktop-0.4.0-debug-signed.apk   预构建 APK（debug 签名，可直接覆盖 0.2.x）
 ```
 
-> 版本管理：仓库基线为 `v0.1.0`，之后独立提交并打标签（`v0.2.0`、`v0.2.1`、`v0.2.2`、`v0.3.0`、`v0.3.1`）。`local.properties`、构建缓存与 `*.apk` 按 `.gitignore` 不入库。
+> 版本管理：仓库基线为 `v0.1.0`，之后独立提交并打标签（`v0.2.0`、`v0.2.1`、`v0.2.2`、`v0.3.0`、`v0.3.1`、`v0.4.0`）。`local.properties`、构建缓存与 `*.apk` 按 `.gitignore` 不入库。
 
 ## 已知边界与真机验证重点
 
-- **沙箱未做真机界面走查**：构建环境无 KVM，已通过 24 项 JVM 单测、Lint（0 error）与 APK 清单/签名校验，但未在真机微信界面上跑通端到端自动点击。首次真机请重点验证：
+- **沙箱未做真机界面走查**：构建环境无 KVM，已通过 30 项 JVM 单测、Lint（0 error）与 APK 清单/签名校验，但未在真机微信界面上跑通端到端自动点击。首次真机请重点验证：
   1. 你当前安装的微信版本里，聊天页「+」按钮的 `contentDescription` 是否为「更多功能按钮」，菜单文案是否为「视频通话 / 语音通话」（不同版本可在 `WeChatUiLogic` 与 `findAttachButton` 补充文案）；
   2. 在通讯录列表里按微信备注名搜索能否一次命中（微信搜索结果的节点文本有时拆成多个高亮片段，若拆分导致精确匹配不到，可在 `findContactRow` 放宽为包含匹配）；
   3. 开启「一键直拨」后权限授予与回落，以及家庭页头像显示。

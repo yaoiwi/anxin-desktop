@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,15 +39,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import io.github.appgate.appgate.BuildConfig
+import io.github.appgate.appgate.ElderBackup
 import io.github.appgate.appgate.ElderFamily
 import io.github.appgate.appgate.ElderFamilyStore
 import io.github.appgate.appgate.ElderGuard
 import io.github.appgate.appgate.ElderHomeActivity
+import io.github.appgate.appgate.ElderInfoCardStore
 import io.github.appgate.appgate.ElderPrefs
 import io.github.appgate.appgate.ElderTileStore
 import io.github.appgate.appgate.WeChatCallLauncher
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 // 设置页配色跟随 ElderTheme 的语义色板，深色模式下与长辈桌面保持同一套色阶。
 private val SettingsBg: Color
@@ -137,11 +146,61 @@ fun ElderSettingsScreen(
     var familyCount by remember { mutableStateOf(familyStore.load().size) }
     var fontTier by remember { mutableStateOf(prefs.fontTier) }
     var showFamily by remember { mutableStateOf(false) }
+    // v0.4.0：紧急信息卡 + 备份导入导出
+    val infoCardStore = remember { ElderInfoCardStore(context) }
+    var infoCard by remember { mutableStateOf(infoCardStore.load()) }
+    var showInfoCardEdit by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<ElderBackup.BackupData?>(null) }
 
     val roleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
         toast(context, "若未切换成功，可到系统「默认应用 → 桌面」里选择「安心桌面」")
+    }
+
+    // 备份导出：走系统 SAF「新建文件」，免存储权限；文件名带时间戳
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val data = ElderBackup.BackupData(
+                tiles = tiles,
+                labels = tileLabels,
+                infoCard = infoCard,
+                family = familyStore.load(),
+                prefs = ElderBackup.PrefsSnapshot(
+                    fontTier = ElderFontTier.clamp(fontTier),
+                    darkMode = darkMode,
+                    directDial = prefs.directDial,
+                ),
+            )
+            val now = System.currentTimeMillis()
+            val json = ElderBackup.build(
+                data,
+                exportedAt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(now)),
+            ).toString()
+            context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            toast(context, "备份已导出（PIN 与家人头像图片不在备份内）")
+        } catch (_: Throwable) {
+            toast(context, "导出失败，请重试或换一个位置保存")
+        }
+    }
+
+    // 备份导入：先读取解析，确认覆盖后再应用（PIN 永远不被导入覆盖）
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val data = try {
+            val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            text?.let { ElderBackup.parse(it) }
+        } catch (_: Throwable) { null }
+        if (data == null) {
+            toast(context, "不是有效的安心桌面备份文件")
+        } else {
+            pendingImport = data
+        }
     }
 
     Column(
@@ -239,6 +298,21 @@ fun ElderSettingsScreen(
                         "已添加 $familyCount 位（最多 ${ElderFamily.MAX_CONTACTS} 位）；只保存你挑选的家人，不需要通讯录权限"
                     },
                     onClick = { showFamily = true },
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        // —— 紧急信息卡（v0.4.0） ——
+        Text("紧急信息卡", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+        Spacer(Modifier.height(6.dp))
+        AppCard {
+            Column {
+                ActionRow(
+                    title = if (io.github.appgate.appgate.ElderInfoCards.isEmpty(infoCard)) "填写紧急信息卡" else "编辑紧急信息卡（已填写）",
+                    summary = "大字住址、血型、病史、过敏、常用药；住址支持一键导航回家。" +
+                        "桌面添加「信息卡」磁贴即可点开，紧急求助页也会出现入口",
+                    onClick = { showInfoCardEdit = true },
                 )
             }
         }
@@ -434,6 +508,31 @@ fun ElderSettingsScreen(
         }
         Spacer(Modifier.height(14.dp))
 
+        // —— 备份与恢复（v0.4.0） ——
+        Text("备份与恢复", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+        Spacer(Modifier.height(6.dp))
+        AppCard {
+            Column {
+                ActionRow(
+                    title = "导出备份",
+                    summary = "把桌面卡片、信息卡、家人列表和界面偏好存成一个 JSON 文件（不含 PIN），换手机/备份用",
+                    onClick = {
+                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())
+                        exportLauncher.launch("安心桌面备份-$stamp.json")
+                    },
+                )
+                SectionDivider()
+                ActionRow(
+                    title = "导入恢复",
+                    summary = "从备份文件恢复卡片、信息卡、家人和界面偏好；会覆盖当前配置（PIN 不受影响）",
+                    onClick = {
+                        importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
         // —— 配套防护说明（只说明，不提供开关） ——
         Text("配套防护（可选）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
         Spacer(Modifier.height(6.dp))
@@ -487,6 +586,59 @@ fun ElderSettingsScreen(
             onDismiss = { showFamily = false },
             onCountChanged = { familyCount = it },
         )
+    }
+    if (showInfoCardEdit) {
+        ElderInfoCardDialog(
+            initial = infoCard,
+            onSave = {
+                infoCard = infoCardStore.save(it)
+                toast(context, "信息卡已保存")
+            },
+            onDismiss = { showInfoCardEdit = false },
+        )
+    }
+    pendingImport?.let { data ->
+        Dialog(onDismissRequest = { pendingImport = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(0.9f).clip(RoundedCornerShape(24.dp))
+                    .background(MiuixTheme.colorScheme.surface).padding(20.dp),
+            ) {
+                Text("确认导入备份？", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "将恢复 ${data.tiles.size} 张桌面卡片、${data.family.size} 位家人" +
+                        (if (!io.github.appgate.appgate.ElderInfoCards.isEmpty(data.infoCard)) "、1 张信息卡" else "") +
+                        "，并覆盖当前配置。PIN 密码不受影响。",
+                    fontSize = 14.sp, lineHeight = 21.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    AppButton(text = "取消", onClick = { pendingImport = null })
+                    Spacer(Modifier.width(8.dp))
+                    AppButton(text = "确认导入", onClick = {
+                        pendingImport = null
+                        try {
+                            val saved = ElderTileStore(context).save(data.tiles, data.labels)
+                            tiles = saved.tiles
+                            tileLabels = saved.labels
+                            familyStore.save(data.family)
+                            familyCount = data.family.size
+                            infoCard = infoCardStore.save(data.infoCard)
+                            prefs.fontTier = data.prefs.fontTier
+                            fontTier = prefs.fontTier
+                            prefs.directDial = data.prefs.directDial
+                            directDial = data.prefs.directDial && context.checkSelfPermission(
+                                android.Manifest.permission.CALL_PHONE
+                            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (data.prefs.darkMode != darkMode) onDarkModeChange(data.prefs.darkMode)
+                            toast(context, "已恢复备份：${saved.tiles.size} 张卡片、${data.family.size} 位家人")
+                        } catch (_: Throwable) {
+                            toast(context, "恢复失败，请重试")
+                        }
+                    })
+                }
+            }
+        }
     }
 }
 

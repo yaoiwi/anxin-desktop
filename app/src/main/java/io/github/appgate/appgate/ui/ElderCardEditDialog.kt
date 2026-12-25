@@ -37,6 +37,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.appgate.appgate.ElderFamilyStore
 import io.github.appgate.appgate.ElderGuard
+import io.github.appgate.appgate.ElderTorch
 import io.github.appgate.appgate.LaunchableApp
 import io.github.appgate.appgate.WeChatCallLauncher
 import io.github.appgate.appgate.queryLaunchableApps
@@ -55,6 +56,8 @@ internal fun availableElderActions(context: Context): Set<String> {
         if (canResolveIntent(context, Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))) ElderGuard.ACTION_CONTACT_PICK else null,
         if (wxInstalled) ElderGuard.ACTION_WX_VOICE else null,
         if (wxInstalled) ElderGuard.ACTION_WX_VIDEO else null,
+        ElderGuard.ACTION_INFO,
+        if (ElderTorch.hasFlash(context)) ElderGuard.ACTION_TORCH else null,
         if (canResolveIntent(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))) ElderGuard.ACTION_SMS else null,
         if (canResolveIntent(context, Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) ElderGuard.ACTION_CAMERA else null,
         ElderGuard.ACTION_FAMILY,

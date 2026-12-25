@@ -276,6 +276,8 @@ internal fun SosOverlay(
     contacts: List<FamilyContact>,
     fontTier: Int,
     onDial: (String) -> Unit,
+    infoCard: io.github.appgate.appgate.ElderInfoCard = io.github.appgate.appgate.ElderInfoCard(),
+    onOpenInfoCard: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     Column(
@@ -303,6 +305,17 @@ internal fun SosOverlay(
         }
 
         Spacer(Modifier.height(14.dp))
+        // 信息卡入口：只有子女填写过内容才显示（血型/病史对急救人员最有用）
+        if (onOpenInfoCard != null && !io.github.appgate.appgate.ElderInfoCards.isEmpty(infoCard)) {
+            BigActionButton(
+                text = "查看信息卡（住址 / 病史）",
+                fontTier = fontTier,
+                background = ElderCard,
+                contentColor = ElderInk,
+                onClick = onOpenInfoCard,
+            )
+            Spacer(Modifier.height(10.dp))
+        }
         Text("联系家人", fontSize = tierSp(20, fontTier), fontWeight = FontWeight.Bold, color = ElderInk)
         Spacer(Modifier.height(8.dp))
 

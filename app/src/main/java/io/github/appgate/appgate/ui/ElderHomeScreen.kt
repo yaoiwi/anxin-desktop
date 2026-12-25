@@ -69,8 +69,10 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.appgate.appgate.ElderFamily
 import io.github.appgate.appgate.ElderFamilyStore
 import io.github.appgate.appgate.ElderGuard
+import io.github.appgate.appgate.ElderInfoCardStore
 import io.github.appgate.appgate.ElderSettingsActivity
 import io.github.appgate.appgate.ElderTileStore
+import io.github.appgate.appgate.ElderTorch
 import io.github.appgate.appgate.FamilyContact
 import io.github.appgate.appgate.WeChatCallLauncher
 import io.github.appgate.appgate.WeChatCallMode
@@ -85,7 +87,7 @@ import java.util.Locale
 
 private const val SOS_HOLD_MS = 2_000L
 
-private enum class HomeOverlay { NONE, FAMILY, SOS, WX_VOICE, WX_VIDEO }
+private enum class HomeOverlay { NONE, FAMILY, SOS, WX_VOICE, WX_VIDEO, INFO_CARD }
 
 /** 内置动作与名称解析（与 PackageManager 打交道，放 UI 层，纯过滤逻辑在 ElderGuard 单测） */
 internal fun elderTileLabel(context: Context, key: String): String =
@@ -200,6 +202,15 @@ fun ElderHomeScreen(
                         fontTier = fontTier,
                         // 紧急求助页强制走拨号盘确认，不受「一键直拨」开关影响，避免误触直接呼出 120/110/119
                         onDial = { dialPhone(context, it, direct = false) },
+                        infoCard = remember { ElderInfoCardStore(context).load() },
+                        onOpenInfoCard = { openOverlay(HomeOverlay.INFO_CARD) },
+                        onBack = closeOverlay,
+                    )
+                    HomeOverlay.INFO_CARD -> InfoCardOverlay(
+                        card = remember { ElderInfoCardStore(context).load() },
+                        contacts = contacts,
+                        fontTier = fontTier,
+                        onDial = { dialPhone(context, it) },
                         onBack = closeOverlay,
                     )
                     HomeOverlay.WX_VOICE, HomeOverlay.WX_VIDEO -> {
@@ -219,6 +230,7 @@ fun ElderHomeScreen(
                         refreshTick = refreshTick,
                         onOpenFamily = { openOverlay(HomeOverlay.FAMILY) },
                         onOpenSos = { openOverlay(HomeOverlay.SOS) },
+                        onOpenInfoCard = { openOverlay(HomeOverlay.INFO_CARD) },
                         onOpenWx = { mode -> openOverlay(if (mode == WeChatCallMode.VOICE) HomeOverlay.WX_VOICE else HomeOverlay.WX_VIDEO) },
                         onStartWxPerson = { c, voice ->
                             startWx(ElderFamily.wechatSearchName(c), if (voice) WeChatCallMode.VOICE else WeChatCallMode.VIDEO)
@@ -339,6 +351,7 @@ private fun HomeContent(
     refreshTick: Int,
     onOpenFamily: () -> Unit,
     onOpenSos: () -> Unit,
+    onOpenInfoCard: () -> Unit,
     onOpenWx: (WeChatCallMode) -> Unit,
     onStartWxPerson: (FamilyContact, Boolean) -> Unit,
     onEditCard: (String) -> Unit,
@@ -392,6 +405,15 @@ private fun HomeContent(
             key == ElderGuard.ACTION_WX_VOICE -> onOpenWx(WeChatCallMode.VOICE)
             key == ElderGuard.ACTION_WX_VIDEO -> onOpenWx(WeChatCallMode.VIDEO)
             key == ElderGuard.ACTION_CONTACT_PICK -> openContactPicker()
+            key == ElderGuard.ACTION_INFO -> onOpenInfoCard()
+            key == ElderGuard.ACTION_TORCH -> {
+                // 手电筒：点一下开、再点一下关；setTorchMode 免 CAMERA 权限
+                when (ElderTorch.toggle(context)) {
+                    true -> Toast.makeText(context, "手电筒已打开", Toast.LENGTH_SHORT).show()
+                    false -> Toast.makeText(context, "手电筒已关闭", Toast.LENGTH_SHORT).show()
+                    null -> Toast.makeText(context, "手电筒不可用（相机被占用或没有闪光灯）", Toast.LENGTH_SHORT).show()
+                }
+            }
             ElderGuard.callPersonPhone(key) != null -> dialPhone(context, ElderGuard.callPersonPhone(key)!!)
             ElderGuard.wxPersonTarget(key) != null -> {
                 val wx = ElderGuard.wxPersonTarget(key)!!
