@@ -372,6 +372,14 @@ class ElderPrefs(context: Context) {
         set(v) { sp.edit().putBoolean("simPermissionPrompted", v).apply() }
 
     /**
+     * v0.8.1：默认电话卡卡槽。-1 = 跟随系统默认卡（默认），0 = 卡1，1 = 卡2。
+     * 指定后拨号优先使用该卡槽；该卡槽没插卡时自动回落到系统默认卡。
+     */
+    var preferredSimSlot: Int
+        get() = sp.getInt("preferredSimSlot", -1).coerceIn(-1, 1)
+        set(v) { sp.edit().putInt("preferredSimSlot", v.coerceIn(-1, 1)).apply() }
+
+    /**
      * v0.4.1：微信来电自动接听（默认关闭，参考银杏 OldLauncher，只认「管理家人」里的
      * 微信备注名/姓名）。开启且微信通话助手（无障碍服务）已连接后，子女打微信语音/视频
      * 过来会自动点「接听」；非家人来电一律不代接，也绝不点「挂断」。

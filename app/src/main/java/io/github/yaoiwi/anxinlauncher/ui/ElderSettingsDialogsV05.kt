@@ -318,3 +318,73 @@ internal fun ElderHelperGuideDialog(
         }
     }
 }
+
+/**
+ * v0.8.1：默认电话卡选择弹窗。current：-1 跟随系统 / 0 卡1 / 1 卡2。
+ * 拨号时优先用所选卡槽；该卡槽没插卡会自动回落到系统默认卡，不会拨不出去。
+ */
+@Composable
+internal fun ElderSimPickDialog(
+    current: Int,
+    statusText: String,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(0.92f).clip(RoundedCornerShape(24.dp))
+                .background(MiuixTheme.colorScheme.surface).padding(20.dp),
+        ) {
+            Text("默认电话卡", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "双卡手机打电话统一用选中的卡，不再每次弹窗选卡。选中的卡槽没插卡时，会自动改用系统默认卡。",
+                fontSize = 14.sp, lineHeight = 21.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "当前：$statusText",
+                fontSize = 13.sp, lineHeight = 19.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    -1 to "跟随系统默认卡",
+                    0 to "卡1（SIM 1）",
+                    1 to "卡2（SIM 2）",
+                ).forEach { (slot, label) ->
+                    val selected = current == slot
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (selected) MiuixTheme.colorScheme.primaryContainer
+                                else MiuixTheme.colorScheme.surfaceVariant
+                            )
+                            .clickable(onClickLabel = label) { onPick(slot) }
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (selected) "●" else "○",
+                            fontSize = 16.sp,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            label + if (selected) "（当前）" else "",
+                            fontSize = 16.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                AppButton(text = "关闭", onClick = onDismiss)
+            }
+        }
+    }
+}

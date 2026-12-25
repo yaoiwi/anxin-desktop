@@ -110,4 +110,82 @@ class ElderCallSimTest {
         assertEquals("默认卡", ElderCallSim.cardLabel(null))
         assertEquals("默认卡", ElderCallSim.cardLabel(-1))
     }
+
+    @Test
+    fun `应用内指定卡槽优先于系统默认卡`() {
+        // 系统默认是卡1，但子女在设置里指定了卡2 → 必须用卡2
+        val picked2 = ElderCallSim.pickDefault(
+            accounts = listOf(sim1, sim2),
+            defaultOutgoingId = "1",
+            userSelectedId = "1",
+            defaultVoiceSubId = 1,
+            defaultDataSubId = 1,
+            preferredSlot = 1,
+        )
+        assertEquals("2", picked2?.accountId)
+        assertEquals(1, picked2?.slotIndex)
+        assertEquals("应用内指定", picked2?.source)
+
+        val picked1 = ElderCallSim.pickDefault(
+            accounts = listOf(sim1, sim2),
+            defaultOutgoingId = "2",
+            userSelectedId = "2",
+            defaultVoiceSubId = 2,
+            defaultDataSubId = 2,
+            preferredSlot = 0,
+        )
+        assertEquals("1", picked1?.accountId)
+        assertEquals(0, picked1?.slotIndex)
+        assertEquals("应用内指定", picked1?.source)
+    }
+
+    @Test
+    fun `指定卡槽没插卡或跟随系统时回落到系统默认卡`() {
+        // 指定卡2但只有卡1：回落到系统默认通话卡，保证能拨出
+        val fallback = ElderCallSim.pickDefault(
+            accounts = listOf(sim1),
+            defaultOutgoingId = "1",
+            userSelectedId = null,
+            defaultVoiceSubId = 1,
+            defaultDataSubId = 1,
+            preferredSlot = 1,
+        )
+        assertEquals("1", fallback?.accountId)
+        assertEquals("系统默认通话卡", fallback?.source)
+
+        // 指定卡2但卡2账户没有卡槽信息（slotIndex=null）：不误选，回落系统默认
+        val unknownSlot = ElderCallSim.pickDefault(
+            accounts = listOf(sim1, sim2.copy(slotIndex = null)),
+            defaultOutgoingId = "1",
+            userSelectedId = null,
+            defaultVoiceSubId = 1,
+            defaultDataSubId = 1,
+            preferredSlot = 1,
+        )
+        assertEquals("1", unknownSlot?.accountId)
+        assertEquals("系统默认通话卡", unknownSlot?.source)
+
+        // -1 / null 表示跟随系统：保持原有优先级
+        val follow = ElderCallSim.pickDefault(
+            accounts = listOf(sim1, sim2),
+            defaultOutgoingId = "2",
+            userSelectedId = null,
+            defaultVoiceSubId = 1,
+            defaultDataSubId = 1,
+            preferredSlot = null,
+        )
+        assertEquals("2", follow?.accountId)
+        assertEquals("系统默认通话卡", follow?.source)
+
+        val followNeg = ElderCallSim.pickDefault(
+            accounts = listOf(sim1, sim2),
+            defaultOutgoingId = "2",
+            userSelectedId = null,
+            defaultVoiceSubId = 1,
+            defaultDataSubId = 1,
+            preferredSlot = -1,
+        )
+        assertEquals("2", followNeg?.accountId)
+        assertEquals("系统默认通话卡", followNeg?.source)
+    }
 }

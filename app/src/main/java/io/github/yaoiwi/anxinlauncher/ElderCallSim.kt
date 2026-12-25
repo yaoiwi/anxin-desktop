@@ -22,6 +22,8 @@ import android.telephony.TelephonyManager
  *  - 读取电话账户需要 `READ_PHONE_STATE` 运行时权限；没有授权时什么都不改，由系统照旧处理；
  *  - 若系统把通话卡设成「每次都询问」，则依次退到系统默认语音卡 / 流量卡 / 卡1，
  *    仍然避免每次弹窗（并在设置页与日志里写明用了哪张卡）。
+ * v0.8.1：设置页「默认电话卡」可选「跟随系统 / 卡1 / 卡2」，指定卡槽优先于系统默认，
+ * 插卡变化后指定卡槽没检测到卡会自动回落到系统默认卡，不会拨不出去。
  */
 object ElderCallSim {
     private const val TAG = "CALLSIM"
@@ -47,7 +49,8 @@ object ElderCallSim {
 
     /**
      * 选出要使用的电话卡（纯函数）。优先级：
-     * 系统默认通话卡 → 用户已选通话卡 → 唯一可用卡 → 系统默认语音卡 → 系统默认流量卡 → 第一个可用卡。
+     * 应用内指定卡槽 → 系统默认通话卡 → 用户已选通话卡 → 唯一可用卡 → 系统默认语音卡 → 系统默认流量卡 → 第一个可用卡。
+     * [preferredSlot] 为 null 或负数表示跟随系统；指定卡槽没插卡时自动回落到后面的系统依据。
      */
     fun pickDefault(
         accounts: List<Account>,
@@ -55,11 +58,15 @@ object ElderCallSim {
         userSelectedId: String?,
         defaultVoiceSubId: Int?,
         defaultDataSubId: Int?,
+        preferredSlot: Int? = null,
     ): Selection? {
         if (accounts.isEmpty()) return null
         fun pick(predicate: (Account) -> Boolean, source: String): Selection? =
             accounts.firstOrNull(predicate)?.let { Selection(it.id, it.subId, it.slotIndex, source) }
 
+        if (preferredSlot != null && preferredSlot >= 0) {
+            pick({ it.slotIndex == preferredSlot }, "应用内指定")?.let { return it }
+        }
         pick({ !defaultOutgoingId.isNullOrEmpty() && it.id == defaultOutgoingId }, "系统默认通话卡")?.let { return it }
         pick({ !userSelectedId.isNullOrEmpty() && it.id == userSelectedId }, "系统已选通话卡")?.let { return it }
         if (accounts.size == 1) {
@@ -131,14 +138,25 @@ object ElderCallSim {
     /** 设置页 / 日志里的当前默认卡说明 */
     fun status(context: Context): String {
         if (!hasPhoneState(context)) {
-            return "未允许读取电话状态，双卡拨号会由系统弹窗选卡；点此授权后自动沿用系统默认卡"
+            return "未允许读取电话状态，无法识别卡1/卡2；点此授权后可选默认电话卡"
         }
+        val preferred = preferredSlot(context)
         val resolved = resolve(context) ?: return "未检测到可用电话卡"
         val count = resolved.third
         val sel = resolved.second
-        if (count <= 1) return "单卡，无需选择"
-        return "双卡：使用${cardLabel(sel.slotIndex)}（${sel.source}）"
+        if (count <= 1) {
+            return if (preferred >= 0) "单卡，无需选择（已设 ${cardLabel(preferred)}，插卡后生效）" else "单卡，无需选择"
+        }
+        return when {
+            preferred < 0 -> "双卡：跟随系统，现在用${cardLabel(sel.slotIndex)}（${sel.source}）"
+            sel.source == "应用内指定" -> "双卡：固定用${cardLabel(sel.slotIndex)}（应用内指定）"
+            else -> "双卡：设置的${cardLabel(preferred)}没检测到卡，暂用${cardLabel(sel.slotIndex)}（${sel.source}）"
+        }
     }
+
+    /** 应用内选择的默认卡槽：-1 跟随系统 / 0 卡1 / 1 卡2（读取失败按跟随系统处理） */
+    fun preferredSlot(context: Context): Int =
+        try { ElderPrefs(context).preferredSimSlot } catch (_: Throwable) { -1 }
 
     /** 写入运行日志抬头的一行电话卡摘要 */
     fun describeForLog(context: Context): String {
@@ -201,6 +219,7 @@ object ElderCallSim {
             userSelectedId = userSel,
             defaultVoiceSubId = voiceSub.takeIf { it >= 0 },
             defaultDataSubId = dataSub.takeIf { it >= 0 },
+            preferredSlot = preferredSlot(context).takeIf { it >= 0 },
         ) ?: return null
         val handle = handles.firstOrNull { it.id == selection.accountId } ?: handles.first()
         return Triple(handle, selection, handles.size)

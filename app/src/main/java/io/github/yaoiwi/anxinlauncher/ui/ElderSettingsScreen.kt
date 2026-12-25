@@ -188,6 +188,8 @@ fun ElderSettingsScreen(
     }
     var showPermissionGuide by remember { mutableStateOf(false) }
     var showVoiceEngine by remember { mutableStateOf(false) }
+    // v0.8.1：默认电话卡选择（-1 跟随系统 / 0 卡1 / 1 卡2）
+    var showSimPick by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
     // v0.7.8：开源致谢收进单独弹窗，设置页只留一个入口
     var showCredits by remember { mutableStateOf(false) }
@@ -240,7 +242,7 @@ fun ElderSettingsScreen(
         toast(
             context,
             when {
-                granted && simGranted -> "已开启一键直拨：双卡沿用系统默认电话卡，不再弹窗选卡"
+                granted && simGranted -> "已开启一键直拨：双卡按默认电话卡拨打，不再弹窗选卡"
                 granted -> "已开启一键直拨；未允许读取电话状态，双卡可能仍会弹窗选卡"
                 else -> "未授予通话权限，保持「先填好号码、再按拨号键」"
             },
@@ -251,6 +253,17 @@ fun ElderSettingsScreen(
     ) { granted ->
         callLogGranted = granted
         toast(context, if (granted) "已授权读取通话记录，桌面可显示未接来电磁贴" else "未授权通话记录，未接来电提醒不会显示")
+    }
+    // v0.8.1：选择默认电话卡前先确认读取电话状态权限（识别卡槽用）
+    val simPickPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        permissionVersion++
+        if (granted) {
+            showSimPick = true
+        } else {
+            toast(context, "未允许读取电话状态，暂时无法识别卡1/卡2；可到「权限管理」补开后重试")
+        }
     }
     val sosPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -580,7 +593,7 @@ fun ElderSettingsScreen(
                         Text("一键直拨电话", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            if (directDial) "已开启：家人页/联系人卡/找联系人直接呼出，双卡沿用系统默认电话卡（紧急求助页仍需按绿色拨号键确认）"
+                            if (directDial) "已开启：家人页/联系人卡/找联系人直接呼出，双卡按默认电话卡拨打（紧急求助页仍需按绿色拨号键确认）"
                             else "未开启（默认）：自动打开系统拨号盘并填好号码，由老人按绿色拨号键确认",
                             fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                         )
@@ -604,12 +617,14 @@ fun ElderSettingsScreen(
                 SectionDivider()
                 ActionRow(
                     title = "默认电话卡（双卡不再每次选卡）",
-                    summary = io.github.yaoiwi.anxinlauncher.ElderCallSim.status(context),
+                    summary = io.github.yaoiwi.anxinlauncher.ElderCallSim.status(context) +
+                        if (io.github.yaoiwi.anxinlauncher.ElderCallSim.hasPhoneState(context)) " · 点此选择卡1/卡2" else "",
                     onClick = {
+                        // v0.8.1：可主动选择「跟随系统 / 卡1 / 卡2」，不再只能沿用系统默认卡
                         if (!io.github.yaoiwi.anxinlauncher.ElderCallSim.hasPhoneState(context)) {
-                            permissionLauncher.launch(arrayOf(android.Manifest.permission.READ_PHONE_STATE))
+                            simPickPermissionLauncher.launch(android.Manifest.permission.READ_PHONE_STATE)
                         } else {
-                            toast(context, io.github.yaoiwi.anxinlauncher.ElderCallSim.status(context))
+                            showSimPick = true
                         }
                     },
                 )
@@ -1009,6 +1024,22 @@ fun ElderSettingsScreen(
                 openSystemSettings(context, "android.settings.TTS_SETTINGS")
             },
             onDismiss = { showVoiceEngine = false },
+        )
+    }
+    if (showSimPick) {
+        ElderSimPickDialog(
+            current = prefs.preferredSimSlot,
+            statusText = io.github.yaoiwi.anxinlauncher.ElderCallSim.status(context),
+            onPick = { slot ->
+                prefs.preferredSimSlot = slot
+                showSimPick = false
+                toast(
+                    context,
+                    if (slot < 0) "默认电话卡：${io.github.yaoiwi.anxinlauncher.ElderCallSim.status(context)}"
+                    else "已选卡${slot + 1}；${io.github.yaoiwi.anxinlauncher.ElderCallSim.status(context)}",
+                )
+            },
+            onDismiss = { showSimPick = false },
         )
     }
     if (showLog) {
