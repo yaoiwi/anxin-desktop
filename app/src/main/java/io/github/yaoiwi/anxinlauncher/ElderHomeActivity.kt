@@ -27,6 +27,7 @@ class ElderHomeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ElderLog.init(applicationContext)
         enableElderEdgeToEdge(ElderPrefs(this).darkMode)
         reload()
         setContent {

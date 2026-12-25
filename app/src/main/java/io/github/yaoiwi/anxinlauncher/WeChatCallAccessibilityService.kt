@@ -30,7 +30,7 @@ import android.widget.Toast
  * 安全边界：
  *  - 绝不在后台自己拨号：必须由界面层显式调用 [startCall]；
  *  - 绝不点击「挂断 / 取消 / 接听」，检测到通话页特征后立即停止自动化并交还用户；
- *  - 用户按 Home / 返回离开微信超过约 3 秒，或总时长超过 30 秒，立即取消；
+ *  - 用户按 Home / 返回离开微信超过约 4 秒，或总时长超过 45 秒，立即取消；
  *  - 不读取、不保存、不上传任何聊天内容；节点树只在内存里即时查找按钮。
  */
 class WeChatCallAccessibilityService : AccessibilityService() {
@@ -69,6 +69,15 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         var menuOpenAttempts: Int = 0
         /** v0.7.1：刚点开联系人行的时间；聊天页标题识别不利时靠它确认已进入聊天 */
         var clickedContactAt: Long = 0L
+        /** v0.7.2：首次拿到微信根节点的时间（冷启动保护，避免把启动页/加载页当成二级页） */
+        var enteredAt: Long = 0L
+        /** v0.7.2：连续多久没认出主界面/聊天页（只有页面稳定且见到页面自带「返回」才尝试返回） */
+        var noMainSince: Long = 0L
+        /** v0.7.2：诊断日志计数与节流 */
+        var tickCount: Int = 0
+        var lastDiagSig: String = ""
+        var lastDiagLogAt: Long = 0L
+        var lastPermHintAt: Long = 0L
     }
 
     private class QrTask(
@@ -174,7 +183,10 @@ class WeChatCallAccessibilityService : AccessibilityService() {
             val t = task ?: return
             try {
                 tick(t)
-            } catch (_: Throwable) { /* 节点在界面切换中被回收等情况忽略，等下一轮 */ }
+            } catch (e: Throwable) {
+                // 节点在界面切换中被回收等情况：记下异常，继续下一轮（不再静默吞掉）
+                ElderLog.log(applicationContext, "WX", "tick异常: ${e.javaClass.name}: ${e.message}")
+            }
             if (task != null) handler.postDelayed(this, TICK_MS)
         }
     }
@@ -192,10 +204,14 @@ class WeChatCallAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        ElderLog.init(applicationContext)
+        val info = try { serviceInfo?.let { "eventTypes=${it.eventTypes} flags=${it.flags}" }.orEmpty() } catch (_: Throwable) { "" }
+        ElderLog.log(applicationContext, "WX", "无障碍服务已连接 $info | ${ElderLog.deviceSnapshot(applicationContext)}")
         setAutoAnswer(try { ElderPrefs(applicationContext).wxAutoAnswer } catch (_: Throwable) { false })
     }
 
     override fun onDestroy() {
+        ElderLog.log(applicationContext, "WX", "无障碍服务已断开（onDestroy）")
         if (instance === this) instance = null
         stopInternal()
         // 服务被系统回收时同步停掉来电观察；下次连接 onServiceConnected 会按设置重开
@@ -212,6 +228,7 @@ class WeChatCallAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         // v0.7.1：不因系统打断而静默取消用户刚点的拨号任务（以前会停在这里，界面没有任何后续提示）
+        ElderLog.log(applicationContext, "WX", "无障碍服务 onInterrupt（任务继续）")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -225,7 +242,13 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         val alt = fallbackName?.trim()?.takeIf { it.isNotEmpty() && it != primary }
         task = Task(primaryName = primary, altName = alt, mode = mode, startedAt = now)
         hint("正在打开微信找「$primary」…", 4_000L)
-        WeChatCallLauncher.openWeChatHome(applicationContext)
+        val opened = WeChatCallLauncher.openWeChatHome(applicationContext)
+        ElderLog.init(applicationContext)
+        ElderLog.log(
+            applicationContext, "WX",
+            "开始任务 mode=${mode.label} 首选=「$primary」 备用=「${alt ?: "无"}」 openWeChat=$opened | " +
+                ElderLog.deviceSnapshot(applicationContext),
+        )
         handler.postDelayed(ticker, FIRST_DELAY_MS)
     }
 
@@ -250,6 +273,8 @@ class WeChatCallAccessibilityService : AccessibilityService() {
      * v0.7.1 起不再依赖后台 Toast（国产 ROM 常把后台通知拦掉，用户只看到开始那一条，以为没反应）。
      */
     private fun finish(message: String, longToast: Boolean = true) {
+        val elapsed = task?.let { SystemClock.uptimeMillis() - it.startedAt }
+        ElderLog.log(applicationContext, "WX", "任务结束(用时 ${elapsed ?: -1}ms): $message")
         stopInternal()
         hint(message, if (longToast) 6_000L else 3_000L)
     }
@@ -412,6 +437,7 @@ class WeChatCallAccessibilityService : AccessibilityService() {
 
     private fun tick(t: Task) {
         val now = SystemClock.uptimeMillis()
+        t.tickCount++
         if (now - t.startedAt > TIMEOUT_MS) {
             finish("微信自动操作已超时，已停在当前页面，可手动点微信「+」继续")
             return
@@ -419,41 +445,72 @@ class WeChatCallAccessibilityService : AccessibilityService() {
 
         val root = findWeChatRoot()
         if (root == null) {
-            // v0.7.1：进入微信前（冷启动、启动页）不按「离开微信」计时，避免刚打开就被取消
-            if (t.enteredWeChat) {
-                // 首次微信语音/视频会弹系统麦克风/相机权限：提示用户点允许，而不是 3 秒后莫名取消
-                val activePkg = try { rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Throwable) { "" }
-                if (activePkg.contains("permission", ignoreCase = true)) {
-                    finish("微信需要系统权限，请在弹窗里点「允许」后再点一次卡片")
-                    return
+            val activePkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
+            val winSum = windowSummary()
+            val sig = "null|$activePkg|$winSum"
+            if (sig != t.lastDiagSig || now - t.lastDiagLogAt >= 2_000L) {
+                t.lastDiagSig = sig
+                t.lastDiagLogAt = now
+                ElderLog.log(
+                    applicationContext, "WX",
+                    "tick#${t.tickCount} +${now - t.startedAt}ms 根节点为空 active=${activePkg ?: "null"} " +
+                        "windows=[$winSum] entered=${t.enteredWeChat}",
+                )
+            }
+            if (!t.enteredWeChat) {
+                if (now - t.startedAt > 12_000L) finish("没能打开微信，请点卡片重试")
+                return
+            }
+            // 首次开微信语音/视频会弹系统麦克风/相机权限：提示点「允许」并继续等待，不再误判成离开微信
+            if (WeChatUiLogic.isPermissionDialogPackage(activePkg)) {
+                t.leftWeChatSince = 0L
+                if (now - t.lastPermHintAt >= 4_000L) {
+                    t.lastPermHintAt = now
+                    hint("微信需要系统权限，请在弹窗里点「允许」", 4_000L)
+                    ElderLog.log(applicationContext, "WX", "等待系统权限弹窗 active=$activePkg")
                 }
-                if (t.leftWeChatSince == 0L) t.leftWeChatSince = now
-                else if (now - t.leftWeChatSince > LEAVE_CANCEL_MS) {
-                    finish("已离开微信，自动拨打已取消")
-                }
+                return
+            }
+            val waiting = activePkg == null || activePkg == "android" || isImePackage(activePkg) ||
+                activePkg.contains("systemui", ignoreCase = true) ||
+                // 刚切到微信的瞬间可能短暂回到本桌面，给 6 秒宽限，不急着当成「离开微信」
+                (activePkg == packageName && t.enteredAt > 0L && now - t.enteredAt < 6_000L)
+            if (waiting) {
+                t.leftWeChatSince = 0L
+                return
+            }
+            if (t.leftWeChatSince == 0L) {
+                t.leftWeChatSince = now
+                ElderLog.log(
+                    applicationContext, "WX",
+                    "未取到微信窗口，active=$activePkg，等待 ${LEAVE_CANCEL_MS}ms 后再判断是否离开",
+                )
+                return
+            }
+            if (now - t.leftWeChatSince > LEAVE_CANCEL_MS) {
+                finish("已离开微信，自动拨打已取消（当前前台：${activePkg ?: "未知"}）")
             }
             return
         }
-        t.enteredWeChat = true
+        if (!t.enteredWeChat) {
+            t.enteredWeChat = true
+            t.enteredAt = now
+            ElderLog.log(applicationContext, "WX", "首次取到微信界面 +${now - t.startedAt}ms")
+        }
         t.leftWeChatSince = 0L
 
         val nodes = ArrayList<AccessibilityNodeInfo>(512)
         try {
             collectNodes(root, nodes, 0)
-            val labels = HashSet<String>()
             val texts = ArrayList<String>(nodes.size * 2)
             for (n in nodes) {
                 val text = n.text?.toString()?.trim()
                 val desc = n.contentDescription?.toString()?.trim()
-                if (!text.isNullOrEmpty()) {
-                    labels.add(text)
-                    texts.add(text)
-                }
-                if (!desc.isNullOrEmpty()) {
-                    labels.add(desc)
-                    texts.add(desc)
-                }
+                if (!text.isNullOrEmpty()) texts.add(text)
+                if (!desc.isNullOrEmpty()) texts.add(desc)
             }
+            val h = resources.displayMetrics.heightPixels
+            logSnapshot(t, nodes, h, now)
 
             if (t.phase == PHASE_FIND_CONTACT) {
                 tickFindContact(t, nodes, texts, now)
@@ -478,6 +535,7 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         val name = t.name
 
         val attachBtn = findAttachButton(nodes, h)
+        val searchEntry = findSearchEntry(nodes, h)
         val titleMatch = nodes.any { n ->
             !isEditableNode(n) && WeChatUiLogic.matchesChatTitle(n.text?.toString(), name) &&
                 boundsOf(n).let { it.top < h * 0.22 && it.height() in 1..360 && it.width() > 0 }
@@ -488,15 +546,26 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         val chatTools = bottomEditable || attachBtn != null || texts.any { s ->
             s == "发送" || s.contains("按住")
         }
-        val onMainTabs = countMainTabs(nodes, h) >= 2
+        val mainTabCount = countMainTabs(nodes, h)
+        val onMainTabs = mainTabCount >= 2 ||
+            (mainTabCount >= 1 && searchEntry != null) ||
+            (mainTabCount == 0 && searchEntry != null && !titleMatch && !bottomEditable)
         val justOpenedChat = t.clickedContactAt > 0L && now - t.clickedContactAt < 5_000L
 
         // 1) 已在目标聊天页：点右下角「+」打开通话菜单。
         //    刚点过联系人且页面出现底部输入框时也视为已进入聊天，避免个别版本取不到标题节点时直接放弃。
         if ((titleMatch && chatTools) || (justOpenedChat && bottomEditable && !onMainTabs)) {
+            t.noMainSince = 0L
+            t.backCount = 0
             if (now - t.lastClickAt < 800L) return
             val plus = attachBtn ?: findAttachFallback(nodes, h, w)
-            if (plus != null && clickNodeOrParent(plus)) {
+            val ok = plus != null && clickNodeOrParent(plus)
+            ElderLog.log(
+                applicationContext, "WX",
+                "确认聊天页(title=$titleMatch justOpened=$justOpenedChat) 点「+」${if (ok) "成功" else "失败"} " +
+                    "rect=${plus?.let { boundsOf(it).toShortString() } ?: "未找到"}",
+            )
+            if (ok) {
                 t.lastClickAt = now
                 t.phase = PHASE_MENU
                 t.phaseStartedAt = now
@@ -518,6 +587,8 @@ class WeChatCallAccessibilityService : AccessibilityService() {
             isEditableNode(n) && boundsOf(n).let { it.top < h * 0.35 && it.height() > 0 && it.width() > 0 }
         }
         if (searchEditable != null) {
+            t.noMainSince = 0L
+            t.backCount = 0
             val current = searchEditable.text?.toString()?.trim().orEmpty()
             if (current != name) {
                 if (t.lastSearchQuery == name && now - t.lastSearchAt < 1_600L) return
@@ -532,6 +603,11 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                     val ok = setNodeText(searchEditable, name)
                     t.lastClickAt = now
                     t.inputAttempts++
+                    ElderLog.log(
+                        applicationContext, "WX",
+                        "搜索框写入第${t.inputAttempts}次: 当前='$current' 目标='$name' focused=$focused 结果=$ok " +
+                            "rect=${boundsOf(searchEditable).toShortString()}",
+                    )
                     if (ok) {
                         t.lastSearchQuery = name
                         t.lastSearchAt = now
@@ -546,6 +622,7 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                 t.lastSearchQuery = name
                 t.lastSearchAt = now
                 t.inputAttempts = 0
+                ElderLog.log(applicationContext, "WX", "搜索框已有目标名字「$name」，开始等待搜索结果")
                 hint("正在微信里搜索「$name」", 2_200L)
             }
             if (now - t.lastSearchAt < 800L) return
@@ -573,9 +650,16 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                 finish("点不开「$name」的聊天，请手动进入微信点 TA 后拨号")
                 return
             }
-            if (clickNodeOrParent(candidate)) {
+            val ok = clickNodeOrParent(candidate)
+            ElderLog.log(
+                applicationContext, "WX",
+                "命中联系人「$name」第${t.sameClickCount}次 点击${if (ok) "成功" else "失败"} rect=$sig " +
+                    "文本='${(candidate.text ?: candidate.contentDescription)}'",
+            )
+            if (ok) {
                 t.lastClickAt = now
                 t.clickedContactAt = now
+                t.noMainSince = 0L
                 hint("正在打开「$name」的聊天…", 2_000L)
             }
             return
@@ -584,14 +668,20 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         // 5) 微信主界面：点顶部「搜索」；找不到入口再点底部「通讯录」
         if (onMainTabs) {
             t.backCount = 0
+            t.noMainSince = 0L
             if (now - t.lastClickAt >= 900L) {
-                val searchEntry = findSearchEntry(nodes, h)
                 if (searchEntry != null) {
                     if (t.searchEntryClicks >= 4) {
                         finish("微信搜索入口打不开，请手动在微信里点「搜索」找「$name」")
                         return
                     }
-                    if (clickNodeOrParent(searchEntry)) {
+                    val ok = clickNodeOrParent(searchEntry)
+                    ElderLog.log(
+                        applicationContext, "WX",
+                        "主界面识别(tabs=$mainTabCount) 点「搜索」入口${if (ok) "成功" else "失败"} " +
+                            "rect=${boundsOf(searchEntry).toShortString()} 第${t.searchEntryClicks + 1}次",
+                    )
+                    if (ok) {
                         t.lastClickAt = now
                         t.lastSearchEntryClickAt = now
                         t.searchEntryClicks++
@@ -603,7 +693,13 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                 if (!t.clickedContactsTab) {
                     val tab = findContactsTab(nodes, h)
                     t.clickedContactsTab = true
-                    if (tab != null && clickNodeOrParent(tab)) {
+                    val ok = tab != null && clickNodeOrParent(tab)
+                    ElderLog.log(
+                        applicationContext, "WX",
+                        "主界面识别(tabs=$mainTabCount) 未见搜索入口，点「通讯录」tab=${if (ok) "成功" else "失败"} " +
+                            "found=${tab != null} rect=${tab?.let { boundsOf(it).toShortString() } ?: "-"}",
+                    )
+                    if (ok) {
                         t.lastClickAt = now
                         t.lastSearchEntryClickAt = now
                         hint("正在打开微信通讯录…", 2_000L)
@@ -617,31 +713,47 @@ class WeChatCallAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 6) 不在主界面（微信停在别的聊天 / 二级页 / 搜索页加载中）：稍等后返回主界面
+        // 6) 不在主界面（微信停在别的聊天 / 二级页 / 搜索页加载中 / 冷启动页）：
+        //    先等页面稳定；随后只点页面左上角自带的「返回」按钮，
+        //    v0.7.2 起绝不盲按系统返回键，避免把微信整个退出到桌面。
         if (t.lastSearchEntryClickAt > 0L && now - t.lastSearchEntryClickAt < 3_500L) return
         if (t.lastClickAt > 0L && now - t.lastClickAt < 1_200L) return
-        // 只识别到一个底部入口（个别版本 tab 节点不完整）：先尝试顶部搜索，不直接按返回退出微信
-        if (countMainTabs(nodes, h) >= 1) {
-            if (now - t.lastClickAt >= 900L) {
-                val searchEntry = findSearchEntry(nodes, h)
-                if (searchEntry != null && t.searchEntryClicks < 4 && clickNodeOrParent(searchEntry)) {
+        if (t.enteredAt > 0L && now - t.enteredAt < 4_000L) return
+        if (t.noMainSince == 0L) {
+            t.noMainSince = now
+            ElderLog.log(
+                applicationContext, "WX",
+                "未识别为聊天页或主界面(tabs=$mainTabCount 标题=$titleMatch 输入框=$bottomEditable 搜索入口=${searchEntry != null})，" +
+                    "先等待页面稳定，不按返回",
+            )
+            return
+        }
+        if (now - t.noMainSince < 2_000L) return
+
+        val backBtn = findBackButton(nodes, h)
+        if (backBtn != null) {
+            if (t.backCount >= 3) {
+                finish("没能回到微信首页，请手动在微信里点「搜索」找「$name」")
+                return
+            }
+            if (now - t.lastClickAt >= 1_200L) {
+                val ok = clickNodeOrParent(backBtn)
+                ElderLog.log(
+                    applicationContext, "WX",
+                    "点微信页面自带「返回」按钮${if (ok) "成功" else "失败"} 第${t.backCount + 1}次 " +
+                        "rect=${boundsOf(backBtn).toShortString()}",
+                )
+                if (ok) {
                     t.lastClickAt = now
-                    t.lastSearchEntryClickAt = now
-                    t.searchEntryClicks++
-                    t.lastSearchQuery = ""
-                    hint("正在打开微信搜索…", 2_000L)
+                    t.backCount++
+                    t.noMainSince = 0L
+                    hint("正在返回微信上一页…", 2_000L)
                 }
             }
             return
         }
-        if (now - t.lastBackAt >= 1_200L) {
-            t.lastBackAt = now
-            t.backCount++
-            if (t.backCount > 8) {
-                finish("没能回到微信首页，请手动打开微信找「$name」")
-                return
-            }
-            performGlobalAction(GLOBAL_ACTION_BACK)
+        if (now - t.noMainSince > 10_000L) {
+            finish("没认出微信当前页面，已停在微信里；请手动在微信里点「搜索」找「$name」")
         }
     }
 
@@ -660,6 +772,7 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         t.backCount = 0
         t.clickedContactAt = 0L
         t.phaseStartedAt = now
+        ElderLog.log(applicationContext, "WX", "首名「${t.primaryName}」未搜到，改用备用名「$alt」重搜")
         hint("没搜到「${t.primaryName}」，改搜「$alt」", 3_000L)
         return true
     }
@@ -701,6 +814,10 @@ class WeChatCallAccessibilityService : AccessibilityService() {
             if (!desc.isNullOrEmpty()) menuLabels.add(desc)
         }
         val menuLabel = WeChatUiLogic.chooseCallMenuLabel(menuLabels, t.mode.isVoice, t.openedVideoEntry)
+        ElderLog.log(
+            applicationContext, "WX",
+            "菜单页: 可点标签=${menuLabels.take(20)} 已展开视频=${t.openedVideoEntry} 已点通话=${t.clickedCallEntry} 选择=$menuLabel",
+        )
         if (menuLabel != null) {
             if (now - t.lastClickAt < 1_100L) return
             // 同名项同时存在时（面板项与弹出菜单项），弹出的二级菜单更靠上，优先取靠上的那个
@@ -716,10 +833,16 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                 t.sameClickCount = if (sig == t.lastClickRect) t.sameClickCount + 1 else 1
                 t.lastClickRect = sig
                 if (t.sameClickCount >= 4) {
-                    recoverFromStuck(t)
+                    recoverFromStuck(t, nodes)
                     return
                 }
-                if (clickNodeOrParent(target)) {
+                val clicked = clickNodeOrParent(target)
+                ElderLog.log(
+                    applicationContext, "WX",
+                    "点菜单「$menuLabel」${if (clicked) "成功" else "失败"} 第${t.sameClickCount}次 " +
+                        "rect=${rect.toShortString()}",
+                )
+                if (clicked) {
                     t.lastClickAt = now
                     if (menuLabel == "视频通话" && t.mode.isVoice) {
                         // 语音模式下先点「视频通话」只是展开二级弹层，还没真正拨出；此时不启用呼叫页判定
@@ -748,12 +871,18 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         // 面板没打开：再点一次聊天页右下角「+」（等过面板动画，最多点 3 次，避免反复开关）
         if (!panelOpen && now - t.phaseStartedAt > 1_800L && now - t.lastClickAt >= 1_800L) {
             if (t.menuOpenAttempts >= 3) {
-                recoverFromStuck(t)
+                recoverFromStuck(t, nodes)
                 return
             }
             val dm = resources.displayMetrics
             val attachBtn = findAttachButton(nodes, h) ?: findAttachFallback(nodes, h, dm.widthPixels)
-            if (attachBtn != null && clickNodeOrParent(attachBtn)) {
+            val plusClicked = attachBtn != null && clickNodeOrParent(attachBtn)
+            ElderLog.log(
+                applicationContext, "WX",
+                "附件面板未展开，重点「+」${if (plusClicked) "成功" else "失败"} 第${t.menuOpenAttempts + 1}次 " +
+                    "rect=${attachBtn?.let { boundsOf(it).toShortString() } ?: "未找到"}",
+            )
+            if (plusClicked) {
                 t.menuOpenAttempts++
                 t.lastClickAt = now
                 t.phaseStartedAt = now
@@ -764,18 +893,35 @@ class WeChatCallAccessibilityService : AccessibilityService() {
 
         // 新版菜单里先点了「视频通话」但二级弹层迟迟没出现「语音通话」
         if (t.openedVideoEntry && now - t.lastClickAt > 2_800L) {
-            recoverFromStuck(t)
+            recoverFromStuck(t, nodes)
         }
     }
 
     /** 菜单连点无反应时收起面板回到聊天页重试（最多两次）；仍失败则停手并说明原因 */
-    private fun recoverFromStuck(t: Task) {
+    private fun recoverFromStuck(t: Task, nodes: List<AccessibilityNodeInfo>) {
         if (t.recoveryCount >= 2) {
             finish("没找到「${t.name}」的${t.mode.label}按钮，请手动点微信「+」选择")
             return
         }
         t.recoveryCount++
-        performGlobalAction(GLOBAL_ACTION_BACK)
+        val h = resources.displayMetrics.heightPixels
+        val atHome = countMainTabs(nodes, h) >= 2
+        val inChat = nodes.any { n -> isEditableNode(n) && boundsOf(n).top > h * 0.5 } ||
+            findAttachButton(nodes, h) != null ||
+            nodes.any { n ->
+                WeChatUiLogic.isAttachButton(n.text?.toString(), n.contentDescription?.toString()) ||
+                    WeChatUiLogic.matchesExact(
+                        n.text?.toString(), n.contentDescription?.toString(),
+                        listOf("视频通话", "语音通话", "语音聊天", "视频聊天"),
+                    )
+            }
+        if (!atHome && inChat) {
+            ElderLog.log(applicationContext, "WX", "菜单操作无反应，按一次系统返回收起面板/回聊天页（第${t.recoveryCount}次）")
+            performGlobalAction(GLOBAL_ACTION_BACK)
+        } else {
+            // 无法确认仍在聊天页：绝不按系统返回，避免把微信整个退出
+            ElderLog.log(applicationContext, "WX", "菜单操作无反应，但无法确认仍在聊天页(atHome=$atHome inChat=$inChat)，不按返回")
+        }
         t.openedVideoEntry = false
         t.phase = PHASE_FIND_CONTACT
         t.clickedContactsTab = true
@@ -827,11 +973,11 @@ class WeChatCallAccessibilityService : AccessibilityService() {
      * 避免聊天消息里恰好出现「微信」「我」被当成导航栏。
      */
     private fun countMainTabs(nodes: List<AccessibilityNodeInfo>, screenH: Int): Int {
-        val maxTabWidth = resources.displayMetrics.widthPixels * 0.42f
+        val maxTabWidth = resources.displayMetrics.widthPixels * 0.5f
         val found = HashSet<String>()
         for (n in nodes) {
             val b = boundsOf(n)
-            if (b.top <= screenH * 0.78 || b.height() !in 1..260 || b.width() <= 0 || b.width() > maxTabWidth) continue
+            if (b.top <= screenH * 0.70 || b.height() !in 1..400 || b.width() <= 0 || b.width() > maxTabWidth) continue
             val label = WeChatUiLogic.mainTabLabelOf(n.text?.toString())
                 ?: WeChatUiLogic.mainTabLabelOf(n.contentDescription?.toString())
                 ?: continue
@@ -847,6 +993,72 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                 WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), WeChatUiLogic.CONTACTS_TAB_LABELS) &&
                 hasClickableSelfOrParent(n)
         }.minByOrNull { boundsOf(it).top }
+    }
+
+    /** v0.7.2：页面左上角自带的返回按钮（有它才点它，绝不盲按系统返回键） */
+    private fun findBackButton(nodes: List<AccessibilityNodeInfo>, screenH: Int): AccessibilityNodeInfo? {
+        val screenW = resources.displayMetrics.widthPixels
+        return nodes.filter { n ->
+            val b = boundsOf(n)
+            WeChatUiLogic.isBackButton(n.text?.toString(), n.contentDescription?.toString()) &&
+                b.top < screenH * 0.20 && b.left < screenW * 0.30 &&
+                b.width() in 1..400 && b.height() in 1..400 && b.right > 0 && b.bottom > 0 &&
+                hasClickableSelfOrParent(n)
+        }.minByOrNull { val b = boundsOf(it); b.top * 10_000 + b.left }
+    }
+
+    /** 当前无障碍可感知窗口的包名摘要（丢根节点时用来判断是输入法 / 权限弹窗 / 桌面） */
+    private fun windowSummary(): String {
+        return try {
+            windows.joinToString(",") { w ->
+                val pkg = try { w.root?.packageName?.toString() } catch (_: Throwable) { null }
+                "t${w.type}:${pkg ?: "?"}${if (w.isActive) "*" else ""}"
+            }.ifEmpty { "无" }
+        } catch (_: Throwable) { "读取失败" }
+    }
+
+    /** 每轮定时器写一行诊断：节点数量、识别到的入口、搜索框/输入框，以及顶部与底部区域文案 */
+    private fun logSnapshot(t: Task, nodes: List<AccessibilityNodeInfo>, h: Int, now: Long) {
+        try {
+            val tabs = countMainTabs(nodes, h)
+            val search = findSearchEntry(nodes, h) != null
+            val attach = findAttachButton(nodes, h) != null
+            val edits = ArrayList<String>(3)
+            for (n in nodes) {
+                if (!isEditableNode(n)) continue
+                val b = boundsOf(n)
+                edits.add("('${n.text?.toString()?.replace("\n", " ")?.take(20).orEmpty()}' top=${b.top} focus=${n.isFocused})")
+                if (edits.size >= 3) break
+            }
+            val top = regionLabels(nodes, h, 0f, 0.32f, 10)
+            val bottom = regionLabels(nodes, h, 0.70f, 1.01f, 12)
+            ElderLog.log(
+                applicationContext, "WX",
+                "tick#${t.tickCount} +${now - t.startedAt}ms phase=${if (t.phase == PHASE_FIND_CONTACT) "找人" else "菜单"} " +
+                    "name=「${t.name}」 nodes=${nodes.size} tabs=$tabs search=$search attach=$attach " +
+                    "edit=[${edits.joinToString(",")}] 顶=[$top] 底=[$bottom]",
+            )
+        } catch (_: Throwable) {}
+    }
+
+    private fun regionLabels(
+        nodes: List<AccessibilityNodeInfo>,
+        screenH: Int,
+        fromFrac: Float,
+        toFrac: Float,
+        limit: Int,
+    ): String {
+        val out = LinkedHashSet<String>()
+        for (n in nodes) {
+            val label = n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: n.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: continue
+            val b = boundsOf(n)
+            if (b.top < screenH * fromFrac || b.top > screenH * toFrac) continue
+            out.add("${label.replace("\n", " ").take(16)}@${b.left},${b.top},${b.width()}x${b.height()}")
+            if (out.size >= limit) break
+        }
+        return out.joinToString(", ")
     }
 
     private fun isEditableNode(n: AccessibilityNodeInfo): Boolean =
@@ -936,7 +1148,7 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         private const val TICK_MS = 650L
         private const val TIMEOUT_MS = 45_000L
         private const val QR_TIMEOUT_MS = 25_000L
-        private const val LEAVE_CANCEL_MS = 3_000L
+        private const val LEAVE_CANCEL_MS = 4_000L
         private const val PHASE_FIND_CONTACT = 0
         private const val PHASE_MENU = 1
         /** 来电观察节奏：800ms 一次足够跟上微信来电弹窗 */

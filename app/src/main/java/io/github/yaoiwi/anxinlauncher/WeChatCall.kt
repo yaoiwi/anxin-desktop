@@ -7,6 +7,7 @@ import android.content.Intent
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
+import java.util.Locale
 
 enum class WeChatCallMode(val label: String) {
     VOICE("语音"),
@@ -41,6 +42,31 @@ object WeChatUiLogic {
     )
     /** v0.7.1：搜索无结果时微信界面常见的提示词 */
     val NO_RESULT_HINTS = listOf("没有找到相关", "未找到相关", "没有找到结果", "无搜索结果", "找不到相关", "搜索不到相关")
+    /** v0.7.2：微信二级页左上角自带的返回按钮文案（优先点它，绝不盲按系统返回把微信退出） */
+    val BACK_LABELS = setOf("返回", "返回上一级", "转到上一层级", "向上导航", "back", "navigate up")
+
+    /** v0.7.2：节点文案是否像页面左上角的返回按钮 */
+    fun isBackButton(text: String?, desc: String?): Boolean {
+        val t = normalizeLabel(text).lowercase(Locale.ROOT)
+        val d = normalizeLabel(desc).lowercase(Locale.ROOT)
+        if (t.isEmpty() && d.isEmpty()) return false
+        return BACK_LABELS.any { val k = normalizeLabel(it).lowercase(Locale.ROOT); k == t || k == d }
+    }
+
+    /**
+     * v0.7.2：当前前台包名是否像「系统权限 / 隐私弹窗」（首次微信语音/视频会弹麦克风/相机权限）。
+     * 作用：root 取不到微信时给出「请在弹窗点允许」的提示，而不是误判离开微信把任务取消。
+     */
+    fun isPermissionDialogPackage(pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        val p = pkg.lowercase(Locale.ROOT)
+        if (p == "com.miui.securitycenter" || p == "com.iqoo.secure") return true
+        val keys = listOf(
+            "permission", "packageinstaller", "securitypermission", "securitypermissionmanager",
+            "lbe.security", "systemmanager", "privacy", "safecenter", "permissionmanager",
+        )
+        return keys.any { it in p }
+    }
 
     /**
      * v0.7.1：聊天页顶部标题是否就是目标联系人。

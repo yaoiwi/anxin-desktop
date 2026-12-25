@@ -167,6 +167,7 @@ fun ElderSettingsScreen(
     }
     var showPermissionGuide by remember { mutableStateOf(false) }
     var showVoiceEngine by remember { mutableStateOf(false) }
+    var showLog by remember { mutableStateOf(false) }
     var callLogGranted by remember {
         mutableStateOf(context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -505,6 +506,12 @@ fun ElderSettingsScreen(
                     title = "语音引擎设置（点一下报时）",
                     summary = ElderSpeech.diagnose(context),
                     onClick = { showVoiceEngine = true },
+                )
+                SectionDivider()
+                ActionRow(
+                    title = "运行日志（手机型号 / 微信版本 / 自动拨打步骤）",
+                    summary = "点微信语音 / 视频磁贴后卡住或退出时，可在这里查看、复制日志发给子女排查；只存本机、不上传",
+                    onClick = { showLog = true },
                 )
             }
         }
@@ -890,6 +897,9 @@ fun ElderSettingsScreen(
             },
             onDismiss = { showVoiceEngine = false },
         )
+    }
+    if (showLog) {
+        ElderLogDialog(onDismiss = { showLog = false })
     }
     if (showWizard) {
         ElderSetupWizardDialog(

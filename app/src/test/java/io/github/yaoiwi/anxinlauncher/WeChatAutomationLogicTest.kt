@@ -49,4 +49,32 @@ class WeChatAutomationLogicTest {
         assertFalse(WeChatUiLogic.hasNoResultHint(listOf("我刚才没有找到钥匙")))
         assertFalse(WeChatUiLogic.hasNoResultHint(listOf("妈妈", "微信语音")))
     }
+
+    @Test
+    fun `页面返回按钮只认明确文案`() {
+        assertTrue(WeChatUiLogic.isBackButton(null, "返回"))
+        assertTrue(WeChatUiLogic.isBackButton("返回", null))
+        assertTrue(WeChatUiLogic.isBackButton(null, " 返回 "))
+        assertTrue(WeChatUiLogic.isBackButton(null, "Back"))
+        assertTrue(WeChatUiLogic.isBackButton("转到上一层级", null))
+        assertFalse(WeChatUiLogic.isBackButton("返回首页", null))
+        assertFalse(WeChatUiLogic.isBackButton("撤回了一条消息", null))
+        assertFalse(WeChatUiLogic.isBackButton(null, null))
+    }
+
+    @Test
+    fun `系统权限弹窗包名识别`() {
+        assertTrue(WeChatUiLogic.isPermissionDialogPackage("com.android.permissioncontroller"))
+        assertTrue(WeChatUiLogic.isPermissionDialogPackage("com.google.android.permissioncontroller"))
+        assertTrue(WeChatUiLogic.isPermissionDialogPackage("com.android.packageinstaller"))
+        assertTrue(WeChatUiLogic.isPermissionDialogPackage("com.miui.securitycenter"))
+        assertTrue(WeChatUiLogic.isPermissionDialogPackage("com.lbe.security.miui"))
+        assertTrue(WeChatUiLogic.isPermissionDialogPackage("com.coloros.securitypermission"))
+        assertTrue(WeChatUiLogic.isPermissionDialogPackage("com.vivo.permissionmanager"))
+        assertTrue(WeChatUiLogic.isPermissionDialogPackage("com.huawei.systemmanager"))
+        assertFalse(WeChatUiLogic.isPermissionDialogPackage("com.tencent.mm"))
+        assertFalse(WeChatUiLogic.isPermissionDialogPackage("io.github.yaoiwi.anxinlauncher"))
+        assertFalse(WeChatUiLogic.isPermissionDialogPackage(null))
+        assertFalse(WeChatUiLogic.isPermissionDialogPackage(""))
+    }
 }
