@@ -47,7 +47,7 @@ object ElderBackup {
         val lockHomeLayout: Boolean = false,
         /** v0.14.0：磁贴大小模式（0 统一大磁贴 / 1 大小混排）、动态轮播、单卡尺寸覆盖 */
         val tileSizeMode: Int = 0,
-        val liveTileRotate: Boolean = true,
+        val liveTileRotate: Boolean = false,
         val tileSpanOverrides: Map<String, Int> = emptyMap(),
     )
 
@@ -145,7 +145,7 @@ object ElderBackup {
                 returnHomeAfterCall = prefsObj.optBoolean("returnHomeAfterCall", true),
                 lockHomeLayout = prefsObj.optBoolean("lockHomeLayout", false),
                 tileSizeMode = ElderStartScreenLogic.normalizeSizeMode(prefsObj.optInt("tileSizeMode", 0)),
-                liveTileRotate = prefsObj.optBoolean("liveTileRotate", true),
+                liveTileRotate = prefsObj.optBoolean("liveTileRotate", false),
                 tileSpanOverrides = ElderStartScreenLogic.parseSpans(
                     prefsObj.optJSONObject("tileSpanOverrides")?.toString()
                 ),

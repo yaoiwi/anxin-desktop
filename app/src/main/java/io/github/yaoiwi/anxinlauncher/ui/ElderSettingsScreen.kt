@@ -1455,7 +1455,7 @@ fun ElderSettingsScreen(
                         Text("磁贴大小", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            "仅「Windows 开始屏幕」主题生效。统一大磁贴：每行两块等大正方形；大小混排：1/4 宽小方、半行宽横条、半行宽大方块左右交错拼在一起。桌面右上角也能点「混排/统一」快速切换，长按磁贴可单独定大小。",
+                            "仅「Windows 开始屏幕」主题生效。默认「统一大磁贴」：每行两块等大正方形，整齐好认；也可选「大小混排」（小方、宽条、大方块交错拼图），或长按桌面磁贴单独定大小。",
                             fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                         )
                         Spacer(Modifier.height(10.dp))
@@ -1499,7 +1499,7 @@ fun ElderSettingsScreen(
                                 Spacer(Modifier.height(3.dp))
                                 Text(
                                     if (liveTileRotate) "已开启：吃药时间、未接来电、家人名字等会在磁贴上半区慢速切换；底部名称永远不动"
-                                    else "已关闭：磁贴上半区固定显示图标，不再自动切换",
+                                    else "已关闭（默认）：磁贴上半区固定显示图标，不自动翻面；需要看动态信息可点右边开启",
                                     fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                                 )
                             }

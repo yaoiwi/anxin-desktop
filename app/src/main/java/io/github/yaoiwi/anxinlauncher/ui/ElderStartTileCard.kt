@@ -295,13 +295,11 @@ internal fun StartMosaicGrid(
     }
 }
 
-/** v0.14.2：开始屏幕顶部固定时间带——去掉「开始」装饰字样与「报时」小按钮防误触；点大时间仍可语音报时 */
+/** v0.14.4：开始屏幕顶部固定时间带——只保留大时间与「设置」入口，不再放混排切换按钮；点大时间可语音报时 */
 @Composable
 internal fun StartClockHeader(
     nowMillis: Long,
     fontTier: Int,
-    sizeMixed: Boolean,
-    onToggleSizeMode: () -> Unit,
     onSpeakTime: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -324,15 +322,7 @@ internal fun StartClockHeader(
                     .weight(1f)
                     .clickableNoRipple(onClick = onSpeakTime),
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HeaderSmallButton(
-                    text = if (sizeMixed) "统一" else "混排",
-                    onClick = onToggleSizeMode,
-                    highlight = true,
-                )
-                Spacer(Modifier.width(6.dp))
-                HeaderSmallButton(text = "设置", onClick = onOpenSettings)
-            }
+            HeaderSmallButton(text = "设置", onClick = onOpenSettings)
         }
         Text(
             text = dateLine,
@@ -348,11 +338,11 @@ internal fun StartClockHeader(
 }
 
 @Composable
-private fun HeaderSmallButton(text: String, onClick: () -> Unit, highlight: Boolean = false) {
+private fun HeaderSmallButton(text: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .height(33.dp)
-            .background(if (highlight) Color(0xFF0074D2) else ElderWpTiles.back)
+            .background(ElderWpTiles.back)
             .clickableNoRipple(onClick = onClick)
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center,

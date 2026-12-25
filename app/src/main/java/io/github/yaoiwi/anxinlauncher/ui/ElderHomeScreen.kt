@@ -922,28 +922,10 @@ private fun HomeContent(
         // v0.5.3：时钟区独占整行，操作按钮另起一行——避免按钮与时钟文字争宽、遮挡「点一下报时」
         Column(modifier = Modifier.fillMaxWidth()) {
             if (wpStyle) {
-                // v0.14.0 开始屏幕：顶部固定时间带（不滚动、不翻面），右上角「开始」+ 报时/设置小色块
+                // v0.14.4 开始屏幕：顶部固定时间带（不滚动、不翻面），右上角只留「设置」
                 StartClockHeader(
                     nowMillis = now,
                     fontTier = fontTier,
-                    sizeMixed = prefs.tileSizeMode == ElderStartScreenLogic.SIZE_MIXED,
-                    onToggleSizeMode = {
-                        val next = if (prefs.tileSizeMode == ElderStartScreenLogic.SIZE_MIXED) {
-                            ElderStartScreenLogic.SIZE_UNIFORM
-                        } else {
-                            ElderStartScreenLogic.SIZE_MIXED
-                        }
-                        prefs.tileSizeMode = next
-                        onRefreshTiles()
-                        toast(
-                            context,
-                            if (next == ElderStartScreenLogic.SIZE_MIXED) {
-                                "已切换为「大小混排」：小方、宽条、大方块交错拼图"
-                            } else {
-                                "已切换为「统一大磁贴」：每行两块等大正方形"
-                            },
-                        )
-                    },
                     onSpeakTime = { speakTime(context, now) },
                     onOpenSettings = {
                         onRefreshTiles()

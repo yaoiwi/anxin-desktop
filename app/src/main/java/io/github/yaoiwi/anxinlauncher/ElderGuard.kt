@@ -556,14 +556,14 @@ class ElderPrefs(context: Context) {
         get() = sp.getBoolean("lockHomeLayout", false)
         set(v) { sp.edit { putBoolean("lockHomeLayout", v) } }
 
-    /** v0.14.1：Windows 开始屏幕磁贴大小模式：0 统一大磁贴 / 1 大小混排（默认） */
+    /** v0.14.4：Windows 开始屏幕磁贴大小模式：0 统一大磁贴（默认） / 1 大小混排 */
     var tileSizeMode: Int
-        get() = ElderStartScreenLogic.normalizeSizeMode(sp.getInt("tileSizeMode", ElderStartScreenLogic.SIZE_MIXED))
+        get() = ElderStartScreenLogic.normalizeSizeMode(sp.getInt("tileSizeMode", ElderStartScreenLogic.SIZE_UNIFORM))
         set(v) { sp.edit { putInt("tileSizeMode", ElderStartScreenLogic.normalizeSizeMode(v)) } }
 
-    /** v0.14.0：动态磁贴上半区慢速轮播（默认开；关闭后固定显示正面图标，底部名称不变） */
+    /** v0.14.4：动态磁贴上半区慢速轮播（默认关；开启后在图标与信息间轮播，底部名称不变） */
     var liveTileRotate: Boolean
-        get() = sp.getBoolean("liveTileRotate", true)
+        get() = sp.getBoolean("liveTileRotate", false)
         set(v) { sp.edit { putBoolean("liveTileRotate", v) } }
 
     /** 单卡尺寸覆盖表（key → SPAN_SMALL/WIDE/LARGE），只保存显式设置的项 */

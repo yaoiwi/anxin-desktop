@@ -199,7 +199,7 @@ class ElderV140LogicTest {
         prefsObj.remove("tileSizeMode"); prefsObj.remove("liveTileRotate"); prefsObj.remove("tileSpanOverrides")
         val legacy = ElderBackup.parse(obj.toString())!!
         assertEquals(0, legacy.prefs.tileSizeMode)
-        assertTrue(legacy.prefs.liveTileRotate)
+        assertFalse(legacy.prefs.liveTileRotate)
         assertTrue(legacy.prefs.tileSpanOverrides.isEmpty())
     }
 
