@@ -50,7 +50,13 @@ import io.github.appgate.appgate.ElderHomeActivity
 import io.github.appgate.appgate.ElderInfoCardStore
 import io.github.appgate.appgate.ElderMedsStore
 import io.github.appgate.appgate.ElderMedAlarm
+import io.github.appgate.appgate.ElderMissedCalls
 import io.github.appgate.appgate.ElderPrefs
+import io.github.appgate.appgate.ElderQrLauncher
+import io.github.appgate.appgate.ElderReminder
+import io.github.appgate.appgate.ElderReminderAlarm
+import io.github.appgate.appgate.ElderRemindersStore
+import io.github.appgate.appgate.ElderSosSms
 import io.github.appgate.appgate.ElderTileStore
 import io.github.appgate.appgate.WeChatCallAccessibilityService
 import io.github.appgate.appgate.WeChatCallLauncher
@@ -61,23 +67,23 @@ import java.util.Date
 import java.util.Locale
 
 // 设置页配色跟随 ElderTheme 的语义色板，深色模式下与长辈桌面保持同一套色阶。
-private val SettingsBg: Color
+internal val SettingsBg: Color
     @Composable @ReadOnlyComposable get() = elderColors.bg
-private val SettingsInk: Color
+internal val SettingsInk: Color
     @Composable @ReadOnlyComposable get() = elderColors.ink
-private val SettingsSubInk: Color
+internal val SettingsSubInk: Color
     @Composable @ReadOnlyComposable get() = elderColors.subInk
-private val SettingsAccent: Color
+internal val SettingsAccent: Color
     @Composable @ReadOnlyComposable get() = elderColors.accent
-private val SettingsAccentFill: Color
+internal val SettingsAccentFill: Color
     @Composable @ReadOnlyComposable get() = elderColors.accentFill
-private val SettingsOnAccent: Color
+internal val SettingsOnAccent: Color
     @Composable @ReadOnlyComposable get() = elderColors.onAccent
-private val SettingsDivider: Color
+internal val SettingsDivider: Color
     @Composable @ReadOnlyComposable get() = elderColors.hairline
-private val SettingsHintBg: Color
+internal val SettingsHintBg: Color
     @Composable @ReadOnlyComposable get() = elderColors.hintBg
-private val SettingsSegmentOff: Color
+internal val SettingsSegmentOff: Color
     @Composable @ReadOnlyComposable get() = elderColors.segmentOff
 
 private fun loadTileSnapshot(context: Context): ElderTileStore.Snapshot =
@@ -124,12 +130,31 @@ fun ElderSettingsScreen(
     val initialSnap = remember { loadTileSnapshot(context) }
     var tiles by remember { mutableStateOf(initialSnap.tiles) }
     var tileLabels by remember { mutableStateOf(initialSnap.labels) }
+    var tileColors by remember { mutableStateOf(initialSnap.colors) }
     var directDial by remember { mutableStateOf(prefs.directDial) }
     var wxHelperOn by remember { mutableStateOf(WeChatCallLauncher.isAccessibilityConnected(context)) }
     // v0.4.1：吃药提醒 + 微信来电自动接听（声明在 ON_RESUME 观察器之前供其刷新）
     val medsStore = remember { ElderMedsStore(context) }
     var medsCount by remember { mutableStateOf(medsStore.load().size) }
     var wxAutoAnswer by remember { mutableStateOf(prefs.wxAutoAnswer) }
+    // v0.5.0：未接来电/语音找人/SOS 自动短信/通用提醒/首次向导
+    val remindersStore = remember { ElderRemindersStore(context) }
+    var remindersCount by remember { mutableStateOf(remindersStore.load().size) }
+    var sosAutoSms by remember { mutableStateOf(prefs.sosAutoSms) }
+    var showReminders by remember { mutableStateOf(false) }
+    var showWizard by remember { mutableStateOf(!prefs.setupWizardDone) }
+    var callLogGranted by remember {
+        mutableStateOf(context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED)
+    }
+    var micGranted by remember {
+        mutableStateOf(context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED)
+    }
+    var smsGranted by remember {
+        mutableStateOf(context.checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED)
+    }
     val lifecycleOwner = context as? androidx.lifecycle.LifecycleOwner
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -138,6 +163,14 @@ fun ElderSettingsScreen(
                 directDial = prefs.directDial && context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED
                 wxAutoAnswer = prefs.wxAutoAnswer
                 medsCount = try { ElderMedsStore(context).load().size } catch (_: Throwable) { medsCount }
+                remindersCount = try { ElderRemindersStore(context).load().size } catch (_: Throwable) { remindersCount }
+                sosAutoSms = prefs.sosAutoSms
+                callLogGranted = context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                micGranted = context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                smsGranted = context.checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
             }
         }
         lifecycleOwner?.lifecycle?.addObserver(observer)
@@ -150,6 +183,31 @@ fun ElderSettingsScreen(
         prefs.directDial = granted
         directDial = granted
         toast(context, if (granted) "已开启一键直拨：点卡片直接呼出电话" else "未授予通话权限，保持「先填好号码、再按拨号键」")
+    }
+    val callLogPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        callLogGranted = granted
+        toast(context, if (granted) "已授权读取通话记录，桌面可显示未接来电磁贴" else "未授权通话记录，未接来电提醒不会显示")
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        micGranted = granted
+        toast(context, if (granted) "已授权麦克风，可在桌面点「说话」找人" else "未授权麦克风，语音找人不可用")
+    }
+    val sosPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        smsGranted = result[android.Manifest.permission.SEND_SMS] == true
+        val locGranted = result[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        prefs.sosAutoSms = smsGranted
+        sosAutoSms = smsGranted
+        toast(
+            context,
+            if (smsGranted) "已开启 SOS 自动求助短信${if (locGranted) "（含位置）" else "（无定位权限，将附家庭住址）"}"
+            else "未授予短信权限，SOS 自动短信保持关闭",
+        )
     }
     val familyStore = remember { ElderFamilyStore(context) }
     var familyCount by remember { mutableStateOf(familyStore.load().size) }
@@ -181,12 +239,15 @@ fun ElderSettingsScreen(
                 infoCard = infoCard,
                 family = familyStore.load(),
                 meds = medsStore.load(),
+                reminders = remindersStore.load(),
+                tileColors = tileColors,
                 prefs = ElderBackup.PrefsSnapshot(
                     fontTier = ElderFontTier.clamp(fontTier),
                     darkMode = darkMode,
                     directDial = prefs.directDial,
                     wxAutoAnswer = prefs.wxAutoAnswer,
                     homeStyle = homeStyle,
+                    sosAutoSms = prefs.sosAutoSms,
                 ),
             )
             val now = System.currentTimeMillis()
@@ -346,6 +407,68 @@ fun ElderSettingsScreen(
         }
         Spacer(Modifier.height(14.dp))
 
+        // —— 长辈辅助（v0.5.0）——
+        Text("长辈辅助", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+        Spacer(Modifier.height(6.dp))
+        AppCard {
+            Column {
+                ActionRow(
+                    title = if (callLogGranted) "未接来电提醒：已就绪" else "未接来电提醒：点此授权",
+                    summary = "授权后可在「管理桌面磁贴」加「未接来电」卡，桌面时钟下也会提示有几个漏接电话，点一下直接回拨",
+                    onClick = {
+                        if (!callLogGranted) callLogPermissionLauncher.launch(android.Manifest.permission.READ_CALL_LOG)
+                        else toast(context, "已授权，去「管理桌面磁贴」添加「未接来电」卡片吧")
+                    },
+                )
+                SectionDivider()
+                ActionRow(
+                    title = if (micGranted) "语音找人：已就绪" else "语音找人：点此授权麦克风",
+                    summary = "桌面右上角「🎤 说话」或加「语音找人」磁贴，说「给大女儿打电话」「打开手电筒」即可，识别在本机完成",
+                    onClick = {
+                        if (!micGranted) micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                        else toast(context, "已授权，回桌面点「🎤 说话」就能用")
+                    },
+                )
+                SectionDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("紧急求助自动短信", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            if (sosAutoSms) "已开启：长按 2 秒进紧急求助时，自动给最多 3 位家人发求助短信并附最后已知位置（无定位则附家庭住址）"
+                            else "未开启（默认）：仅打开紧急求助拨号页；开启需授权短信与粗略定位",
+                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                        )
+                    }
+                    Spacer(Modifier.padding(start = 8.dp))
+                    AppButton(text = if (sosAutoSms) "关闭" else "开启", onClick = {
+                        if (sosAutoSms) {
+                            prefs.sosAutoSms = false
+                            sosAutoSms = false
+                            toast(context, "已关闭紧急求助自动短信")
+                        } else {
+                            sosPermissionLauncher.launch(
+                                arrayOf(
+                                    android.Manifest.permission.SEND_SMS,
+                                    android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                                )
+                            )
+                        }
+                    })
+                }
+                SectionDivider()
+                ActionRow(
+                    title = if (remindersCount == 0) "通用提醒（复诊 / 缴费 / 生日）" else "管理通用提醒（已设 $remindersCount 条）",
+                    summary = "按仅一次 / 每天 / 每月 / 每年重复，到点锁屏全屏大字提醒；与吃药提醒相互独立",
+                    onClick = { showReminders = true },
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
         // —— 通话与微信（v0.3.0） ——
         Text("通话与微信", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
         Spacer(Modifier.height(6.dp))
@@ -379,9 +502,9 @@ fun ElderSettingsScreen(
                 ActionRow(
                     title = if (wxHelperOn) "微信通话助手：已开启" else "微信通话助手：未开启",
                     summary = if (wxHelperOn) {
-                        "点「微信语音 / 微信视频」卡片即可自动打开微信找人并拨出"
+                        "点「微信语音 / 微信视频」自动找人拨出；点「微信/支付宝收款码、扫一扫」也能自动找到入口"
                     } else {
-                        "微信语音/视频需要这个无障碍服务代点按钮；不开启时点卡片也能只打开微信手动拨"
+                        "微信语音/视频、收款码与扫一扫共用这个无障碍服务代点正向入口；不开启时也能只打开应用手动操作"
                     },
                     onClick = {
                         wxHelperOn = WeChatCallLauncher.isAccessibilityConnected(context)
@@ -525,15 +648,19 @@ fun ElderSettingsScreen(
                 Text("磁贴主题", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "当前：${ElderHomeStyle.label(homeStyle)}。Windows 磁贴：纯平大色块、大小混排、动态显示家人和吃药；简约卡片：白底圆角、一行一张，接近普通手机列表。",
+                    "当前：${ElderHomeStyle.label(homeStyle)}。Windows 磁贴：纯平大色块、大小混排；简约卡片：白底圆角一行一张；大字单列：整行一块超大磁贴。长按卡片可单独换颜色。",
                     fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    listOf(ElderHomeStyle.CLASSIC to "简约卡片", ElderHomeStyle.WINDOWS to "Windows 磁贴").forEach { (style, label) ->
+                    listOf(
+                        ElderHomeStyle.CLASSIC to "简约卡片",
+                        ElderHomeStyle.WINDOWS to "Windows 磁贴",
+                        ElderHomeStyle.SINGLE to "大字单列",
+                    ).forEach { (style, label) ->
                         val selected = style == ElderHomeStyle.clamp(homeStyle)
                         Box(
                             modifier = Modifier
@@ -550,9 +677,10 @@ fun ElderSettingsScreen(
                         ) {
                             Text(
                                 text = if (selected) "$label ✓" else label,
-                                fontSize = 16.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (selected) SettingsOnAccent else SettingsInk,
+                                maxLines = 1,
                             )
                         }
                     }
@@ -657,11 +785,13 @@ fun ElderSettingsScreen(
         ElderTilesDialog(
             initialTiles = tiles,
             initialLabels = tileLabels,
-            onSave = { newTiles, newLabels ->
-                val saved = try { ElderTileStore(context).save(newTiles, newLabels) }
-                catch (_: Throwable) { ElderTileStore.Snapshot(newTiles, newLabels) }
+            initialColors = tileColors,
+            onSave = { newTiles, newLabels, newColors ->
+                val saved = try { ElderTileStore(context).save(newTiles, newLabels, newColors) }
+                catch (_: Throwable) { ElderTileStore.Snapshot(newTiles, newLabels, newColors) }
                 tiles = saved.tiles
                 tileLabels = saved.labels
+                tileColors = saved.colors
                 toast(context, "卡片已保存，回到长辈桌面即生效")
             },
             onDismiss = { showTiles = false },
@@ -687,6 +817,31 @@ fun ElderSettingsScreen(
         ElderMedsDialog(
             onChanged = { medsCount = it.size },
             onDismiss = { showMeds = false },
+        )
+    }
+    if (showReminders) {
+        ElderRemindersDialog(
+            initial = remindersStore.load(),
+            onSave = { list ->
+                val saved = remindersStore.save(list)
+                remindersCount = saved.size
+                ElderReminderAlarm.scheduleNext(context)
+                toast(context, "通用提醒已保存（${saved.size} 条）")
+            },
+            onDismiss = { showReminders = false },
+        )
+    }
+    if (showWizard) {
+        ElderSetupWizardDialog(
+            onOpenDefaultHome = { openDefaultHomeSettings(context, roleLauncher) },
+            onOpenFamily = { showFamily = true },
+            onOpenTiles = { showTiles = true },
+            onOpenPin = { showPinEdit = true },
+            onFinish = {
+                prefs.setupWizardDone = true
+                toast(context, "配置完成，祝长辈用得顺手")
+            },
+            onDismiss = { prefs.setupWizardDone = true },
         )
     }
     pendingImport?.let { data ->
@@ -719,6 +874,13 @@ fun ElderSettingsScreen(
                             medsStore.save(data.meds)
                             medsCount = data.meds.size
                             ElderMedAlarm.scheduleNext(context)
+                            remindersStore.save(data.reminders)
+                            remindersCount = data.reminders.size
+                            ElderReminderAlarm.scheduleNext(context)
+                            ElderTileStore(context).save(data.tiles, data.labels, data.tileColors)
+                            tileColors = data.tileColors
+                            prefs.sosAutoSms = data.prefs.sosAutoSms && smsGranted
+                            sosAutoSms = prefs.sosAutoSms
                             prefs.wxAutoAnswer = data.prefs.wxAutoAnswer
                             WeChatCallAccessibilityService.instance?.setAutoAnswer(data.prefs.wxAutoAnswer)
                             wxAutoAnswer = data.prefs.wxAutoAnswer

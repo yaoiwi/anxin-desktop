@@ -43,6 +43,16 @@
         </intent>
         <!-- v0.3.0 微信语音/视频：检查微信是否安装与拉起微信 -->
         <package android:name="com.tencent.mm" />
+        <!-- v0.5.0 支付宝收款码/扫一扫 -->
+        <package android:name="com.eg.android.AlipayGphone" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="weixin" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="alipayqr" />
+        </intent>
     </queries>
 
     <!-- 一键直拨权限：普通安装不请求运行时权限；只有子女手动开启「一键直拨」开关时才申请 -->
@@ -54,6 +64,17 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+    <!--
+      v0.5.0 按需申请运行时权限（默认全部关闭，仅子女显式开启对应功能时才请求）：
+      READ_CALL_LOG：未接来电提醒磁贴；RECORD_AUDIO：语音找功能；
+      SEND_SMS + ACCESS_COARSE_LOCATION：紧急求助自动给家人发含位置短信。
+    -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -115,5 +136,15 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- v0.5.0 通用提醒（复诊/缴费/生日）：全屏提醒页与闹钟（不导出） -->
+        <activity
+            android:name=".ElderReminderAlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.AnxinDesktop" />
+        <receiver android:name=".ElderReminderAlarmReceiver" android:exported="false" />
     </application>
 </manifest>

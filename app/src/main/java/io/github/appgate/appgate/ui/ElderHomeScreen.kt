@@ -77,11 +77,21 @@ import io.github.appgate.appgate.ElderInfoCardStore
 import io.github.appgate.appgate.ElderLunar
 import io.github.appgate.appgate.ElderMeds
 import io.github.appgate.appgate.ElderMedsStore
+import io.github.appgate.appgate.ElderMissedCalls
+import io.github.appgate.appgate.ElderPrefs
+import io.github.appgate.appgate.ElderQrLauncher
+import io.github.appgate.appgate.ElderReminderAlarm
+import io.github.appgate.appgate.ElderReminders
+import io.github.appgate.appgate.ElderRemindersStore
 import io.github.appgate.appgate.ElderSettingsActivity
+import io.github.appgate.appgate.ElderSosSms
 import io.github.appgate.appgate.ElderSpeech
 import io.github.appgate.appgate.ElderTileStore
 import io.github.appgate.appgate.ElderTorch
+import io.github.appgate.appgate.ElderVoiceFind
 import io.github.appgate.appgate.FamilyContact
+import io.github.appgate.appgate.MissedCall
+import io.github.appgate.appgate.VoiceMatch
 import io.github.appgate.appgate.WeChatCallLauncher
 import io.github.appgate.appgate.WeChatCallMode
 import io.github.appgate.appgate.queryLaunchableApps
@@ -95,7 +105,14 @@ import java.util.Locale
 
 private const val SOS_HOLD_MS = 2_000L
 
-private enum class HomeOverlay { NONE, FAMILY, SOS, WX_VOICE, WX_VIDEO, INFO_CARD, NIGHT }
+private fun toast(context: Context, msg: String) {
+    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+}
+
+private enum class HomeOverlay {
+    NONE, FAMILY, SOS, WX_VOICE, WX_VIDEO, INFO_CARD, NIGHT,
+    MISSED, DIALPAD, VOICE,
+}
 
 /** 内置动作与名称解析（与 PackageManager 打交道，放 UI 层，纯过滤逻辑在 ElderGuard 单测） */
 internal fun elderTileLabel(context: Context, key: String): String =
@@ -162,6 +179,7 @@ internal fun returnToOriginalLauncher(context: Context) {
 fun ElderHomeScreen(
     configuredTiles: List<String>,
     tileLabels: Map<String, String>,
+    tileColors: Map<String, Int>,
     fontTier: Int,
     darkMode: Boolean,
     homeStyle: Int,
@@ -171,13 +189,21 @@ fun ElderHomeScreen(
     val context = LocalContext.current
     val familyStore = remember { ElderFamilyStore(context) }
     val tileStore = remember { ElderTileStore(context) }
+    val prefs = remember { ElderPrefs(context) }
     var overlay by remember { mutableStateOf(HomeOverlay.NONE) }
     var contacts by remember { mutableStateOf<List<FamilyContact>>(emptyList()) }
+    var missedCalls by remember { mutableStateOf<List<MissedCall>>(emptyList()) }
     var cardEditKey by remember { mutableStateOf<String?>(null) }
     var wxGuide by remember { mutableStateOf<Pair<String, WeChatCallMode>?>(null) }
+    var qrGuideKey by remember { mutableStateOf<String?>(null) }
 
     val openOverlay: (HomeOverlay) -> Unit = { target ->
         contacts = if (target == HomeOverlay.NONE) emptyList() else familyStore.load()
+        if (target == HomeOverlay.MISSED) {
+            val seen = prefs.missedSeenAtMs
+            missedCalls = ElderMissedCalls.query(context, seen)
+            prefs.missedSeenAtMs = System.currentTimeMillis()
+        }
         overlay = target
     }
     val closeOverlay = {
@@ -190,6 +216,57 @@ fun ElderHomeScreen(
             closeOverlay()
         } else {
             wxGuide = name to mode
+        }
+    }
+
+    /** 语音识别结果 → 直接执行（拨号 / 微信通话 / 打开功能），不弹键盘 */
+    val executeVoiceMatch: (VoiceMatch) -> Unit = { m ->
+        closeOverlay()
+        when (m.kind) {
+            io.github.appgate.appgate.VoiceOutcomeKind.CALL_PERSON -> dialPhone(context, m.key)
+            io.github.appgate.appgate.VoiceOutcomeKind.WX_CALL -> {
+                val target = ElderGuard.wxPersonTarget(m.key)
+                val contact = target?.let { t -> familyStore.load().firstOrNull { it.id == t.second } }
+                if (contact != null && target != null) {
+                    startWx(
+                        ElderFamily.wechatSearchName(contact),
+                        if (target.first) WeChatCallMode.VOICE else WeChatCallMode.VIDEO,
+                    )
+                } else {
+                    toast(context, "没找到「${m.display}」的微信信息，请子女核对家人列表")
+                }
+            }
+            io.github.appgate.appgate.VoiceOutcomeKind.SPEAK_TIME ->
+                ElderSpeech.speak(context, ElderSpeech.timeAnnouncement(System.currentTimeMillis()))
+            io.github.appgate.appgate.VoiceOutcomeKind.OPEN_SOS -> {
+                if (prefs.sosAutoSms) {
+                    val address = try { ElderInfoCardStore(context).load().address } catch (_: Throwable) { "" }
+                    ElderSosSms.send(context, familyStore.load(), address)
+                }
+                openOverlay(HomeOverlay.SOS)
+            }
+            io.github.appgate.appgate.VoiceOutcomeKind.TILE_ACTION -> when (m.key) {
+                ElderGuard.ACTION_MISSED -> openOverlay(HomeOverlay.MISSED)
+                ElderGuard.ACTION_DIALPAD -> openOverlay(HomeOverlay.DIALPAD)
+                ElderGuard.ACTION_FAMILY -> openOverlay(HomeOverlay.FAMILY)
+                ElderGuard.ACTION_INFO -> openOverlay(HomeOverlay.INFO_CARD)
+                ElderGuard.ACTION_NIGHT -> openOverlay(HomeOverlay.NIGHT)
+                ElderGuard.ACTION_TORCH -> {
+                    when (ElderTorch.toggle(context)) {
+                        true -> toast(context, "手电筒已打开")
+                        false -> toast(context, "手电筒已关闭")
+                        null -> toast(context, "手电筒不可用")
+                    }
+                }
+                ElderGuard.ACTION_DIAL -> launchElderTile(context, ElderGuard.ACTION_DIAL)
+                ElderGuard.ACTION_CAMERA -> launchElderTile(context, ElderGuard.ACTION_CAMERA)
+                ElderGuard.ACTION_CONTACT_PICK -> launchElderTile(context, ElderGuard.ACTION_CONTACT_PICK)
+                ElderGuard.ACTION_WX_RECEIVE_QR, ElderGuard.ACTION_WX_SCAN,
+                ElderGuard.ACTION_ALIPAY_RECEIVE_QR, ElderGuard.ACTION_ALIPAY_SCAN -> {
+                    if (!ElderQrLauncher.start(context, m.key)) qrGuideKey = m.key
+                }
+                else -> toast(context, "请直接说要找谁，或打开哪项功能")
+            }
         }
     }
 
@@ -233,17 +310,52 @@ fun ElderHomeScreen(
                         )
                     }
                     HomeOverlay.NIGHT -> NightLightOverlay(onBack = closeOverlay)
+                    HomeOverlay.MISSED -> MissedCallsOverlay(
+                        calls = missedCalls,
+                        fontTier = fontTier,
+                        onDial = { dialPhone(context, it) },
+                        onMarkRead = {
+                            missedCalls = emptyList()
+                            prefs.missedSeenAtMs = System.currentTimeMillis()
+                            onRefreshTiles()
+                            toast(context, "未接来电已全部标记已读")
+                        },
+                        onBack = closeOverlay,
+                    )
+                    HomeOverlay.DIALPAD -> DialPadOverlay(
+                        fontTier = fontTier,
+                        onDial = { number ->
+                            if (dialPhone(context, number)) closeOverlay()
+                        },
+                        onBack = closeOverlay,
+                    )
+                    HomeOverlay.VOICE -> VoiceFindOverlay(
+                        fontTier = fontTier,
+                        onResult = { match -> executeVoiceMatch(match) },
+                        onBack = closeOverlay,
+                    )
                     HomeOverlay.NONE -> HomeContent(
                         configuredTiles = configuredTiles,
                         tileLabels = tileLabels,
+                        tileColors = tileColors,
                         fontTier = fontTier,
                         homeStyle = homeStyle,
                         refreshTick = refreshTick,
                         onOpenFamily = { openOverlay(HomeOverlay.FAMILY) },
-                        onOpenSos = { openOverlay(HomeOverlay.SOS) },
+                        onOpenSos = {
+                            if (prefs.sosAutoSms) {
+                                val address = try { ElderInfoCardStore(context).load().address } catch (_: Throwable) { "" }
+                                ElderSosSms.send(context, familyStore.load(), address)
+                            }
+                            openOverlay(HomeOverlay.SOS)
+                        },
                         onOpenInfoCard = { openOverlay(HomeOverlay.INFO_CARD) },
                         onOpenWx = { mode -> openOverlay(if (mode == WeChatCallMode.VOICE) HomeOverlay.WX_VOICE else HomeOverlay.WX_VIDEO) },
                         onOpenNight = { openOverlay(HomeOverlay.NIGHT) },
+                        onOpenMissed = { openOverlay(HomeOverlay.MISSED) },
+                        onOpenDialpad = { openOverlay(HomeOverlay.DIALPAD) },
+                        onOpenVoice = { openOverlay(HomeOverlay.VOICE) },
+                        onOpenQrGuide = { key -> qrGuideKey = key },
                         onStartWxPerson = { c, voice ->
                             startWx(ElderFamily.wechatSearchName(c), if (voice) WeChatCallMode.VOICE else WeChatCallMode.VIDEO)
                         },
@@ -300,6 +412,26 @@ fun ElderHomeScreen(
             }
         }
 
+        // v0.5.0 收款码/扫一扫无障碍引导弹窗
+        val guideKey = qrGuideKey
+        if (guideKey != null) {
+            val appName = ElderQrLauncher.appName(guideKey)
+            ElderHelperGuideDialog(
+                title = "开启「${appName}快捷助手」",
+                body = "打开「微信通话助手」（系统无障碍服务）后，点「${ElderGuard.tileLabel(guideKey) { it }}」磁贴就能自动找到对应入口，不用在菜单里翻。\n\n只点「我 / 服务 / 收付款 / 二维码收款 / 扫一扫」这类正向入口，绝不碰支付确认、转账或挂断按钮；30 秒内没找到会自动停手。",
+                onOpenSettings = {
+                    qrGuideKey = null
+                    WeChatCallLauncher.openAccessibilitySettings(context)
+                },
+                onOpenApp = {
+                    qrGuideKey = null
+                    closeOverlay()
+                    ElderQrLauncher.openApp(context, guideKey)
+                },
+                onDismiss = { qrGuideKey = null },
+            )
+        }
+
         // 首页长按卡片 → 编辑 / 排序 / 删除弹窗（直接读写 config.json 并立即刷新桌面）
         val editKey = cardEditKey
         if (editKey != null && editKey in configuredTiles) {
@@ -342,6 +474,10 @@ fun ElderHomeScreen(
                     saveNow(ElderGuard.replaceTile(configuredTiles, editKey, newKey), tileLabels - editKey)
                     cardEditKey = newKey
                 },
+                onColorChange = { idx ->
+                    tileStore.saveColor(editKey, idx)
+                    onRefreshTiles()
+                },
                 onMove = { delta -> saveNow(ElderGuard.moveTile(configuredTiles, editKey, delta), tileLabels) },
                 onDelete = if (configuredTiles.size > 1) {
                     {
@@ -359,6 +495,7 @@ fun ElderHomeScreen(
 private fun HomeContent(
     configuredTiles: List<String>,
     tileLabels: Map<String, String>,
+    tileColors: Map<String, Int>,
     fontTier: Int,
     homeStyle: Int,
     refreshTick: Int,
@@ -367,6 +504,10 @@ private fun HomeContent(
     onOpenInfoCard: () -> Unit,
     onOpenWx: (WeChatCallMode) -> Unit,
     onOpenNight: () -> Unit,
+    onOpenMissed: () -> Unit,
+    onOpenDialpad: () -> Unit,
+    onOpenVoice: () -> Unit,
+    onOpenQrGuide: (String) -> Unit,
     onStartWxPerson: (FamilyContact, Boolean) -> Unit,
     onEditCard: (String) -> Unit,
     onRefreshTiles: () -> Unit,
@@ -386,6 +527,8 @@ private fun HomeContent(
     val familyList = remember(refreshTick) { ElderFamilyStore(context).load() }
     val infoCardName = remember(refreshTick) { ElderInfoCardStore(context).load().name }
     val medsAll = remember(refreshTick) { ElderMedsStore(context).load() }
+    val remindersAll = remember(refreshTick) { ElderRemindersStore(context).load() }
+    val prefs = remember { ElderPrefs(context) }
     val nextMedLine = remember(medsAll, now) {
         if (medsAll.isEmpty()) {
             null
@@ -398,6 +541,22 @@ private fun HomeContent(
                 else -> "下次吃药 ${m.time} ${m.name}"
             }
         }
+    }
+    val nextReminderLine = remember(remindersAll, now) {
+        ElderReminders.soonest(remindersAll, now)?.let { (r, _) ->
+            "下个提醒 ${r.title} ${r.time}"
+        }
+    }
+    val missedCount = remember(refreshTick, now) {
+        val granted = context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) ElderMissedCalls.query(context, prefs.missedSeenAtMs).size else 0
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) onOpenVoice()
+        else Toast.makeText(context, "需要授权麦克风才能语音找人，可在系统设置里开启", Toast.LENGTH_LONG).show()
     }
 
     // 「找联系人」磁贴：调起系统通讯录选择器挑号码（免 READ_CONTACTS），返回后按当前设置拨号
@@ -447,6 +606,16 @@ private fun HomeContent(
                     false -> Toast.makeText(context, "手电筒已关闭", Toast.LENGTH_SHORT).show()
                     null -> Toast.makeText(context, "手电筒不可用（相机被占用或没有闪光灯）", Toast.LENGTH_SHORT).show()
                 }
+            }
+            key == ElderGuard.ACTION_MISSED -> onOpenMissed()
+            key == ElderGuard.ACTION_DIALPAD -> onOpenDialpad()
+            key == ElderGuard.ACTION_VOICE_FIND -> {
+                if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) onOpenVoice() else micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+            }
+            ElderGuard.isQrAction(key) -> {
+                if (!ElderQrLauncher.start(context, key)) onOpenQrGuide(key)
             }
             ElderGuard.callPersonPhone(key) != null -> dialPhone(context, ElderGuard.callPersonPhone(key)!!)
             ElderGuard.wxPersonTarget(key) != null -> {
@@ -533,6 +702,26 @@ private fun HomeContent(
                         maxLines = 1,
                     )
                 }
+                // v0.5.0：下个日程提醒与未接来电提醒（未接来电点一下直接进回拨页）
+                if (nextReminderLine != null) {
+                    Text(
+                        text = nextReminderLine,
+                        fontSize = (dateSize * 0.72f).sp,
+                        fontWeight = FontWeight.Medium,
+                        color = ElderSubInk,
+                        maxLines = 1,
+                    )
+                }
+                if (missedCount > 0) {
+                    Text(
+                        text = "有 $missedCount 个未接来电，点此回拨",
+                        fontSize = (dateSize * 0.72f).sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ElderDanger,
+                        maxLines = 1,
+                        modifier = Modifier.clickable { onOpenMissed() },
+                    )
+                }
                 Text(
                     text = "点一下报时",
                     fontSize = 13.sp,
@@ -540,6 +729,24 @@ private fun HomeContent(
                     maxLines = 1,
                 )
             }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ElderAccentFill)
+                    .clickable(onClickLabel = "语音找人") {
+                        if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ) onOpenVoice()
+                        else micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                    }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("🎤 说话", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ElderOnAccent, maxLines = 1)
+            }
+            Spacer(Modifier.width(8.dp))
             Box(
                 modifier = Modifier
                     .heightIn(min = 56.dp)
@@ -549,7 +756,7 @@ private fun HomeContent(
                         onRefreshTiles()
                         context.startActivity(Intent(context, ElderSettingsActivity::class.java))
                     }
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text("子女设置", fontSize = settingsTextSize.sp, fontWeight = FontWeight.Bold, color = ElderAccent, maxLines = 1)
@@ -558,10 +765,12 @@ private fun HomeContent(
 
         Spacer(Modifier.height(12.dp))
 
-        // v0.4.3 磁贴主题：Windows 磁贴（第一张跨两列宽主磁贴，纯平色块）/ 简约卡片（白底圆角一行一张）
-        val wpStyle = ElderHomeStyle.clamp(homeStyle) == ElderHomeStyle.WINDOWS
+        // v0.4.3 / v0.5.0 三套磁贴主题：Windows 磁贴 / 简约卡片 / 大字单列
+        val style = ElderHomeStyle.clamp(homeStyle)
+        val wpStyle = style == ElderHomeStyle.WINDOWS
+        val singleStyle = style == ElderHomeStyle.SINGLE
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Fixed(if (singleStyle) 1 else 2),
             modifier = Modifier.weight(1f, fill = true),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -569,12 +778,15 @@ private fun HomeContent(
             itemsIndexed(tiles, key = { _, key -> key }, span = { index, _ ->
                 GridItemSpan(if (wpStyle && index == 0 && tiles.size > 1) maxLineSpan else 1)
             }) { index, key ->
-                if (wpStyle) {
+                val sub = tileSubInfo(key, familyList, infoCardName, missedCount)
+                if (wpStyle || singleStyle) {
                     ElderTileCard(
                         tileKey = key,
                         label = elderCardLabel(context, key, tileLabels),
-                        wide = index == 0 && tiles.size > 1,
-                        sub = tileSubInfo(key, familyList, infoCardName),
+                        wide = wpStyle && index == 0 && tiles.size > 1,
+                        single = singleStyle,
+                        colorOverride = tileColors[key],
+                        sub = sub,
                         avatar = tileAvatarContact(key, familyList),
                         fontTier = fontTier,
                         onClick = { handleTile(key) },
@@ -584,7 +796,7 @@ private fun HomeContent(
                     ElderTileCardClassic(
                         tileKey = key,
                         label = elderCardLabel(context, key, tileLabels),
-                        sub = tileSubInfo(key, familyList, infoCardName),
+                        sub = sub,
                         avatar = tileAvatarContact(key, familyList),
                         fontTier = fontTier,
                         onClick = { handleTile(key) },
@@ -858,10 +1070,20 @@ private fun ElderTileCardClassic(
     }
 }
 
-/** 磁贴动态副标题：家人数量 / 信息卡姓名 / 快捷拨号 / 微信方式（纯函数，无状态） */
-private fun tileSubInfo(key: String, family: List<FamilyContact>, infoName: String): String? = when {
+/** 磁贴动态副标题：家人数量 / 信息卡姓名 / 未接来电 / 快捷拨号 / 微信方式（纯函数，无状态） */
+private fun tileSubInfo(
+    key: String,
+    family: List<FamilyContact>,
+    infoName: String,
+    missedCount: Int = 0,
+): String? = when {
     key == ElderGuard.ACTION_FAMILY -> if (family.isEmpty()) "还没有家人" else "共 ${family.size} 位家人"
     key == ElderGuard.ACTION_INFO -> if (infoName.isBlank()) "还没填写信息" else infoName
+    key == ElderGuard.ACTION_MISSED -> if (missedCount > 0) "$missedCount 个未接来电" else "暂无未接"
+    key == ElderGuard.ACTION_DIALPAD -> "大字按键，点一下就拨"
+    key == ElderGuard.ACTION_VOICE_FIND -> "按住说话找人"
+    key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> "出示我的收款码"
+    key == ElderGuard.ACTION_WX_SCAN || key == ElderGuard.ACTION_ALIPAY_SCAN -> "扫对方二维码"
     ElderGuard.callPersonPhone(key) != null -> "快捷拨号"
     ElderGuard.wxPersonTarget(key) != null ->
         if (ElderGuard.wxPersonTarget(key)!!.first) "微信语音" else "微信视频"
@@ -901,17 +1123,23 @@ private fun ElderTileCard(
     sub: String?,
     avatar: FamilyContact?,
     wide: Boolean,
+    single: Boolean = false,
+    colorOverride: Int? = null,
     fontTier: Int,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val skin = elderTileSkin(tileKey)
-    // v0.4.2 Windows Phone 磁贴风：纯平色块、直角、无阴影、无圆底；
-    // 标签在左下（宽磁贴为居中横排），一眼看清「这是一块什么事」
+    val skin = elderTileSkin(tileKey, colorOverride)
+    val horizontal = wide || single
+    // v0.4.2 Windows 磁贴风 + v0.5.0 大字单列：纯平色块、直角、无阴影、无圆底
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (wide) tileWideHeightDp(fontTier) else tileHeightDp(fontTier))
+            .height(
+                if (single) tileSingleHeightDp(fontTier)
+                else if (wide) tileWideHeightDp(fontTier)
+                else tileHeightDp(fontTier)
+            )
             .background(skin.bg)
             .combinedClickable(
                 onClickLabel = "打开$label",
@@ -919,16 +1147,16 @@ private fun ElderTileCard(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = 16.dp, vertical = if (wide) 10.dp else 14.dp),
+            .padding(horizontal = 16.dp, vertical = if (horizontal) 10.dp else 14.dp),
     ) {
-        if (wide) {
+        if (horizontal) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TileLead(tileKey, avatar, wide = true, fontTier, skin.content)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = label,
-                        fontSize = tierSp(26, fontTier),
+                        fontSize = tierSp(if (single) 32 else 26, fontTier),
                         fontWeight = FontWeight.Bold,
                         color = skin.content,
                         maxLines = 1,
@@ -937,7 +1165,7 @@ private fun ElderTileCard(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = sub,
-                            fontSize = 13.sp,
+                            fontSize = if (single) 15.sp else 13.sp,
                             color = skin.content.copy(alpha = 0.85f),
                             maxLines = 1,
                         )

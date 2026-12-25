@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,6 +38,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.appgate.appgate.ElderFamilyStore
 import io.github.appgate.appgate.ElderGuard
+import io.github.appgate.appgate.ElderQrLauncher
 import io.github.appgate.appgate.ElderTorch
 import io.github.appgate.appgate.LaunchableApp
 import io.github.appgate.appgate.WeChatCallLauncher
@@ -62,6 +64,14 @@ internal fun availableElderActions(context: Context): Set<String> {
         if (canResolveIntent(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))) ElderGuard.ACTION_SMS else null,
         if (canResolveIntent(context, Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) ElderGuard.ACTION_CAMERA else null,
         ElderGuard.ACTION_FAMILY,
+        // v0.5.0：未接来电、大字拨号盘、语音找人，以及按安装情况出现的收款码/扫一扫
+        ElderGuard.ACTION_MISSED,
+        ElderGuard.ACTION_DIALPAD,
+        ElderGuard.ACTION_VOICE_FIND,
+        if (WeChatCallLauncher.isWeChatInstalled(context)) ElderGuard.ACTION_WX_RECEIVE_QR else null,
+        if (WeChatCallLauncher.isWeChatInstalled(context)) ElderGuard.ACTION_WX_SCAN else null,
+        if (ElderQrLauncher.isInstalled(context, ElderGuard.ACTION_ALIPAY_RECEIVE_QR)) ElderGuard.ACTION_ALIPAY_RECEIVE_QR else null,
+        if (ElderQrLauncher.isInstalled(context, ElderGuard.ACTION_ALIPAY_SCAN)) ElderGuard.ACTION_ALIPAY_SCAN else null,
     )
 }
 
@@ -96,6 +106,8 @@ internal fun ElderCardEditDialog(
     onEditPersonPhone: (newPhone: String) -> String?,
     onBindWxPerson: (contactId: String?) -> Unit,
     onReplaceKey: (String) -> Unit,
+    /** v0.5.0：按色板序号改这张磁贴的颜色；null 恢复默认 */
+    onColorChange: (Int?) -> Unit,
     onMove: (Int) -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
@@ -176,6 +188,35 @@ internal fun ElderCardEditDialog(
                                 onClick = { onMove(1) },
                             )
                         }
+                    }
+
+                    // v0.5.0：磁贴自定义颜色（Windows 磁贴 / 大字单列主题生效）
+                    item {
+                        Spacer(Modifier.height(14.dp))
+                        Text("磁贴颜色", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "挑一个底色，让这张卡片在桌面上更显眼（简约卡片主题下不显示底色）。",
+                            fontSize = 12.sp, lineHeight = 18.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ElderTilePalette.forEachIndexed { idx, skin ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(skin.bg)
+                                        .clickable { onColorChange(idx) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("✓", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = skin.content)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        AppButton(text = "恢复默认颜色", onClick = { onColorChange(null) })
                     }
 
                     if (isWxTile) {

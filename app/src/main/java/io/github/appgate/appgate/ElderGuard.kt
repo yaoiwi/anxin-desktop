@@ -28,6 +28,15 @@ object ElderGuard {
     const val ACTION_TORCH = "@action/torch"
     /** v0.4.1：夜灯——全屏柔光，晚上起夜照明，不刺眼 */
     const val ACTION_NIGHT = "@action/night"
+    /** v0.5.0：未接来电提醒、大字拨号盘、语音找功能 */
+    const val ACTION_MISSED = "@action/missed_calls"
+    const val ACTION_DIALPAD = "@action/dialpad"
+    const val ACTION_VOICE_FIND = "@action/voice_find"
+    /** v0.5.0：微信 / 支付宝 收款码与扫一扫（四个独立动作） */
+    const val ACTION_WX_RECEIVE_QR = "@action/wx_receive_qr"
+    const val ACTION_WX_SCAN = "@action/wx_scan"
+    const val ACTION_ALIPAY_RECEIVE_QR = "@action/alipay_receive_qr"
+    const val ACTION_ALIPAY_SCAN = "@action/alipay_scan"
 
     /** 绑定到具体人的卡片 key 前缀（参数化内置动作，键里只存号码或家人 id，姓名放标签覆盖表） */
     private const val PREFIX_CALL_PERSON = "@action/call_person/"
@@ -66,6 +75,13 @@ object ElderGuard {
         ACTION_INFO -> "信息卡"
         ACTION_TORCH -> "手电筒"
         ACTION_NIGHT -> "夜灯"
+        ACTION_MISSED -> "未接来电"
+        ACTION_DIALPAD -> "大字拨号"
+        ACTION_VOICE_FIND -> "语音找人"
+        ACTION_WX_RECEIVE_QR -> "微信收款码"
+        ACTION_WX_SCAN -> "微信扫一扫"
+        ACTION_ALIPAY_RECEIVE_QR -> "支付宝收款码"
+        ACTION_ALIPAY_SCAN -> "支付宝扫一扫"
         else -> callPersonPhone(key)
             ?: wxPersonTarget(key)?.let { if (it.first) "微信语音" else "微信视频" }
             ?: labelResolver(key).ifBlank { key }
@@ -83,6 +99,13 @@ object ElderGuard {
         ACTION_INFO -> "急"
         ACTION_TORCH -> "灯"
         ACTION_NIGHT -> "夜"
+        ACTION_MISSED -> "未"
+        ACTION_DIALPAD -> "号"
+        ACTION_VOICE_FIND -> "说"
+        ACTION_WX_RECEIVE_QR -> "收"
+        ACTION_WX_SCAN -> "扫"
+        ACTION_ALIPAY_RECEIVE_QR -> "收"
+        ACTION_ALIPAY_SCAN -> "扫"
         else -> when {
             callPersonPhone(key) != null -> "拨"
             wxPersonTarget(key) != null -> if (wxPersonTarget(key)?.first == true) "语" else "视"
@@ -102,6 +125,18 @@ object ElderGuard {
         ACTION_SMS,
         ACTION_CAMERA,
         ACTION_FAMILY,
+        ACTION_MISSED,
+        ACTION_DIALPAD,
+        ACTION_VOICE_FIND,
+        ACTION_WX_RECEIVE_QR,
+        ACTION_WX_SCAN,
+        ACTION_ALIPAY_RECEIVE_QR,
+        ACTION_ALIPAY_SCAN,
+    )
+
+    /** v0.5.0：哪些动作属于微信/支付宝收款码与扫一扫 */
+    fun isQrAction(key: String): Boolean = key in setOf(
+        ACTION_WX_RECEIVE_QR, ACTION_WX_SCAN, ACTION_ALIPAY_RECEIVE_QR, ACTION_ALIPAY_SCAN,
     )
 
     // —— v0.3.0 参数化卡片与排序/改名纯函数 ——
@@ -330,11 +365,27 @@ class ElderPrefs(context: Context) {
 
     /**
      * v0.4.3：首页磁贴主题。0 = 简约卡片（白底圆角、一行一张，v0.4.1 及之前的样子）；
-     * 1 = Windows 磁贴（纯平色块、直角、大小混排、动态信息，v0.4.2 引入）。默认 1。
+     * 1 = Windows 磁贴（纯平色块、直角、大小混排、动态信息，v0.4.2 引入）；
+     * 2 = 大字单列（v0.5.0：整行一块大磁贴，字最大、最好点）。默认 1。
      */
     var homeStyle: Int
-        get() = sp.getInt("homeStyle", 1).coerceIn(0, 1)
-        set(v) { sp.edit().putInt("homeStyle", v.coerceIn(0, 1)).apply() }
+        get() = sp.getInt("homeStyle", 1).coerceIn(0, 2)
+        set(v) { sp.edit().putInt("homeStyle", v.coerceIn(0, 2)).apply() }
+
+    /** v0.5.0：紧急求助时自动给家人发含位置的求助短信（默认关，需显式授权） */
+    var sosAutoSms: Boolean
+        get() = sp.getBoolean("sosAutoSms", false)
+        set(v) { sp.edit().putBoolean("sosAutoSms", v).apply() }
+
+    /** v0.5.0：首次子女设置向导是否已完成（或已跳过） */
+    var setupWizardDone: Boolean
+        get() = sp.getBoolean("setupWizardDone", false)
+        set(v) { sp.edit().putBoolean("setupWizardDone", v).apply() }
+
+    /** v0.5.0：未接来电已读时间戳（打开未接来电浮层时更新） */
+    var missedSeenAtMs: Long
+        get() = sp.getLong("missedSeenAtMs", 0L)
+        set(v) { sp.edit().putLong("missedSeenAtMs", v).apply() }
 
     val hasPin: Boolean get() = sp.getString("pinHash", "").orEmpty().isNotEmpty()
 

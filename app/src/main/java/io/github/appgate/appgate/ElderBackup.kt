@@ -16,8 +16,8 @@ import org.json.JSONObject
  */
 object ElderBackup {
     const val BACKUP_TYPE = "anxin-elder-backup"
-    /** v2（0.4.1）起包含吃药清单与微信自动接听开关；v1 备份仍可导入，缺字段回落默认 */
-    const val BACKUP_VERSION = 2
+    /** v3（0.5.0）起包含通用提醒与 SOS 自动短信开关；旧备份仍可导入，缺字段回落默认 */
+    const val BACKUP_VERSION = 3
 
     /** 随备份一起恢复的界面偏好（不含 PIN） */
     data class PrefsSnapshot(
@@ -25,8 +25,10 @@ object ElderBackup {
         val darkMode: Boolean = false,
         val directDial: Boolean = false,
         val wxAutoAnswer: Boolean = false,
-        /** v0.4.3：磁贴主题 0 简约卡片 / 1 Windows 磁贴；旧备份缺字段回落 1 */
+        /** v0.4.3：磁贴主题 0 简约卡片 / 1 Windows 磁贴 / 2 大字单列；旧备份缺字段回落 1 */
         val homeStyle: Int = 1,
+        /** v0.5.0：SOS 自动短信开关（权限需在新设备上重新授予） */
+        val sosAutoSms: Boolean = false,
     )
 
     data class BackupData(
@@ -36,12 +38,18 @@ object ElderBackup {
         val family: List<FamilyContact>,
         val prefs: PrefsSnapshot,
         val meds: List<ElderMed> = emptyList(),
+        /** v0.5.0：通用提醒（复诊/缴费/生日） */
+        val reminders: List<ElderReminder> = emptyList(),
+        /** v0.5.0：磁贴自定义配色（key -> 0..7） */
+        val tileColors: Map<String, Int> = emptyMap(),
     )
 
     /** 构建备份 JSON（exportedAt 传"yyyy-MM-dd HH:mm"即可，仅用于人看） */
     fun build(data: BackupData, exportedAt: String): JSONObject {
         val labelsObj = JSONObject()
         data.labels.forEach { (k, v) -> labelsObj.put(k, v) }
+        val colorsObj = JSONObject()
+        data.tileColors.forEach { (k, v) -> colorsObj.put(k, v) }
         return JSONObject()
             .put("type", BACKUP_TYPE)
             .put("version", BACKUP_VERSION)
@@ -53,13 +61,16 @@ object ElderBackup {
                     .put("darkMode", data.prefs.darkMode)
                     .put("directDial", data.prefs.directDial)
                     .put("wxAutoAnswer", data.prefs.wxAutoAnswer)
-                    .put("homeStyle", data.prefs.homeStyle),
+                    .put("homeStyle", data.prefs.homeStyle)
+                    .put("sosAutoSms", data.prefs.sosAutoSms),
             )
             .put("tiles", JSONArray(sanitizeTiles(data.tiles)))
             .put("tileLabels", labelsObj)
+            .put("tileColors", colorsObj)
             .put("infoCard", ElderInfoCards.toJson(data.infoCard))
             .put("family", JSONArray(ElderFamily.toJson(data.family)))
             .put("meds", JSONArray(ElderMeds.toJson(data.meds)))
+            .put("reminders", JSONArray(ElderReminders.toJson(data.reminders)))
     }
 
     /** 解析备份文本；类型不符或 JSON 损坏返回 null（调用方提示"不是有效的备份文件"） */
@@ -73,7 +84,8 @@ object ElderBackup {
                 darkMode = prefsObj.optBoolean("darkMode", false),
                 directDial = prefsObj.optBoolean("directDial", false),
                 wxAutoAnswer = prefsObj.optBoolean("wxAutoAnswer", false),
-                homeStyle = prefsObj.optInt("homeStyle", 1).coerceIn(0, 1),
+                homeStyle = prefsObj.optInt("homeStyle", 1).coerceIn(0, 2),
+                sosAutoSms = prefsObj.optBoolean("sosAutoSms", false),
             )
             val tiles = sanitizeTiles(
                 (0 until o.optJSONArray("tiles")?.length().let { len -> len ?: 0 })
@@ -88,6 +100,14 @@ object ElderBackup {
             }
             val family = ElderFamily.fromJson(o.optJSONArray("family")?.toString().orEmpty())
             val meds = ElderMeds.fromJson(o.optJSONArray("meds")?.toString().orEmpty())
+            val reminders = ElderReminders.fromJson(o.optJSONArray("reminders")?.toString().orEmpty())
+            val tileColors = mutableMapOf<String, Int>()
+            o.optJSONObject("tileColors")?.let { obj ->
+                obj.keys().forEach { k ->
+                    val v = obj.optInt(k, -1)
+                    if (k in tiles && v in 0..7) tileColors[k] = v
+                }
+            }
             BackupData(
                 tiles = tiles,
                 labels = labels.filterKeys { it in tiles },
@@ -95,6 +115,8 @@ object ElderBackup {
                 family = family,
                 prefs = prefs,
                 meds = meds,
+                reminders = reminders,
+                tileColors = tileColors,
             )
         } catch (_: Throwable) { null }
     }

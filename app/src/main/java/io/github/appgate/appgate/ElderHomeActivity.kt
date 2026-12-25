@@ -16,6 +16,7 @@ import io.github.appgate.appgate.ui.enableElderEdgeToEdge
 class ElderHomeActivity : ComponentActivity() {
     private val tiles = mutableStateOf<List<String>>(ElderGuard.DEFAULT_TILES)
     private val tileLabels = mutableStateOf<Map<String, String>>(emptyMap())
+    private val tileColors = mutableStateOf<Map<String, Int>>(emptyMap())
     private val fontTier = mutableStateOf(0)
     private val darkMode = mutableStateOf(false)
     /** v0.4.3：磁贴主题（0 简约卡片 / 1 Windows 磁贴），子女设置切换后回到桌面即生效 */
@@ -32,6 +33,7 @@ class ElderHomeActivity : ComponentActivity() {
             ElderHomeScreen(
                 configuredTiles = tiles.value,
                 tileLabels = tileLabels.value,
+                tileColors = tileColors.value,
                 fontTier = fontTier.value,
                 darkMode = darkMode.value,
                 homeStyle = homeStyle.value,
@@ -55,6 +57,7 @@ class ElderHomeActivity : ComponentActivity() {
         }
         tiles.value = snapshot.tiles
         tileLabels.value = snapshot.labels
+        tileColors.value = snapshot.colors
         val prefs = ElderPrefs(this)
         fontTier.value = prefs.fontTier
         darkMode.value = prefs.darkMode

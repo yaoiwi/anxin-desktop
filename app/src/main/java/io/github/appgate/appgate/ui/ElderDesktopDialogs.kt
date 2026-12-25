@@ -106,7 +106,8 @@ private fun querySelectableApps(context: android.content.Context): List<Launchab
 fun ElderTilesDialog(
     initialTiles: List<String>,
     initialLabels: Map<String, String>,
-    onSave: (List<String>, Map<String, String>) -> Unit,
+    initialColors: Map<String, Int> = emptyMap(),
+    onSave: (List<String>, Map<String, String>, Map<String, Int>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -114,6 +115,7 @@ fun ElderTilesDialog(
     var apps by remember { mutableStateOf<List<LaunchableApp>>(emptyList()) }
     var selected by remember { mutableStateOf(initialTiles.toList()) }
     var labels by remember { mutableStateOf(initialLabels) }
+    var colors by remember { mutableStateOf(initialColors) }
     var editingKey by remember { mutableStateOf<String?>(null) }
     var hint by remember { mutableStateOf("") }
     val canAddMore = selected.size < ElderGuard.MAX_TILES
@@ -244,6 +246,11 @@ fun ElderTilesDialog(
                                 when {
                                     key == ElderGuard.ACTION_CONTACT_PICK -> "点开选通讯录里的人再拨号"
                                     key == ElderGuard.ACTION_WX_VOICE || key == ElderGuard.ACTION_WX_VIDEO -> "点开选家人头像；可用「编辑」绑定固定家人"
+                                    key == ElderGuard.ACTION_MISSED -> "显示漏接的电话，点一下直接回拨"
+                                    key == ElderGuard.ACTION_DIALPAD -> "内置大字数字键盘，不靠系统小键盘"
+                                    key == ElderGuard.ACTION_VOICE_FIND -> "按住说话找家人或功能（需麦克风权限）"
+                                    key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> "一键出示我的收款码给对方扫"
+                                    key == ElderGuard.ACTION_WX_SCAN || key == ElderGuard.ACTION_ALIPAY_SCAN -> "一键打开扫一扫，扫对方二维码"
                                     ElderGuard.isActionKey(key) -> "内置快捷功能"
                                     else -> key
                                 },
@@ -266,7 +273,7 @@ fun ElderTilesDialog(
                 AppButton(text = "取消", onClick = onDismiss)
                 Spacer(Modifier.width(6.dp))
                 AppButton(text = "保存", onClick = {
-                    onSave(selected.toList(), labels)
+                    onSave(selected.toList(), labels, colors)
                     onDismiss()
                 })
             }
@@ -307,7 +314,11 @@ fun ElderTilesDialog(
             onReplaceKey = { newKey ->
                 selected = ElderGuard.replaceTile(selected, currentEditKey, newKey)
                 labels = labels - currentEditKey
+                colors = colors - currentEditKey
                 editingKey = newKey
+            },
+            onColorChange = { idx ->
+                colors = if (idx == null) colors - currentEditKey else colors + (currentEditKey to idx)
             },
             onMove = { delta -> selected = ElderGuard.moveTile(selected, currentEditKey, delta) },
             onDelete = if (selected.size > 1) {

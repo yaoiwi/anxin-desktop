@@ -61,8 +61,11 @@ object WeChatUiLogic {
      * 拨出页的独有特征是「正在呼叫 / 等待对方接受」等文案。
      * 只识别、只代点「接听」；「挂断 / 提醒我」等按钮一律不碰。
      */
-    val ANSWER_LABELS = listOf("接听", "视频接听", "语音接听")
-    val DECLINE_LABELS = listOf("挂断", "拒绝", "提醒我", "稍后提醒")
+    val ANSWER_LABELS = listOf(
+        "接听", "视频接听", "语音接听", "接听电话", "接听视频", "接听语音",
+        "接听视频通话", "接听语音通话", "Answer", "answer",
+    )
+    val DECLINE_LABELS = listOf("挂断", "拒绝", "提醒我", "稍后提醒", "挂断电话", "Decline")
     /** 拨出中（非来电）页的独有特征词：出现即说明不是「正在来电」 */
     val OUTGOING_CALL_MARKERS = listOf("正在呼叫", "等待对方接受", "正在接通", "取消呼叫")
     /** 同一次来电只代接一次的冷却时间（毫秒） */
@@ -73,7 +76,7 @@ object WeChatUiLogic {
         var answerSeen = false
         for (t in texts) {
             if (OUTGOING_CALL_MARKERS.any { marker -> t.contains(marker) }) return false
-            if (ANSWER_LABELS.any { it == t.trim() }) answerSeen = true
+            if (ANSWER_LABELS.any { normalizeLabel(it) == normalizeLabel(t) }) answerSeen = true
         }
         return answerSeen
     }
@@ -95,11 +98,15 @@ object WeChatUiLogic {
         return false
     }
 
-    /** 节点文本是否匹配某个目标文案（text 或 contentDescription 任一精确相等） */
+    /** 文案归一化：忽略空白、圆括号、中点等装饰字符，提升微信/支付宝改版后的文案容错 */
+    fun normalizeLabel(raw: String?): String =
+        raw?.trim().orEmpty().replace(Regex("""[\s\u3000·•()（）【】\[\]]"""), "")
+
+    /** 节点文本是否匹配某个目标文案（text 或 contentDescription 任一归一化后相等） */
     fun matchesExact(text: String?, desc: String?, targets: Collection<String>): Boolean {
-        val t = text?.trim()
-        val d = desc?.trim()
-        return targets.any { it == t || it == d }
+        val t = normalizeLabel(text)
+        val d = normalizeLabel(desc)
+        return targets.any { val n = normalizeLabel(it); n == t || n == d }
     }
 }
 

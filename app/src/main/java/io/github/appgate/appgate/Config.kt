@@ -56,6 +56,8 @@ data class Config(
     var elderTiles: MutableList<String> = ElderGuard.DEFAULT_TILES.toMutableList(),
     /** v0.3.0：磁贴 key -> 自定义显示名（首页长按卡片或磁贴管理里改名写入） */
     var elderTileLabels: MutableMap<String, String> = mutableMapOf(),
+    /** v0.5.0：磁贴 key -> 自定义色板序号（0..7，用于 Windows 磁贴/大字单列主题） */
+    var elderTileColors: MutableMap<String, Int> = mutableMapOf(),
     /** v0.4.0：紧急信息卡（大字住址/病史/过敏 + 一键导航回家），纯本地 */
     var elderInfoCard: ElderInfoCard = ElderInfoCard(),
 
@@ -93,6 +95,7 @@ data class Config(
         put("managedAppLabels", JSONObject().apply { managedAppLabels.forEach { (k, v) -> put(k, v) } })
         put("elderTiles", JSONArray(elderTiles))
         put("elderTileLabels", JSONObject().apply { elderTileLabels.forEach { (k, v) -> put(k, v) } })
+        put("elderTileColors", JSONObject().apply { elderTileColors.forEach { (k, v) -> put(k, v) } })
         put("elderInfoCard", ElderInfoCards.toJson(elderInfoCard))
         put("blockCount", blockCount)
         put("blockCountDate", blockCountDate)
@@ -581,6 +584,16 @@ data class Config(
                     }
                 }
                 c.elderTileLabels = map
+            }
+            o.optJSONObject("elderTileColors")?.let { obj ->
+                val map = mutableMapOf<String, Int>()
+                obj.keys().forEach { key ->
+                    if (key.isNotBlank()) {
+                        val idx = obj.optInt(key, -1)
+                        if (idx in 0..7) map[key] = idx
+                    }
+                }
+                c.elderTileColors = map
             }
             // 紧急信息卡：v0.4.0 新增。缺字段/损坏时回落全空卡，不影响其余字段
             c.elderInfoCard = ElderInfoCards.fromJson(o.optJSONObject("elderInfoCard"))

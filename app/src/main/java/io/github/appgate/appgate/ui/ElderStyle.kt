@@ -173,20 +173,30 @@ internal fun elderAvatarColor(name: String): Color =
     ElderAvatarColors[(name.hashCode() and 0x7fffffff) % ElderAvatarColors.size]
 
 /**
- * v0.4.3 首页磁贴主题档位：
+ * v0.4.3 / v0.5.0 首页磁贴主题档位：
  *  0 = 简约卡片（白底圆角、一行一张，v0.4.1 及之前的样式）
  *  1 = Windows 磁贴（纯平色块、直角、大小混排、动态信息，v0.4.2 引入）
+ *  2 = 大字单列（v0.5.0：整行一块超大磁贴，字最大、最好点）
  */
 internal object ElderHomeStyle {
     const val CLASSIC = 0
     const val WINDOWS = 1
+    const val SINGLE = 2
 
-    fun clamp(value: Int): Int = value.coerceIn(CLASSIC, WINDOWS)
+    fun clamp(value: Int): Int = value.coerceIn(CLASSIC, SINGLE)
 
     fun label(value: Int): String = when (clamp(value)) {
         CLASSIC -> "简约卡片"
-        else -> "Windows 磁贴"
+        WINDOWS -> "Windows 磁贴"
+        else -> "大字单列"
     }
+}
+
+/** 「大字单列」主题的整行磁贴高度（比两列方块更高，字更大） */
+internal fun tileSingleHeightDp(tier: Int): Dp = when (ElderFontTier.clamp(tier)) {
+    ElderFontTier.LARGE -> 162.dp
+    ElderFontTier.XLARGE -> 178.dp
+    else -> 146.dp
 }
 
 /** 简约卡片主题的卡片高度（恢复 v0.4.1 尺寸，横向一行一张） */
@@ -203,7 +213,23 @@ internal fun tileClassicHeightDp(tier: Int): Dp = when (ElderFontTier.clamp(tier
  */
 internal data class ElderTileSkin(val bg: Color, val content: Color)
 
-internal fun elderTileSkin(key: String): ElderTileSkin = when {
+/** v0.5.0 自定义磁贴色板：全部配白字（黄色配深字），对比度均 >= 4.5:1 */
+internal val ElderTilePalette: List<ElderTileSkin> = listOf(
+    ElderTileSkin(Color(0xFF1565C0), Color.White),        // 0 蓝
+    ElderTileSkin(Color(0xFF007E43), Color.White),        // 1 绿
+    ElderTileSkin(Color(0xFFD84315), Color.White),        // 2 橙红
+    ElderTileSkin(Color(0xFFF9A825), Color(0xFF3E2C00)),  // 3 黄
+    ElderTileSkin(Color(0xFF6A1B9A), Color.White),        // 4 紫
+    ElderTileSkin(Color(0xFF00838F), Color.White),        // 5 青
+    ElderTileSkin(Color(0xFFAD1457), Color.White),        // 6 玫红
+    ElderTileSkin(Color(0xFF37474F), Color.White),        // 7 石板灰
+)
+
+internal fun elderTileSkin(key: String, colorOverride: Int? = null): ElderTileSkin {
+    if (colorOverride != null && colorOverride in ElderTilePalette.indices) {
+        return ElderTilePalette[colorOverride]
+    }
+    return when {
     // 电话类：蓝（快捷拨号、找联系人、发短信同色系）
     key == ElderGuard.ACTION_DIAL || key == ElderGuard.ACTION_SMS ||
         key == ElderGuard.ACTION_CONTACT_PICK || ElderGuard.callPersonPhone(key) != null ->
@@ -217,5 +243,12 @@ internal fun elderTileSkin(key: String): ElderTileSkin = when {
     key == ElderGuard.ACTION_NIGHT -> ElderTileSkin(Color(0xFF6A1B9A), Color.White)    // 夜灯：紫
     key == ElderGuard.ACTION_INFO -> ElderTileSkin(Color(0xFF00838F), Color.White)     // 信息卡：青
     key == ElderGuard.ACTION_CAMERA -> ElderTileSkin(Color(0xFF546E7A), Color.White)   // 拍照：蓝灰
+    key == ElderGuard.ACTION_MISSED -> ElderTileSkin(Color(0xFFC62828), Color.White)   // 未接来电：红
+    key == ElderGuard.ACTION_DIALPAD -> ElderTileSkin(Color(0xFF0D47A1), Color.White)  // 大字拨号：深蓝
+    key == ElderGuard.ACTION_VOICE_FIND -> ElderTileSkin(Color(0xFF6A1B9A), Color.White) // 语音找人：紫
+    key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_WX_SCAN ||
+        key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_SCAN ->
+        ElderTileSkin(Color(0xFF00838F), Color.White)                                  // 收款码/扫码：青
     else -> ElderTileSkin(Color(0xFF37474F), Color.White)                              // 普通应用：石板灰
+    }
 }

@@ -67,10 +67,10 @@ class ElderBackupTest {
         assertTrue(parsed != null)
         assertEquals(1, parsed!!.prefs.fontTier)
         assertEquals(1, parsed.prefs.homeStyle) // 缺字段回落 1（Windows 磁贴）
-        // 越界值钳制
+        // 越界值钳制（v0.5.0 三档主题 0..2）
         val bad = parsed.copy(prefs = parsed.prefs.copy(homeStyle = 9))
         val re = ElderBackup.parse(ElderBackup.build(bad, "2026-12-25").toString())
-        assertEquals(1, re!!.prefs.homeStyle)
+        assertEquals(2, re!!.prefs.homeStyle)
     }
 
     @Test

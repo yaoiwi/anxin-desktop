@@ -41,8 +41,21 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         var clickedCallEntry: Boolean = false,
     )
 
+    private class QrTask(
+        val key: String,
+        val pkg: String,
+        val startedAt: Long,
+        var phase: Int = 0,
+        var phaseStartedAt: Long = startedAt,
+        var lastClickAt: Long = 0L,
+        var lastClickSig: String = "",
+        var sameClickCount: Int = 0,
+        var leftPkgSince: Long = 0L,
+    )
+
     private val handler = Handler(Looper.getMainLooper())
     private var task: Task? = null
+    @Volatile private var qrTask: QrTask? = null
 
     // —— v0.4.1 来电自动接听（默认关闭；设置里开启后由这里常驻观察微信前台界面） ——
     @Volatile private var autoAnswerEnabled: Boolean = false
@@ -129,6 +142,16 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         }
     }
 
+    private val qrTicker = object : Runnable {
+        override fun run() {
+            val t = qrTask ?: return
+            try {
+                tickQr(t)
+            } catch (_: Throwable) { /* 页面切换瞬间节点回收 */ }
+            if (qrTask != null) handler.postDelayed(this, TICK_MS)
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -160,9 +183,20 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         handler.postDelayed(ticker, FIRST_DELAY_MS)
     }
 
+    /** v0.5.0：启动微信/支付宝收款码或扫一扫的自动点按（由 ElderQrLauncher 先拉起应用或 URI） */
+    fun startQr(key: String) {
+        stopInternal()
+        val pkg = ElderQrUiLogic.packageOf(key) ?: return
+        val now = SystemClock.uptimeMillis()
+        qrTask = QrTask(key = key, pkg = pkg, startedAt = now)
+        handler.postDelayed(qrTicker, FIRST_DELAY_MS)
+    }
+
     private fun stopInternal() {
         task = null
+        qrTask = null
         handler.removeCallbacks(ticker)
+        handler.removeCallbacks(qrTicker)
     }
 
     private fun finish(message: String, longToast: Boolean = true) {
@@ -172,6 +206,79 @@ class WeChatCallAccessibilityService : AccessibilityService() {
             message,
             if (longToast) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
         ).show()
+    }
+
+    /** v0.5.0：收款码/扫一扫步骤推进——只点正向入口，不碰支付确认/转账等按钮 */
+    private fun tickQr(t: QrTask) {
+        val now = SystemClock.uptimeMillis()
+        if (now - t.startedAt > QR_TIMEOUT_MS) {
+            finish("自动打开超时，已停在当前页面，请按屏幕提示手动操作")
+            return
+        }
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() != t.pkg) {
+            if (t.leftPkgSince == 0L) t.leftPkgSince = now
+            else if (now - t.leftPkgSince > LEAVE_CANCEL_MS) finish("已离开应用，自动操作已取消")
+            return
+        }
+        t.leftPkgSince = 0L
+
+        val nodes = ArrayList<AccessibilityNodeInfo>(256)
+        try {
+            collectNodes(root, nodes, 0)
+            val labels = HashSet<String>()
+            val texts = ArrayList<String>(nodes.size * 2)
+            for (n in nodes) {
+                val text = n.text?.toString()?.trim()
+                val desc = n.contentDescription?.toString()?.trim()
+                if (!text.isNullOrEmpty()) { labels.add(text); texts.add(text) }
+                if (!desc.isNullOrEmpty()) { labels.add(desc); texts.add(desc) }
+            }
+            if (ElderQrUiLogic.isAtTarget(t.key, texts)) {
+                finish(ElderQrUiLogic.successMessage(t.key))
+                return
+            }
+            if (t.phase >= ElderQrUiLogic.stepCount(t.key)) {
+                if (now - t.phaseStartedAt > 3_000L) finish(ElderQrUiLogic.successMessage(t.key))
+                return
+            }
+            val step = ElderQrUiLogic.chooseStep(t.key, t.phase, labels)
+            if (step != null) {
+                val target = nodes.filter { n ->
+                    WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), listOf(step)) &&
+                        hasClickableSelfOrParent(n)
+                }.minByOrNull { boundsOf(it).top }
+                if (target != null && now - t.lastClickAt >= 1_000L) {
+                    val sig = "qr:$step:${boundsOf(target).toShortString()}"
+                    t.sameClickCount = if (sig == t.lastClickSig) t.sameClickCount + 1 else 1
+                    t.lastClickSig = sig
+                    if (t.sameClickCount >= 3) {
+                        finish("没能自动打开「${step}」，请在${if (t.pkg == ElderQrUiLogic.WECHAT_PKG) "微信" else "支付宝"}里手动点一下")
+                        return
+                    }
+                    if (clickNodeOrParent(target)) {
+                        t.lastClickAt = now
+                        t.phase++
+                        t.phaseStartedAt = now
+                        if (t.phase >= ElderQrUiLogic.stepCount(t.key)) {
+                            handler.postDelayed({
+                                if (qrTask === t) finish(ElderQrUiLogic.successMessage(t.key))
+                            }, 900L)
+                        }
+                        return
+                    }
+                }
+                return
+            }
+            // 微信首页若没有「扫一扫」入口，稍等后尝试点「+」展开附件面板
+            if (t.key == ElderGuard.ACTION_WX_SCAN && t.phase == 0 && now - t.phaseStartedAt > 2_000L) {
+                t.phase = 1
+                t.phaseStartedAt = now
+            }
+        } finally {
+            @Suppress("DEPRECATION")
+            nodes.forEach { n -> try { n.recycle() } catch (_: Throwable) {} }
+        }
     }
 
     private fun tick(t: Task) {
@@ -488,6 +595,7 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         private const val FIRST_DELAY_MS = 1_300L
         private const val TICK_MS = 650L
         private const val TIMEOUT_MS = 30_000L
+        private const val QR_TIMEOUT_MS = 25_000L
         private const val LEAVE_CANCEL_MS = 3_000L
         private const val PHASE_FIND_CONTACT = 0
         private const val PHASE_MENU = 1

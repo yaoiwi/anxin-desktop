@@ -1,0 +1,242 @@
+package io.github.appgate.appgate.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.appgate.appgate.ElderReminder
+import io.github.appgate.appgate.ElderReminders
+import io.github.appgate.appgate.ReminderRepeat
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 通用提醒（复诊 / 缴费 / 生日）管理弹窗 */
+@Composable
+internal fun ElderRemindersDialog(
+    initial: List<ElderReminder>,
+    onSave: (List<ElderReminder>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var items by remember { mutableStateOf(initial) }
+    var title by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf("") }
+    var time by remember { mutableStateOf("09:00") }
+    var note by remember { mutableStateOf("") }
+    var repeat by remember { mutableStateOf(ReminderRepeat.ONCE) }
+    var err by remember { mutableStateOf("") }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 680.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(MiuixTheme.colorScheme.surface)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+        ) {
+            Text("通用提醒（${items.size}/${ElderReminders.MAX_REMINDERS}）", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "复诊、缴费、生日等日程，到点锁屏全屏大字提醒。仅一次填完整日期（2026-12-30），每月/每年填月日（12-30）。",
+                fontSize = 12.sp, lineHeight = 18.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(10.dp))
+            LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                items(items, key = { it.id }) { r ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "${r.title} · ${r.time}" + if (r.date.isNotBlank()) " · ${r.date}" else "",
+                                fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                listOfNotNull(r.repeat.label, r.note.takeIf { it.isNotBlank() }).joinToString(" · "),
+                                fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        AppButton(text = "删除", onClick = { items = items.filterNot { it.id == r.id } })
+                    }
+                }
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    Text("添加一条提醒", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    TextField(value = title, onValueChange = { title = it.take(ElderReminders.TITLE_MAX) },
+                        label = "提醒事项（如：复诊、交电费）", modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                    Text("重复方式", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ReminderRepeat.values().forEach { rep ->
+                            val selected = rep == repeat
+                            Box(
+                                modifier = Modifier.weight(1f).height(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) MiuixTheme.colorScheme.primaryContainer else MiuixTheme.colorScheme.surfaceVariant)
+                                    .clickable { repeat = rep },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(rep.label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                    if (repeat != ReminderRepeat.DAILY) {
+                        Spacer(Modifier.height(6.dp))
+                        TextField(
+                            value = date,
+                            onValueChange = { date = it.take(10) },
+                            label = if (repeat == ReminderRepeat.ONCE) "日期 yyyy-MM-dd（如 2026-12-30）" else "月日 MM-dd（如 12-30）",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    TextField(value = time, onValueChange = { time = it.take(5) }, label = "时间 HH:mm", modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                    TextField(value = note, onValueChange = { note = it.take(ElderReminders.NOTE_MAX) },
+                        label = "备注（选填）", modifier = Modifier.fillMaxWidth())
+                    if (err.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(err, fontSize = 12.sp, color = MiuixTheme.colorScheme.error)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    AppButton(text = "添加提醒", onClick = {
+                        val candidate = ElderReminder(
+                            id = "rem:${System.currentTimeMillis()}",
+                            title = title, date = date, time = time, note = note, repeat = repeat,
+                        )
+                        val clean = ElderReminders.sanitize(listOf(candidate))
+                        when {
+                            clean.isEmpty() -> err = "请填写事项、合法日期与 HH:mm 格式时间"
+                            candidate.title.trim() in items.map { it.title } && candidate.time == items.firstOrNull { it.title == candidate.title.trim() }?.time ->
+                                err = "相同事项与时间已在列表中"
+                            items.size >= ElderReminders.MAX_REMINDERS -> err = "最多 ${ElderReminders.MAX_REMINDERS} 条提醒"
+                            else -> {
+                                items = items + clean
+                                title = ""; date = ""; note = ""; err = ""
+                            }
+                        }
+                    })
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                AppButton(text = "取消", onClick = onDismiss)
+                Spacer(Modifier.width(8.dp))
+                AppButton(text = "保存", onClick = { onSave(items); onDismiss() })
+            }
+        }
+    }
+}
+
+/** 首次启动子女向导：5 步把默认桌面、家人、磁贴、PIN 配齐，可随时跳过 */
+@Composable
+internal fun ElderSetupWizardDialog(
+    onOpenDefaultHome: () -> Unit,
+    onOpenFamily: () -> Unit,
+    onOpenTiles: () -> Unit,
+    onOpenPin: () -> Unit,
+    onFinish: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var step by remember { mutableStateOf(0) }
+    val titles = listOf("欢迎使用安心桌面", "第 1 步：设为默认桌面", "第 2 步：添加家人", "第 3 步：挑桌面磁贴", "第 4 步：设置 PIN（可选）")
+    val bodies = listOf(
+        "花 2 分钟，把长辈桌面配好：设默认桌面 → 加家人 → 挑大磁贴 → 设密码。以后老人按 Home 键就能直接进桌面。",
+        "设为默认桌面后，老人按 Home 键直接进入大字桌面，不用再找 App 图标。",
+        "添加 2~6 位家人并填好微信备注名，老人就能一键打电话、打微信视频。",
+        "默认有打电话、微信、家人、支付宝、拍照；还能加收款码、扫一扫、吃药提醒、手电筒等，按习惯排顺序。",
+        "设置 4~8 位数字密码，防止老人误改设置；长辈桌面本身永远不锁。也可以跳过。",
+    )
+    val actions = listOf(
+        "开始配置" to { step = 1 },
+        "去设默认桌面" to onOpenDefaultHome,
+        "去添加家人" to onOpenFamily,
+        "去挑磁贴" to onOpenTiles,
+        "去设 PIN" to onOpenPin,
+    )
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(0.92f).clip(RoundedCornerShape(24.dp))
+                .background(MiuixTheme.colorScheme.surface).padding(22.dp),
+        ) {
+            Text(titles[step], fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(12.dp))
+            Text(bodies[step], fontSize = 15.sp, lineHeight = 24.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Spacer(Modifier.height(18.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppButton(text = "跳过向导", onClick = onDismiss)
+                Spacer(Modifier.weight(1f))
+                if (step > 0) {
+                    AppButton(text = "下一步", onClick = {
+                        if (step < 4) step += 1
+                        else { onFinish(); onDismiss() }
+                    })
+                } else {
+                    AppButton(text = actions[0].first, onClick = actions[0].second)
+                }
+                if (step in 1..4) {
+                    AppButton(text = actions[step].first, onClick = actions[step].second)
+                }
+            }
+            if (step > 0) {
+                Spacer(Modifier.height(8.dp))
+                AppButton(text = "完成配置", modifier = Modifier.fillMaxWidth(), onClick = { onFinish(); onDismiss() })
+            }
+        }
+    }
+}
+
+/** 无障碍助手引导弹窗（微信通话 / 收款码 / 扫一扫共用一个入口） */
+@Composable
+internal fun ElderHelperGuideDialog(
+    title: String,
+    body: String,
+    onOpenSettings: () -> Unit,
+    onOpenApp: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(0.92f).clip(RoundedCornerShape(24.dp))
+                .background(MiuixTheme.colorScheme.surface).padding(20.dp),
+        ) {
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text(body, fontSize = 14.sp, lineHeight = 22.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Spacer(Modifier.height(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AppButton(text = "去开启无障碍助手", modifier = Modifier.fillMaxWidth(), onClick = onOpenSettings)
+                AppButton(text = "先只打开应用（手动点）", modifier = Modifier.fillMaxWidth(), onClick = onOpenApp)
+                AppButton(text = "取消", modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
+            }
+        }
+    }
+}
