@@ -118,7 +118,7 @@ private fun speakTime(context: Context, nowMillis: Long) {
 }
 
 private enum class HomeOverlay {
-    NONE, FAMILY, SOS, WX_VOICE, WX_VIDEO, INFO_CARD, NIGHT,
+    NONE, FAMILY, SOS, WX_CALL, INFO_CARD, NIGHT,
     MISSED, DIALPAD,
 }
 
@@ -206,6 +206,9 @@ fun ElderHomeScreen(
     var cardEditKey by remember { mutableStateOf<String?>(null) }
     var wxGuide by remember { mutableStateOf<Pair<String, WeChatCallMode>?>(null) }
     var qrGuideKey by remember { mutableStateOf<String?>(null) }
+    // v0.7.9：二级页「添加联系人」直接复用家人管理弹窗；设置过 PIN 时先验证
+    var showFamilyEdit by remember { mutableStateOf(false) }
+    var showFamilyPin by remember { mutableStateOf(false) }
 
     // v0.7.0：Windows 磁贴主题下，二级页面（家人 / 微信 / 求助 / 信息卡 / 未接来电 / 拨号盘）同步使用磁贴色块
     val wpTiles = ElderHomeStyle.clamp(homeStyle) == ElderHomeStyle.WINDOWS
@@ -222,6 +225,9 @@ fun ElderHomeScreen(
     val closeOverlay = {
         overlay = HomeOverlay.NONE
         onRefreshTiles()
+    }
+    val requestAddContact: () -> Unit = {
+        if (prefs.needsGate()) showFamilyPin = true else showFamilyEdit = true
     }
 
     // v0.7.3：双卡拨号沿用系统默认电话卡。首次在双卡机上拨号时说明并申请一次「读取电话状态」；
@@ -302,6 +308,7 @@ fun ElderHomeScreen(
                         wpTiles = wpTiles,
                         onDial = { startDial(it, prefs.directDial, false) },
                         onOpenSos = openSos,
+                        onAddContact = requestAddContact,
                         onBack = closeOverlay,
                     )
                     HomeOverlay.SOS -> SosOverlay(
@@ -322,14 +329,13 @@ fun ElderHomeScreen(
                         onDial = { startDial(it, prefs.directDial, false) },
                         onBack = closeOverlay,
                     )
-                    HomeOverlay.WX_VOICE, HomeOverlay.WX_VIDEO -> {
-                        val mode = if (overlay == HomeOverlay.WX_VOICE) WeChatCallMode.VOICE else WeChatCallMode.VIDEO
+                    HomeOverlay.WX_CALL -> {
                         WxChooserOverlay(
                             contacts = contacts,
-                            mode = mode,
                             fontTier = fontTier,
                             wpTiles = wpTiles,
-                            onPick = { c -> startWx(c, mode) },
+                            onPick = { c, mode -> startWx(c, mode) },
+                            onAddContact = requestAddContact,
                             onBack = closeOverlay,
                         )
                     }
@@ -364,7 +370,7 @@ fun ElderHomeScreen(
                         refreshTick = refreshTick,
                         onOpenFamily = { openOverlay(HomeOverlay.FAMILY) },
                         onOpenInfoCard = { openOverlay(HomeOverlay.INFO_CARD) },
-                        onOpenWx = { mode -> openOverlay(if (mode == WeChatCallMode.VOICE) HomeOverlay.WX_VOICE else HomeOverlay.WX_VIDEO) },
+                        onOpenWx = { openOverlay(HomeOverlay.WX_CALL) },
                         onOpenNight = { openOverlay(HomeOverlay.NIGHT) },
                         onOpenMissed = { openOverlay(HomeOverlay.MISSED) },
                         onOpenDialpad = { openOverlay(HomeOverlay.DIALPAD) },
@@ -478,9 +484,10 @@ fun ElderHomeScreen(
                     }
                 },
                 onBindWxPerson = { cid ->
-                    val voice = ElderGuard.wxPersonTarget(editKey)?.first ?: (editKey != ElderGuard.ACTION_WX_VIDEO)
+                    // 通用「微信通话」绑定某位家人时默认生成语音专属卡；个人视频卡保持视频
+                    val voice = ElderGuard.wxPersonTarget(editKey)?.first ?: true
                     val newKey = if (cid == null) {
-                        if (voice) ElderGuard.ACTION_WX_VOICE else ElderGuard.ACTION_WX_VIDEO
+                        ElderGuard.ACTION_WX_CALL
                     } else ElderGuard.wxPersonKey(voice, cid) ?: editKey
                     saveNow(ElderGuard.replaceTile(configuredTiles, editKey, newKey), tileLabels - editKey)
                     cardEditKey = newKey
@@ -503,6 +510,27 @@ fun ElderHomeScreen(
                 onDismiss = { cardEditKey = null },
             )
         }
+
+        // v0.7.9：二级页「添加联系人」→ 复用「管理家人」弹窗；设置 PIN 时先验证
+        if (showFamilyEdit) {
+            ElderFamilyDialog(
+                onDismiss = {
+                    showFamilyEdit = false
+                    contacts = familyStore.load()
+                    onRefreshTiles()
+                },
+                onCountChanged = { contacts = familyStore.load() },
+            )
+        }
+        if (showFamilyPin) {
+            ElderPinVerifyDialog(
+                onVerified = {
+                    showFamilyPin = false
+                    showFamilyEdit = true
+                },
+                onDismiss = { showFamilyPin = false },
+            )
+        }
     }
 }
 
@@ -516,7 +544,7 @@ private fun HomeContent(
     refreshTick: Int,
     onOpenFamily: () -> Unit,
     onOpenInfoCard: () -> Unit,
-    onOpenWx: (WeChatCallMode) -> Unit,
+    onOpenWx: () -> Unit,
     onOpenNight: () -> Unit,
     onOpenMissed: () -> Unit,
     onOpenDialpad: () -> Unit,
@@ -606,8 +634,7 @@ private fun HomeContent(
     val handleTile: (String) -> Unit = { key ->
         when {
             key == ElderGuard.ACTION_FAMILY -> onOpenFamily()
-            key == ElderGuard.ACTION_WX_VOICE -> onOpenWx(WeChatCallMode.VOICE)
-            key == ElderGuard.ACTION_WX_VIDEO -> onOpenWx(WeChatCallMode.VIDEO)
+            key == ElderGuard.ACTION_WX_CALL || ElderGuard.isLegacyWxTile(key) -> onOpenWx()
             key == ElderGuard.ACTION_CONTACT_PICK -> openContactPicker()
             key == ElderGuard.ACTION_INFO -> onOpenInfoCard()
             key == ElderGuard.ACTION_NIGHT -> onOpenNight()
@@ -635,7 +662,7 @@ private fun HomeContent(
                     onStartWxPerson(c, wx.first)
                 } else {
                     Toast.makeText(context, "这位家人已被移除，请选其他家人", Toast.LENGTH_SHORT).show()
-                    onOpenWx(if (wx.first) WeChatCallMode.VOICE else WeChatCallMode.VIDEO)
+                    onOpenWx()
                 }
             }
             else -> launchElderTile(context, key)
@@ -811,29 +838,55 @@ private fun HomeContent(
 }
 
 /**
- * 微信语音/视频选人浮层：大头像网格，点一位家人即呼叫（语音或视频由进来的卡片决定）。
- * 不弹键盘、不让老人打字；家人和微信备注名都由子女提前在「管理家人」里配好。
+ * v0.7.9：合并后的「微信通话」选人浮层：默认打语音，顶部可切到「打视频」，再点家人即拨出。
+ * 网格末尾有「添加联系人」轻量磁贴；无家人时中央直接给添加按钮。不弹键盘、不让老人打字。
  */
 @Composable
 private fun WxChooserOverlay(
     contacts: List<FamilyContact>,
-    mode: WeChatCallMode,
     fontTier: Int,
     wpTiles: Boolean,
-    onPick: (FamilyContact) -> Unit,
+    onPick: (FamilyContact, WeChatCallMode) -> Unit,
+    onAddContact: () -> Unit,
     onBack: () -> Unit,
 ) {
+    var mode by remember { mutableStateOf(WeChatCallMode.VOICE) }
     Column(
         modifier = Modifier.fillMaxSize().background(ElderBg).padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Text("微信${mode.label}", fontSize = tierSp(32, fontTier), fontWeight = FontWeight.Bold, color = ElderInk)
+        Text("微信通话", fontSize = tierSp(32, fontTier), fontWeight = FontWeight.Bold, color = ElderInk)
         Spacer(Modifier.height(4.dp))
         Text(
-            if (contacts.isEmpty()) "还没有添加家人" else "点一位家人，自动打开微信给他打${mode.label}电话",
+            if (contacts.isEmpty()) "还没有添加家人"
+            else "先选打语音还是打视频，再点家人；默认打语音",
             fontSize = tierSp(16, fontTier),
             color = ElderSubInk,
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
+
+        // 语音默认选中；要用视频时点一下「打视频」再选人，不靠小图标或颜色单独传意
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (wpTiles) 8.dp else 12.dp),
+        ) {
+            WxModeButton(
+                label = "打语音（默认）",
+                selected = mode == WeChatCallMode.VOICE,
+                fontTier = fontTier,
+                wpTiles = wpTiles,
+                modifier = Modifier.weight(1f),
+                onClick = { mode = WeChatCallMode.VOICE },
+            )
+            WxModeButton(
+                label = "打视频",
+                selected = mode == WeChatCallMode.VIDEO,
+                fontTier = fontTier,
+                wpTiles = wpTiles,
+                modifier = Modifier.weight(1f),
+                onClick = { mode = WeChatCallMode.VIDEO },
+            )
+        }
+        Spacer(Modifier.height(12.dp))
 
         if (contacts.isEmpty()) {
             Box(
@@ -842,13 +895,17 @@ private fun WxChooserOverlay(
                     .background(if (wpTiles) ElderWpTiles.back else ElderCard).padding(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    "还没有家人。\n请子女在「子女设置 → 管理家人」里添加家人，并填好微信备注名。",
-                    fontSize = tierSp(20, fontTier),
-                    lineHeight = tierSp(32, fontTier),
-                    color = if (wpTiles) ElderWpTiles.onTileMuted else ElderInk,
-                    textAlign = TextAlign.Center,
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "还没有家人。\n点下面「添加联系人」，添加后选一位家人就能打微信电话。\n也可以请子女在「子女设置 → 管理家人」里添加。",
+                        fontSize = tierSp(19, fontTier),
+                        lineHeight = tierSp(30, fontTier),
+                        color = if (wpTiles) ElderWpTiles.onTileMuted else ElderInk,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    AppButton(text = "添加联系人", onClick = onAddContact)
+                }
             }
         } else {
             LazyVerticalGrid(
@@ -863,19 +920,24 @@ private fun WxChooserOverlay(
                         ElderFontTier.LARGE -> 68.dp
                         else -> 64.dp
                     }
+                    val cardHeight = when (fontTier) {
+                        ElderFontTier.XLARGE -> 206.dp
+                        ElderFontTier.LARGE -> 194.dp
+                        else -> 182.dp
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (fontTier == ElderFontTier.XLARGE) 210.dp else 186.dp)
+                            .height(cardHeight)
                             .clip(RoundedCornerShape(if (wpTiles) 0.dp else 24.dp))
                             .background(if (wpTiles) ElderWpTiles.wx else ElderCard)
-                            .clickable(onClickLabel = "微信${mode.label}给${c.name}") { onPick(c) }
-                            .padding(horizontal = 8.dp, vertical = 12.dp),
+                            .clickable(onClickLabel = "微信${mode.label}给${c.name}") { onPick(c, mode) }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
                         FamilyAvatar(contact = c, size = avatar, textSize = tierSp(28, fontTier))
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             c.name,
                             fontSize = tierSp(24, fontTier),
@@ -884,12 +946,15 @@ private fun WxChooserOverlay(
                             maxLines = 1,
                         )
                         Text(
-                            "微信${mode.label}",
+                            if (mode.isVoice) "微信语音" else "微信视频",
                             fontSize = tierSp(15, fontTier),
                             fontWeight = FontWeight.SemiBold,
                             color = if (wpTiles) ElderWpTiles.onTileMuted else ElderAccent,
                         )
                     }
+                }
+                item(key = "__add_contact__") {
+                    AddContactTile(fontTier = fontTier, wpTiles = wpTiles, onClick = onAddContact)
                 }
             }
         }
@@ -902,6 +967,45 @@ private fun WxChooserOverlay(
             contentColor = if (wpTiles) ElderWpTiles.onTile else ElderOnAccent,
             corner = if (wpTiles) 0.dp else 20.dp,
             onClick = onBack,
+        )
+    }
+}
+
+@Composable
+private fun WxModeButton(
+    label: String,
+    selected: Boolean,
+    fontTier: Int,
+    wpTiles: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val bg = when {
+        selected && wpTiles -> ElderWpTiles.wx
+        selected -> ElderAccentFill
+        wpTiles -> ElderWpTiles.back
+        else -> ElderCard
+    }
+    val fg = when {
+        selected && wpTiles -> ElderWpTiles.onTile
+        selected -> ElderOnAccent
+        wpTiles -> ElderWpTiles.onTileMuted
+        else -> ElderSubInk
+    }
+    Box(
+        modifier = modifier
+            .height(if (fontTier == ElderFontTier.XLARGE) 62.dp else 56.dp)
+            .clip(RoundedCornerShape(if (wpTiles) 0.dp else 18.dp))
+            .background(bg)
+            .clickable(onClickLabel = if (selected) "$label，已选中" else "切换到$label", onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (selected) "✓ $label" else label,
+            fontSize = tierSp(20, fontTier),
+            fontWeight = FontWeight.Bold,
+            color = fg,
+            maxLines = 1,
         )
     }
 }

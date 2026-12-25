@@ -21,9 +21,23 @@ class ElderTileStore(context: Context) {
         val cfg = try {
             if (f.exists()) Config.fromJson(f.readText()) else Config()
         } catch (_: Exception) { Config() }
-        val labels = cfg.elderTileLabels.filterKeys { it in cfg.elderTiles }
-        val colors = cfg.elderTileColors.filterKeys { it in cfg.elderTiles }
-        return Snapshot(cfg.elderTiles.toList(), labels, colors)
+        // v0.7.9：旧版微信语音/视频两张通用卡自动合并为一张「微信通话」，标签与配色一并迁移
+        val rawTiles = cfg.elderTiles.toList()
+        val tiles = ElderGuard.migrateLegacyWxTiles(rawTiles)
+        val legacyKeys = rawTiles.filter { ElderGuard.isLegacyWxTile(it) }
+        val rawLabels = cfg.elderTileLabels.filterKeys { it in rawTiles }
+        val labels = rawLabels.filterKeys { it !in legacyKeys }.toMutableMap().apply {
+            if (ElderGuard.ACTION_WX_CALL !in this) {
+                legacyKeys.firstNotNullOfOrNull { rawLabels[it] }?.let { put(ElderGuard.ACTION_WX_CALL, it) }
+            }
+        }
+        val rawColors = cfg.elderTileColors.filterKeys { it in rawTiles }
+        val colors = rawColors.filterKeys { it !in legacyKeys }.toMutableMap().apply {
+            if (ElderGuard.ACTION_WX_CALL !in this) {
+                legacyKeys.firstNotNullOfOrNull { rawColors[it] }?.let { put(ElderGuard.ACTION_WX_CALL, it) }
+            }
+        }
+        return Snapshot(tiles, labels, colors)
     }
 
     /** 保存磁贴顺序与标签覆盖；至少保留 1 张卡片，避免老人首页变空白（保留已有配色） */

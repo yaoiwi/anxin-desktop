@@ -235,7 +235,7 @@ internal fun elderTileSkin(key: String, colorOverride: Int? = null): ElderTileSk
         key == ElderGuard.ACTION_CONTACT_PICK || ElderGuard.callPersonPhone(key) != null ->
         ElderTileSkin(Color(0xFF1565C0), Color.White)
     // 微信类：绿
-    key == ElderGuard.ACTION_WX_VOICE || key == ElderGuard.ACTION_WX_VIDEO ||
+    key == ElderGuard.ACTION_WX_CALL || ElderGuard.isLegacyWxTile(key) ||
         ElderGuard.wxPersonTarget(key) != null ->
         ElderTileSkin(Color(0xFF007E43), Color.White)
     key == ElderGuard.ACTION_FAMILY -> ElderTileSkin(Color(0xFFD84315), Color.White)   // 家人：橙红

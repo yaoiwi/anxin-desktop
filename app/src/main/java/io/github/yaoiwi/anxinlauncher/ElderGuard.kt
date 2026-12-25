@@ -21,6 +21,9 @@ object ElderGuard {
     const val ACTION_FAMILY = "@action/family"
     /** v0.3.0：打开系统通讯录选人后拨号（不读整本通讯录），以及微信语音/视频入口 */
     const val ACTION_CONTACT_PICK = "@action/contact_pick"
+    /** v0.7.9：通用「微信通话」入口：点开选人页，默认打语音，可切换打视频 */
+    const val ACTION_WX_CALL = "@action/wx_call"
+    /** 旧版「微信语音 / 微信视频」通用键：只用于升级迁移，不再出现在可添加列表 */
     const val ACTION_WX_VOICE = "@action/wx_voice"
     const val ACTION_WX_VIDEO = "@action/wx_video"
     /** v0.4.0：紧急信息卡（大字住址/病史 + 一键导航回家）与手电筒 */
@@ -66,8 +69,7 @@ object ElderGuard {
         ACTION_CAMERA -> "拍照"
         ACTION_FAMILY -> "家人"
         ACTION_CONTACT_PICK -> "找联系人"
-        ACTION_WX_VOICE -> "微信语音"
-        ACTION_WX_VIDEO -> "微信视频"
+        ACTION_WX_CALL, ACTION_WX_VOICE, ACTION_WX_VIDEO -> "微信通话"
         ACTION_INFO -> "信息卡"
         ACTION_TORCH -> "手电筒"
         ACTION_NIGHT -> "夜灯"
@@ -89,8 +91,7 @@ object ElderGuard {
         ACTION_CAMERA -> "拍"
         ACTION_FAMILY -> "家"
         ACTION_CONTACT_PICK -> "联"
-        ACTION_WX_VOICE -> "语"
-        ACTION_WX_VIDEO -> "视"
+        ACTION_WX_CALL, ACTION_WX_VOICE, ACTION_WX_VIDEO -> "通"
         ACTION_INFO -> "急"
         ACTION_TORCH -> "灯"
         ACTION_NIGHT -> "夜"
@@ -111,8 +112,7 @@ object ElderGuard {
     val ACTION_KEYS: List<String> = listOf(
         ACTION_DIAL,
         ACTION_CONTACT_PICK,
-        ACTION_WX_VOICE,
-        ACTION_WX_VIDEO,
+        ACTION_WX_CALL,
         ACTION_INFO,
         ACTION_TORCH,
         ACTION_NIGHT,
@@ -166,7 +166,24 @@ object ElderGuard {
         callPersonPhone(key) != null || wxPersonTarget(key) != null
 
     fun isWeChatKey(key: String): Boolean =
-        key == ACTION_WX_VOICE || key == ACTION_WX_VIDEO || wxPersonTarget(key) != null
+        key == ACTION_WX_CALL || key == ACTION_WX_VOICE || key == ACTION_WX_VIDEO || wxPersonTarget(key) != null
+
+    /** 旧版通用微信磁贴键（升级时自动并入 ACTION_WX_CALL） */
+    fun isLegacyWxTile(key: String): Boolean = key == ACTION_WX_VOICE || key == ACTION_WX_VIDEO
+
+    /**
+     * v0.7.9 升级迁移：把旧版「微信语音」「微信视频」两个通用磁贴合并成一张「微信通话」。
+     * 纯函数：保持首次出现的位置，合并后去重，其他卡片原样保留。
+     */
+    fun migrateLegacyWxTiles(tiles: List<String>): List<String> {
+        val out = LinkedHashSet<String>()
+        for (raw in tiles) {
+            val k = raw.trim()
+            if (k.isEmpty()) continue
+            out.add(if (isLegacyWxTile(k)) ACTION_WX_CALL else k)
+        }
+        return out.toList()
+    }
 
     /** 卡片标签最多 12 个字，避免在 2 列大磁贴里挤爆 */
     fun sanitizeTileLabel(raw: String): String = raw.trim().take(12)
@@ -224,8 +241,10 @@ object ElderGuard {
     ): List<String> {
         val out = LinkedHashSet<String>()
         for (item in raw) {
-            val k = item.trim()
-            if (k.isEmpty() || out.contains(k)) continue
+            val trimmed = item.trim()
+            if (trimmed.isEmpty()) continue
+            val k = if (isLegacyWxTile(trimmed)) ACTION_WX_CALL else trimmed
+            if (out.contains(k)) continue
             val ok = if (isActionKey(k)) (k in availableActions || isParameterizedAction(k)) else k in installedPkgs
             if (ok) {
                 out.add(k)

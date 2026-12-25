@@ -8,6 +8,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -173,6 +174,7 @@ internal fun FamilyOverlay(
     wpTiles: Boolean,
     onDial: (String) -> Unit,
     onOpenSos: () -> Unit,
+    onAddContact: () -> Unit,
     onBack: () -> Unit,
 ) {
     Column(
@@ -209,12 +211,14 @@ internal fun FamilyOverlay(
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "请子女在「子女设置 → 家人」里添加。\n添加后会显示在这里，点一下就能拨号。",
+                        "点下面「添加联系人」，添加后会显示在这里，点一下就能拨号。\n也可以请子女在「子女设置 → 管理家人」里添加。",
                         fontSize = tierSp(17, fontTier),
                         lineHeight = tierSp(27, fontTier),
                         color = if (wpTiles) ElderWpTiles.onTileMuted else ElderSubInk,
                         textAlign = TextAlign.Center,
                     )
+                    Spacer(Modifier.height(16.dp))
+                    AppButton(text = "添加联系人", onClick = onAddContact)
                 }
             }
         } else {
@@ -226,6 +230,10 @@ internal fun FamilyOverlay(
             ) {
                 items(contacts, key = { it.id }) { contact ->
                     FamilyContactCard(contact, fontTier, wpTiles) { onDial(contact.phone) }
+                }
+                // v0.7.9：网格末尾轻量「添加联系人」磁贴，不抢真人卡片的主操作
+                item(key = "__add_contact__") {
+                    AddContactTile(fontTier = fontTier, wpTiles = wpTiles, onClick = onAddContact)
                 }
             }
         }
@@ -246,6 +254,48 @@ internal fun FamilyOverlay(
             contentColor = if (wpTiles) ElderWpTiles.onTile else ElderOnAccent,
             corner = if (wpTiles) 0.dp else 20.dp,
             onClick = onBack,
+        )
+    }
+}
+
+/** v0.7.9：家人二级页 / 微信选人页网格末尾的轻量添加入口 */
+@Composable
+internal fun AddContactTile(fontTier: Int, wpTiles: Boolean, onClick: () -> Unit) {
+    val cardHeight = when (fontTier) {
+        ElderFontTier.XLARGE -> 206.dp
+        ElderFontTier.LARGE -> 194.dp
+        else -> 182.dp
+    }
+    val shape = RoundedCornerShape(if (wpTiles) 0.dp else 24.dp)
+    val ink = if (wpTiles) ElderWpTiles.onTile else ElderAccent
+    val subInk = if (wpTiles) ElderWpTiles.onTileMuted else ElderSubInk
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(cardHeight)
+            .clip(shape)
+            .background(if (wpTiles) ElderWpTiles.back else ElderCard)
+            .border(1.5.dp, if (wpTiles) ElderWpTiles.onTileMuted else ElderAccent.copy(alpha = 0.55f), shape)
+            .clickable(onClickLabel = "添加联系人", onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("＋", fontSize = tierSp(40, fontTier), fontWeight = FontWeight.Bold, color = ink)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "添加联系人",
+            fontSize = tierSp(21, fontTier),
+            fontWeight = FontWeight.Bold,
+            color = ink,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "添加后显示在这里",
+            fontSize = tierSp(13, fontTier),
+            color = subInk,
+            maxLines = 1,
         )
     }
 }

@@ -56,8 +56,7 @@ internal fun availableElderActions(context: Context): Set<String> {
     return setOfNotNull(
         if (canResolveIntent(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))) ElderGuard.ACTION_DIAL else null,
         if (canResolveIntent(context, Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))) ElderGuard.ACTION_CONTACT_PICK else null,
-        if (wxInstalled) ElderGuard.ACTION_WX_VOICE else null,
-        if (wxInstalled) ElderGuard.ACTION_WX_VIDEO else null,
+        if (wxInstalled) ElderGuard.ACTION_WX_CALL else null,
         ElderGuard.ACTION_INFO,
         ElderGuard.ACTION_NIGHT,
         if (ElderTorch.hasFlash(context)) ElderGuard.ACTION_TORCH else null,
@@ -224,7 +223,7 @@ internal fun ElderCardEditDialog(
                             Text("微信通话对象", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "选「每次点开选人」则点卡片后让老人挑家人头像；选某位家人则一键直达给他打微信电话。",
+                                "选「每次点开选人」则点卡片后先选打语音还是打视频，再挑家人头像；选某位家人则一键直达给他打微信语音（视频专属卡在磁贴管理里单独添加）。",
                                 fontSize = 12.sp,
                                 lineHeight = 18.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -240,8 +239,8 @@ internal fun ElderCardEditDialog(
                             )
                         }
                         items(family, key = { "wxbind_" + it.id }) { c ->
-                            val voice = ElderGuard.wxPersonTarget(tileKey)?.first
-                                ?: (tileKey == ElderGuard.ACTION_WX_VIDEO).not()
+                            // 通用「微信通话」绑定某位家人时默认生成语音专属卡；已是个人视频卡的保持视频
+                            val voice = ElderGuard.wxPersonTarget(tileKey)?.first ?: true
                             WxChoiceRow(
                                 title = "${c.name}（${c.wechatName.trim().ifEmpty { c.name }}）",
                                 selected = boundTarget?.let { it.first == voice && it.second == c.id } == true,
@@ -321,7 +320,7 @@ internal fun ElderCardEditDialog(
                     TextField(
                         value = draftQuery,
                         onValueChange = { draftQuery = it },
-                        label = "搜索应用名、包名或功能（如微信语音）",
+                        label = "搜索应用名、包名或功能（如微信通话）",
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))

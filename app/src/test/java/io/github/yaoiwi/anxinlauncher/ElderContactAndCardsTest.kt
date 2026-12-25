@@ -13,16 +13,48 @@ class ElderContactAndCardsTest {
     @Test
     fun `新内置动作_标签徽标齐全且出现在可添加列表`() {
         assertEquals("找联系人", ElderGuard.tileLabel(ElderGuard.ACTION_CONTACT_PICK) { "错" })
-        assertEquals("微信语音", ElderGuard.tileLabel(ElderGuard.ACTION_WX_VOICE) { "错" })
-        assertEquals("微信视频", ElderGuard.tileLabel(ElderGuard.ACTION_WX_VIDEO) { "错" })
+        // v0.7.9：微信语音 / 视频两个通用入口合并成一个「微信通话」
+        assertEquals("微信通话", ElderGuard.tileLabel(ElderGuard.ACTION_WX_CALL) { "错" })
+        assertEquals("通", ElderGuard.tileBadge(ElderGuard.ACTION_WX_CALL))
+        // 旧键只用于迁移，名称也统一显示为微信通话
+        assertEquals("微信通话", ElderGuard.tileLabel(ElderGuard.ACTION_WX_VOICE) { "错" })
+        assertEquals("微信通话", ElderGuard.tileLabel(ElderGuard.ACTION_WX_VIDEO) { "错" })
         assertEquals("联", ElderGuard.tileBadge(ElderGuard.ACTION_CONTACT_PICK))
-        assertEquals("语", ElderGuard.tileBadge(ElderGuard.ACTION_WX_VOICE))
-        assertEquals("视", ElderGuard.tileBadge(ElderGuard.ACTION_WX_VIDEO))
         assertTrue(ElderGuard.ACTION_CONTACT_PICK in ElderGuard.ACTION_KEYS)
-        assertTrue(ElderGuard.ACTION_WX_VOICE in ElderGuard.ACTION_KEYS)
-        assertTrue(ElderGuard.ACTION_WX_VIDEO in ElderGuard.ACTION_KEYS)
+        assertTrue(ElderGuard.ACTION_WX_CALL in ElderGuard.ACTION_KEYS)
+        assertFalse(ElderGuard.ACTION_WX_VOICE in ElderGuard.ACTION_KEYS)
+        assertFalse(ElderGuard.ACTION_WX_VIDEO in ElderGuard.ACTION_KEYS)
+        assertTrue(ElderGuard.isWeChatKey(ElderGuard.ACTION_WX_CALL))
         assertTrue(ElderGuard.isWeChatKey(ElderGuard.ACTION_WX_VOICE))
         assertFalse(ElderGuard.isWeChatKey(ElderGuard.ACTION_DIAL))
+    }
+
+    @Test
+    fun `v0_7_9_旧微信语音视频磁贴升级自动合并成一张微信通话`() {
+        // 两张旧通用卡合并为一张，位置保留首次出现处，其他卡片不动
+        val merged = ElderGuard.migrateLegacyWxTiles(
+            listOf(ElderGuard.ACTION_DIAL, ElderGuard.ACTION_WX_VOICE, "com.tencent.mm", ElderGuard.ACTION_WX_VIDEO)
+        )
+        assertEquals(
+            listOf(ElderGuard.ACTION_DIAL, ElderGuard.ACTION_WX_CALL, "com.tencent.mm"),
+            merged,
+        )
+        assertTrue(ElderGuard.isLegacyWxTile(ElderGuard.ACTION_WX_VOICE))
+        assertTrue(ElderGuard.isLegacyWxTile(ElderGuard.ACTION_WX_VIDEO))
+        assertFalse(ElderGuard.isLegacyWxTile(ElderGuard.ACTION_WX_CALL))
+
+        // 新旧键同时存在也只留一张，规范化不会因旧键被过滤而消失
+        val normalized = ElderGuard.normalizeTiles(
+            listOf(ElderGuard.ACTION_WX_VOICE, ElderGuard.ACTION_WX_CALL, ElderGuard.ACTION_WX_VIDEO),
+            installedPkgs = emptySet(),
+            availableActions = setOf(ElderGuard.ACTION_WX_CALL),
+        )
+        assertEquals(listOf(ElderGuard.ACTION_WX_CALL), normalized)
+
+        // 给具体家人的专属语音 / 视频卡保持原样，不参与合并
+        val voiceCard = ElderGuard.wxPersonKey(true, "c1")!!
+        val videoCard = ElderGuard.wxPersonKey(false, "c2")!!
+        assertEquals(listOf(voiceCard, videoCard), ElderGuard.migrateLegacyWxTiles(listOf(voiceCard, videoCard)))
     }
 
     @Test
@@ -81,11 +113,11 @@ class ElderContactAndCardsTest {
         assertEquals("默认", ElderGuard.effectiveTileLabel(key, labels) { "默认" })
 
         val longLabel = "一二三四五六七八九十甲乙丙丁"
-        labels = ElderGuard.updateTileLabel(labels, ElderGuard.ACTION_WX_VOICE, longLabel)
-        assertEquals(12, labels[ElderGuard.ACTION_WX_VOICE]?.length)
+        labels = ElderGuard.updateTileLabel(labels, ElderGuard.ACTION_WX_CALL, longLabel)
+        assertEquals(12, labels[ElderGuard.ACTION_WX_CALL]?.length)
 
         val custom = Config().apply {
-            elderTiles = mutableListOf(key, ElderGuard.ACTION_WX_VOICE)
+            elderTiles = mutableListOf(key, ElderGuard.ACTION_WX_CALL)
             elderTileLabels = labels.toMutableMap()
         }
         val restored = Config.fromJson(custom.toJson().toString())

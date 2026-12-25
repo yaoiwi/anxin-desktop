@@ -279,7 +279,7 @@ fun ElderTilesDialog(
                             Text(
                                 when {
                                     key == ElderGuard.ACTION_CONTACT_PICK -> "点开选通讯录里的人再拨号"
-                                    key == ElderGuard.ACTION_WX_VOICE || key == ElderGuard.ACTION_WX_VIDEO -> "点开选家人头像；可用「编辑」绑定固定家人"
+                                    key == ElderGuard.ACTION_WX_CALL -> "点开先选打语音或打视频，再选家人头像；可用「编辑」绑定固定家人"
                                     key == ElderGuard.ACTION_MISSED -> "显示漏接的电话，点一下直接回拨"
                                     key == ElderGuard.ACTION_DIALPAD -> "内置大字数字键盘，不靠系统小键盘"
                                     key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> "一键出示我的收款码给对方扫"
@@ -336,9 +336,9 @@ fun ElderTilesDialog(
                 }
             },
             onBindWxPerson = { cid ->
-                val voice = ElderGuard.wxPersonTarget(currentEditKey)?.first ?: (currentEditKey == ElderGuard.ACTION_WX_VOICE)
+                val voice = ElderGuard.wxPersonTarget(currentEditKey)?.first ?: true
                 val newKey = if (cid == null) {
-                    if (voice) ElderGuard.ACTION_WX_VOICE else ElderGuard.ACTION_WX_VIDEO
+                    ElderGuard.ACTION_WX_CALL
                 } else ElderGuard.wxPersonKey(voice, cid) ?: currentEditKey
                 selected = ElderGuard.replaceTile(selected, currentEditKey, newKey)
                 labels = labels - currentEditKey

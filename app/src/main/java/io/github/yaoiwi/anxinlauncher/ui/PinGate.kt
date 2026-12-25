@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,7 +36,10 @@ import androidx.compose.ui.unit.sp
 import io.github.yaoiwi.anxinlauncher.ElderGuard
 import io.github.yaoiwi.anxinlauncher.ElderPrefs
 import kotlinx.coroutines.delay
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 子女设置 PIN 门：包在 ElderSettingsActivity 内容外层。
@@ -187,6 +191,132 @@ fun PinGate(content: @Composable () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Text("返回", fontSize = 20.sp, color = p.subInk)
+        }
+    }
+}
+
+
+/**
+ * v0.7.9：长辈桌面二级页里「添加联系人」前的 PIN 验证弹窗。
+ * 只有子女设置已开启 PIN 保护时才出现；未设 PIN 直接放行到家人管理弹窗。
+ * 键盘与锁定规则完全复用 ElderPrefs.verify / ElderGuard 的失败计数，输错会锁定，不会绕过。
+ */
+@Composable
+internal fun ElderPinVerifyDialog(
+    title: String = "添加联系人前验证子女密码",
+    hintText: String = "输入 PIN 后点「确认」",
+    onVerified: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val prefs = remember { ElderPrefs(context) }
+    val p = elderColors
+    var input by remember { mutableStateOf("") }
+    var hint by remember { mutableStateOf(hintText) }
+    var failState by remember { mutableStateOf(ElderGuard.PinFailState(0, 0L)) }
+    var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        val remain = prefs.lockoutRemainingMs()
+        if (remain > 0L) {
+            failState = ElderGuard.PinFailState(0, System.currentTimeMillis() + remain)
+            hint = "密码错误次数过多，请稍后再试"
+        }
+    }
+    LaunchedEffect(failState.lockUntilMs) {
+        if (failState.lockUntilMs > 0L) {
+            while (System.currentTimeMillis() < failState.lockUntilMs) {
+                nowTick = System.currentTimeMillis()
+                delay(500L)
+            }
+            nowTick = System.currentTimeMillis()
+            if (ElderGuard.lockoutRemainingMs(failState, nowTick) == 0L) {
+                failState = ElderGuard.PinFailState(0, 0L)
+                hint = "请重新输入密码"
+            }
+        }
+    }
+    val lockedMs = ElderGuard.lockoutRemainingMs(failState, nowTick)
+    val isLocked = lockedMs > 0L
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.9f)
+                .clip(RoundedCornerShape(24.dp))
+                .background(MiuixTheme.colorScheme.surface)
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = p.ink)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (isLocked) "已临时锁定 ${(lockedMs + 999) / 1000} 秒，请稍候" else hint,
+                fontSize = 14.sp,
+                color = if (isLocked || hint.startsWith("密码不对")) p.danger else p.subInk,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                repeat(ElderGuard.PIN_MAX_LEN) { i ->
+                    Box(
+                        modifier = Modifier
+                            .size(15.dp)
+                            .clip(CircleShape)
+                            .background(if (i < input.length) p.accentFill else p.segmentOff),
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "清空", "0", "删除")
+            keys.chunked(3).forEach { rowKeys ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowKeys.forEach { k ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(p.card)
+                                .clickable(enabled = !isLocked) {
+                                    when (k) {
+                                        "清空" -> input = ""
+                                        "删除" -> if (input.isNotEmpty()) input = input.dropLast(1)
+                                        else -> if (input.length < ElderGuard.PIN_MAX_LEN) input += k
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(k, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = p.ink)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                AppButton(text = "取消", onClick = onDismiss)
+                Spacer(Modifier.width(8.dp))
+                AppButton(
+                    text = "确认",
+                    enabled = !isLocked && input.length >= ElderGuard.PIN_MIN_LEN,
+                    onClick = {
+                        when (val r = prefs.verify(input)) {
+                            is ElderPrefs.VerifyResult.Unlocked -> onVerified()
+                            is ElderPrefs.VerifyResult.LockedOut -> {
+                                failState = ElderGuard.PinFailState(0, System.currentTimeMillis() + r.remainingMs)
+                                nowTick = System.currentTimeMillis()
+                                input = ""
+                            }
+                            is ElderPrefs.VerifyResult.Wrong -> {
+                                hint = "密码不对，还可尝试 ${r.attemptsLeft} 次"
+                                input = ""
+                            }
+                        }
+                    },
+                )
+            }
         }
     }
 }
