@@ -151,7 +151,7 @@ fun ElderSettingsScreen(
     val medsStore = remember { ElderMedsStore(context) }
     var medsCount by remember { mutableStateOf(medsStore.load().size) }
     var wxAutoAnswer by remember { mutableStateOf(prefs.wxAutoAnswer) }
-    // v0.5.0：未接来电/语音找人/SOS 自动短信/通用提醒/首次向导
+    // v0.5.0：未接来电/SOS 自动短信/通用提醒/首次向导（v0.7.0 起移除语音交互）
     val remindersStore = remember { ElderRemindersStore(context) }
     var remindersCount by remember { mutableStateOf(remindersStore.load().size) }
     var sosAutoSms by remember { mutableStateOf(prefs.sosAutoSms) }
@@ -171,10 +171,6 @@ fun ElderSettingsScreen(
         mutableStateOf(context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED)
     }
-    var micGranted by remember {
-        mutableStateOf(context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED)
-    }
     var smsGranted by remember {
         mutableStateOf(context.checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -190,8 +186,6 @@ fun ElderSettingsScreen(
                 remindersCount = try { ElderRemindersStore(context).load().size } catch (_: Throwable) { remindersCount }
                 sosAutoSms = prefs.sosAutoSms
                 callLogGranted = context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
-                    android.content.pm.PackageManager.PERMISSION_GRANTED
-                micGranted = context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
                     android.content.pm.PackageManager.PERMISSION_GRANTED
                 smsGranted = context.checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
                     android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -214,12 +208,6 @@ fun ElderSettingsScreen(
     ) { granted ->
         callLogGranted = granted
         toast(context, if (granted) "已授权读取通话记录，桌面可显示未接来电磁贴" else "未授权通话记录，未接来电提醒不会显示")
-    }
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        micGranted = granted
-        toast(context, if (granted) "已授权麦克风，可在桌面点「说话」找人" else "未授权麦克风，语音找人不可用")
     }
     val sosPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -244,7 +232,6 @@ fun ElderSettingsScreen(
         prefs.sosAutoSms = outcome.sosAutoSms
         sosAutoSms = outcome.sosAutoSms
         callLogGranted = merged[android.Manifest.permission.READ_CALL_LOG] == true
-        micGranted = merged[android.Manifest.permission.RECORD_AUDIO] == true
         smsGranted = merged[android.Manifest.permission.SEND_SMS] == true
         permissionVersion++
         val activity = context as? androidx.activity.ComponentActivity
@@ -478,15 +465,6 @@ fun ElderSettingsScreen(
                     },
                 )
                 SectionDivider()
-                ActionRow(
-                    title = if (micGranted) "语音找人：已就绪" else "语音找人：点此授权麦克风",
-                    summary = "桌面右上角「🎤 说话」或加「语音找人」磁贴，说「给大女儿打电话」「打开手电筒」即可，识别在本机完成",
-                    onClick = {
-                        if (!micGranted) micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                        else toast(context, "已授权，回桌面点「🎤 说话」就能用")
-                    },
-                )
-                SectionDivider()
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -524,7 +502,7 @@ fun ElderSettingsScreen(
                 )
                 SectionDivider()
                 ActionRow(
-                    title = "语音引擎设置（报时 / 语音找人）",
+                    title = "语音引擎设置（点一下报时）",
                     summary = ElderSpeech.diagnose(context),
                     onClick = { showVoiceEngine = true },
                 )

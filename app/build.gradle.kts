@@ -10,10 +10,10 @@ fun signingValue(env: String, prop: String): String? =
     System.getenv(env)?.takeIf { it.isNotBlank() }
         ?: signingProps.getProperty(prop)?.takeIf { it.isNotBlank() }
 
-// 安心桌面 / AnxinLauncher（长辈桌面）独立源码工程 0.6.0
+// 安心桌面 / AnxinLauncher（长辈桌面）独立源码工程 0.7.0
 // 包名 io.github.yaoiwi.anxinlauncher，无 root / 无 Xposed / 无网络依赖
-val appVersionCode = 17
-val appVersionName = "0.6.0"
+val appVersionCode = 18
+val appVersionName = "0.7.0"
 
 val storePath = signingValue("KEYSTORE_FILE", "storeFile")
 val storePwd = signingValue("KEYSTORE_PASSWORD", "storePassword")
@@ -38,10 +38,6 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
-        // 只带主流手机 ABI，避免内置语音库把 APK 撑大；模拟器 x86 不参与发布包
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
     }
 
     buildFeatures {
@@ -96,10 +92,6 @@ dependencies {
 
     // JSON 解析（配置读写）
     implementation("org.json:json:20240303")
-
-    // v0.6.0 内置离线中文语音识别（语音找人不再依赖系统语音引擎）
-    implementation("net.java.dev.jna:jna:5.13.0@aar")
-    implementation("com.alphacephei:vosk-android:0.3.47@aar")
 
     testImplementation("junit:junit:4.13.2")
 }

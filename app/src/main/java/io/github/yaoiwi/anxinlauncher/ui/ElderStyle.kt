@@ -245,10 +245,32 @@ internal fun elderTileSkin(key: String, colorOverride: Int? = null): ElderTileSk
     key == ElderGuard.ACTION_CAMERA -> ElderTileSkin(Color(0xFF546E7A), Color.White)   // 拍照：蓝灰
     key == ElderGuard.ACTION_MISSED -> ElderTileSkin(Color(0xFFC62828), Color.White)   // 未接来电：红
     key == ElderGuard.ACTION_DIALPAD -> ElderTileSkin(Color(0xFF0D47A1), Color.White)  // 大字拨号：深蓝
-    key == ElderGuard.ACTION_VOICE_FIND -> ElderTileSkin(Color(0xFF6A1B9A), Color.White) // 语音找人：紫
     key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_WX_SCAN ||
         key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_SCAN ->
         ElderTileSkin(Color(0xFF00838F), Color.White)                                  // 收款码/扫码：青
     else -> ElderTileSkin(Color(0xFF37474F), Color.White)                              // 普通应用：石板灰
     }
+}
+
+/**
+ * v0.7.0：Windows 磁贴主题下，二级页面（家人 / 微信选人 / 紧急求助 / 信息卡 / 未接来电 / 拨号盘）
+ * 与首页使用同一套纯平色块语义：直角、无阴影、白字（黄色块配深字）。
+ * 非 Windows 主题时二级页面仍保持原来的白底圆角卡片。
+ */
+internal object ElderWpTiles {
+    val onTile: Color = Color.White
+    val onTileMuted: Color = Color(0xDBFFFFFF)
+    val wx: Color = Color(0xFF007E43)
+    val danger: Color = Color(0xFFC62828)
+    val info: Color = Color(0xFF00838F)
+    val dial: Color = Color(0xFF0D47A1)
+    val back: Color = Color(0xFF37474F)
+    val key: Color = Color(0xFF546E7A)
+    val go: Color = Color(0xFF007E43)
+    val warn: Color = Color(0xFFF9A825)
+    val onWarn: Color = Color(0xFF3E2C00)
+    val orange: Color = Color(0xFFD84315)
+
+    /** 家人磁贴底色：沿用家人头像的 6 色板，配白字 */
+    fun familyColor(name: String): Color = elderAvatarColor(name)
 }

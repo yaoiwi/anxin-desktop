@@ -28,10 +28,9 @@ object ElderGuard {
     const val ACTION_TORCH = "@action/torch"
     /** v0.4.1：夜灯——全屏柔光，晚上起夜照明，不刺眼 */
     const val ACTION_NIGHT = "@action/night"
-    /** v0.5.0：未接来电提醒、大字拨号盘、语音找功能 */
+    /** v0.5.0：未接来电提醒、大字拨号盘（v0.7.0 起移除语音交互） */
     const val ACTION_MISSED = "@action/missed_calls"
     const val ACTION_DIALPAD = "@action/dialpad"
-    const val ACTION_VOICE_FIND = "@action/voice_find"
     /** v0.5.0：微信 / 支付宝 收款码与扫一扫（四个独立动作） */
     const val ACTION_WX_RECEIVE_QR = "@action/wx_receive_qr"
     const val ACTION_WX_SCAN = "@action/wx_scan"
@@ -74,7 +73,6 @@ object ElderGuard {
         ACTION_NIGHT -> "夜灯"
         ACTION_MISSED -> "未接来电"
         ACTION_DIALPAD -> "大字拨号"
-        ACTION_VOICE_FIND -> "语音找人"
         ACTION_WX_RECEIVE_QR -> "微信收款码"
         ACTION_WX_SCAN -> "微信扫一扫"
         ACTION_ALIPAY_RECEIVE_QR -> "支付宝收款码"
@@ -98,7 +96,6 @@ object ElderGuard {
         ACTION_NIGHT -> "夜"
         ACTION_MISSED -> "未"
         ACTION_DIALPAD -> "号"
-        ACTION_VOICE_FIND -> "说"
         ACTION_WX_RECEIVE_QR -> "收"
         ACTION_WX_SCAN -> "扫"
         ACTION_ALIPAY_RECEIVE_QR -> "收"
@@ -124,7 +121,6 @@ object ElderGuard {
         ACTION_FAMILY,
         ACTION_MISSED,
         ACTION_DIALPAD,
-        ACTION_VOICE_FIND,
         ACTION_WX_RECEIVE_QR,
         ACTION_WX_SCAN,
         ACTION_ALIPAY_RECEIVE_QR,

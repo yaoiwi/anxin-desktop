@@ -244,7 +244,7 @@ internal fun ElderSetupWizardDialog(
     }
 }
 
-/** 语音引擎诊断与系统设置入口（v0.6.0：报时走系统 TTS，语音找人走内置离线模型） */
+/** 语音引擎诊断与系统设置入口（v0.7.0：只用于「点一下报时」的系统 TTS 排查） */
 @Composable
 internal fun ElderVoiceEngineDialog(
     diagnosis: String,
@@ -261,7 +261,7 @@ internal fun ElderVoiceEngineDialog(
             Text("当前状态：$diagnosis", fontSize = 14.sp, lineHeight = 21.sp)
             Spacer(Modifier.height(8.dp))
             Text(
-                "点一下报时使用手机系统的文字转语音（TTS）引擎；语音找人已改用随应用内置的离线中文识别，不依赖系统语音服务，不联网也不上传声音。\n\n报时没声音时，请到「文字转语音设置」选择或下载中文语音包，并确认媒体音量不是 0。语音找人首次使用会在应用目录释放约 66MB 模型，只需一次。",
+                "点一下报时使用手机系统的文字转语音（TTS）引擎，不联网、不上传。报时没声音时，请到「文字转语音设置」选择或下载中文语音包，并确认媒体音量不是 0。",
                 fontSize = 13.sp, lineHeight = 20.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )

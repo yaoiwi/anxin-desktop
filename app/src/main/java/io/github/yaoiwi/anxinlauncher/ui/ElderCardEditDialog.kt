@@ -64,10 +64,9 @@ internal fun availableElderActions(context: Context): Set<String> {
         if (canResolveIntent(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))) ElderGuard.ACTION_SMS else null,
         if (canResolveIntent(context, Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) ElderGuard.ACTION_CAMERA else null,
         ElderGuard.ACTION_FAMILY,
-        // v0.5.0：未接来电、大字拨号盘、语音找人，以及按安装情况出现的收款码/扫一扫
+        // v0.5.0：未接来电、大字拨号盘，以及按安装情况出现的收款码/扫一扫
         ElderGuard.ACTION_MISSED,
         ElderGuard.ACTION_DIALPAD,
-        ElderGuard.ACTION_VOICE_FIND,
         if (WeChatCallLauncher.isWeChatInstalled(context)) ElderGuard.ACTION_WX_RECEIVE_QR else null,
         if (WeChatCallLauncher.isWeChatInstalled(context)) ElderGuard.ACTION_WX_SCAN else null,
         if (ElderQrLauncher.isInstalled(context, ElderGuard.ACTION_ALIPAY_RECEIVE_QR)) ElderGuard.ACTION_ALIPAY_RECEIVE_QR else null,

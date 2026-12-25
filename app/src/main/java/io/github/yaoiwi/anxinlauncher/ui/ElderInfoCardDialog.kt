@@ -73,6 +73,7 @@ internal fun InfoCardOverlay(
     card: ElderInfoCard,
     contacts: List<FamilyContact>,
     fontTier: Int,
+    wpTiles: Boolean,
     onDial: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -104,21 +105,28 @@ internal fun InfoCardOverlay(
         ) {
             // —— 姓名 / 住址 / 导航 ——
             Column(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                    .background(ElderCard).padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(if (wpTiles) 0.dp else 22.dp))
+                    .background(if (wpTiles) ElderWpTiles.info else ElderCard)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
+                val ink = if (wpTiles) ElderWpTiles.onTile else ElderInk
+                val subInk = if (wpTiles) ElderWpTiles.onTileMuted else ElderSubInk
                 if (card.name.isNotBlank()) {
-                    Text(card.name, fontSize = tierSp(28, fontTier), fontWeight = FontWeight.Bold, color = ElderInk)
+                    Text(card.name, fontSize = tierSp(28, fontTier), fontWeight = FontWeight.Bold, color = ink)
                     Spacer(Modifier.height(8.dp))
                 }
                 if (card.address.isNotBlank()) {
-                    Text("家庭住址", fontSize = tierSp(13, fontTier), color = ElderSubInk)
+                    Text("家庭住址", fontSize = tierSp(13, fontTier), color = subInk)
                     Spacer(Modifier.height(2.dp))
-                    Text(card.address, fontSize = tierSp(20, fontTier), fontWeight = FontWeight.SemiBold, lineHeight = tierSp(28, fontTier), color = ElderInk)
+                    Text(card.address, fontSize = tierSp(20, fontTier), fontWeight = FontWeight.SemiBold, lineHeight = tierSp(28, fontTier), color = ink)
                     Spacer(Modifier.height(10.dp))
                     BigActionButton(
                         text = "导航回家",
                         fontTier = fontTier,
+                        background = if (wpTiles) ElderWpTiles.warn else ElderAccentFill,
+                        contentColor = if (wpTiles) ElderWpTiles.onWarn else ElderOnAccent,
+                        corner = if (wpTiles) 0.dp else 20.dp,
                         onClick = { openHomeNavigation(context, card.address) },
                     )
                 }
@@ -127,7 +135,7 @@ internal fun InfoCardOverlay(
                         "信息卡还没有填写。\n请子女在「子女设置 → 紧急信息卡」里填好姓名、住址和健康信息。",
                         fontSize = tierSp(17, fontTier),
                         lineHeight = tierSp(26, fontTier),
-                        color = ElderSubInk,
+                        color = subInk,
                     )
                 }
             }
@@ -135,13 +143,25 @@ internal fun InfoCardOverlay(
             // —— 健康信息（只显示填了的字段）——
             if (rows.isNotEmpty()) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                        .background(ElderCard).padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(if (wpTiles) 0.dp else 22.dp))
+                        .background(if (wpTiles) ElderWpTiles.back else ElderCard)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     rows.forEach { (label, value) ->
-                        Text(label, fontSize = tierSp(13, fontTier), color = ElderSubInk)
+                        Text(
+                            label,
+                            fontSize = tierSp(13, fontTier),
+                            color = if (wpTiles) ElderWpTiles.onTileMuted else ElderSubInk,
+                        )
                         Spacer(Modifier.height(2.dp))
-                        Text(value, fontSize = tierSp(19, fontTier), fontWeight = FontWeight.SemiBold, lineHeight = tierSp(27, fontTier), color = ElderInk)
+                        Text(
+                            value,
+                            fontSize = tierSp(19, fontTier),
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = tierSp(27, fontTier),
+                            color = if (wpTiles) ElderWpTiles.onTile else ElderInk,
+                        )
                         Spacer(Modifier.height(10.dp))
                     }
                 }
@@ -155,8 +175,8 @@ internal fun InfoCardOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(if (fontTier == ElderFontTier.XLARGE) 92.dp else 84.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(ElderCard)
+                            .clip(RoundedCornerShape(if (wpTiles) 0.dp else 22.dp))
+                            .background(if (wpTiles) ElderWpTiles.familyColor(contact.name) else ElderCard)
                             .clickable(onClickLabel = "给${contact.name}拨号") { onDial(contact.phone) }
                             .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -164,17 +184,40 @@ internal fun InfoCardOverlay(
                         FamilyAvatar(contact = contact, size = if (fontTier == ElderFontTier.XLARGE) 58.dp else 54.dp, textSize = tierSp(24, fontTier))
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(contact.name, fontSize = tierSp(22, fontTier), fontWeight = FontWeight.Bold, color = ElderInk, maxLines = 1)
-                            Text(contact.phone, fontSize = tierSp(14, fontTier), color = ElderSubInk, maxLines = 1)
+                            Text(
+                                contact.name,
+                                fontSize = tierSp(22, fontTier),
+                                fontWeight = FontWeight.Bold,
+                                color = if (wpTiles) ElderWpTiles.onTile else ElderInk,
+                                maxLines = 1,
+                            )
+                            Text(
+                                contact.phone,
+                                fontSize = tierSp(14, fontTier),
+                                color = if (wpTiles) ElderWpTiles.onTileMuted else ElderSubInk,
+                                maxLines = 1,
+                            )
                         }
-                        Text("拨号", fontSize = tierSp(18, fontTier), fontWeight = FontWeight.Bold, color = ElderAccent)
+                        Text(
+                            "拨号",
+                            fontSize = tierSp(18, fontTier),
+                            fontWeight = FontWeight.Bold,
+                            color = if (wpTiles) ElderWpTiles.onTile else ElderAccent,
+                        )
                     }
                 }
             }
         }
 
         Spacer(Modifier.height(12.dp))
-        BigActionButton(text = "返回桌面", fontTier = fontTier, onClick = onBack)
+        BigActionButton(
+            text = "返回桌面",
+            fontTier = fontTier,
+            background = if (wpTiles) ElderWpTiles.back else ElderAccentFill,
+            contentColor = if (wpTiles) ElderWpTiles.onTile else ElderOnAccent,
+            corner = if (wpTiles) 0.dp else 20.dp,
+            onClick = onBack,
+        )
     }
 }
 

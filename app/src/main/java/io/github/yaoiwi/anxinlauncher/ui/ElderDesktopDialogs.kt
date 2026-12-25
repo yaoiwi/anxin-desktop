@@ -125,6 +125,9 @@ fun ElderTilesDialog(
 
     val actionSet = remember { availableElderActions(context) }
     val labelOf: (String) -> String = { key -> elderCardLabel(context, key, labels) }
+    // v0.7.0：添加磁贴时可直接为某位家人生成「微信语音 / 微信视频」专属磁贴
+    val family = remember { try { io.github.yaoiwi.anxinlauncher.ElderFamilyStore(context).load() } catch (_: Throwable) { emptyList() } }
+    val wxInstalled = remember { io.github.yaoiwi.anxinlauncher.WeChatCallLauncher.isWeChatInstalled(context) }
 
     val addTile: (String, String?) -> Unit = { key, customName ->
         when {
@@ -220,6 +223,46 @@ fun ElderTilesDialog(
                         Text(hint, fontSize = 12.sp, color = MiuixTheme.colorScheme.error)
                     }
                     Spacer(Modifier.height(12.dp))
+                    if (family.isNotEmpty()) {
+                        Text("给家人添加微信卡片", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            if (wxInstalled) {
+                                "每位家人可各加一张「语音」和一张「视频」磁贴，点一下就直接找到 TA 拨出，不用每次再选人。"
+                            } else {
+                                "手机还没安装微信，装好后再来添加。"
+                            },
+                            fontSize = 12.sp, lineHeight = 18.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        family.forEach { c ->
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Text(
+                                    c.name + if (c.wechatName.isNotBlank() && c.wechatName != c.name) "（微信：${c.wechatName}）" else "",
+                                    fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    CompactChip(
+                                        text = if (ElderGuard.wxPersonKey(true, c.id) in selected) "语音已添加" else "+ 微信语音",
+                                        enabled = wxInstalled && ElderGuard.wxPersonKey(true, c.id) !in selected,
+                                    ) {
+                                        val k = ElderGuard.wxPersonKey(true, c.id)
+                                        if (k != null) addTile(k, null)
+                                    }
+                                    CompactChip(
+                                        text = if (ElderGuard.wxPersonKey(false, c.id) in selected) "视频已添加" else "+ 微信视频",
+                                        enabled = wxInstalled && ElderGuard.wxPersonKey(false, c.id) !in selected,
+                                    ) {
+                                        val k = ElderGuard.wxPersonKey(false, c.id)
+                                        if (k != null) addTile(k, null)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
                 }
 
                 val q = query.trim().lowercase()
@@ -239,7 +282,6 @@ fun ElderTilesDialog(
                                     key == ElderGuard.ACTION_WX_VOICE || key == ElderGuard.ACTION_WX_VIDEO -> "点开选家人头像；可用「编辑」绑定固定家人"
                                     key == ElderGuard.ACTION_MISSED -> "显示漏接的电话，点一下直接回拨"
                                     key == ElderGuard.ACTION_DIALPAD -> "内置大字数字键盘，不靠系统小键盘"
-                                    key == ElderGuard.ACTION_VOICE_FIND -> "按住说话找家人或功能（需麦克风权限）"
                                     key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> "一键出示我的收款码给对方扫"
                                     key == ElderGuard.ACTION_WX_SCAN || key == ElderGuard.ACTION_ALIPAY_SCAN -> "一键打开扫一扫，扫对方二维码"
                                     ElderGuard.isActionKey(key) -> "内置快捷功能"

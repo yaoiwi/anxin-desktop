@@ -37,12 +37,6 @@ object ElderPermissions {
         reason = "桌面时钟下提示漏接电话，点一下直接回拨",
         permission = Manifest.permission.READ_CALL_LOG,
     )
-    val MIC = Item(
-        key = "mic",
-        title = "语音找人",
-        reason = "点「🎤 说话」说出要找的家人或功能，本机识别、不录音不上传",
-        permission = Manifest.permission.RECORD_AUDIO,
-    )
     val NOTIFICATION = Item(
         key = "notification",
         title = "提醒通知",
@@ -63,7 +57,7 @@ object ElderPermissions {
         permission = Manifest.permission.ACCESS_COARSE_LOCATION,
     )
 
-    val ALL: List<Item> = listOf(CALL, CALL_LOG, MIC, NOTIFICATION, SOS_SMS, LOCATION)
+    val ALL: List<Item> = listOf(CALL, CALL_LOG, NOTIFICATION, SOS_SMS, LOCATION)
 
     /** 当前系统版本需要/支持的权限项（通知权限仅 Android 13+ 存在） */
     fun itemsFor(sdkInt: Int): List<Item> = ALL.filter { sdkInt >= it.minSdk }

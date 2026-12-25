@@ -10,37 +10,13 @@ import org.junit.Test
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-/** v0.5.0 纯逻辑单测：语音匹配 / 通用提醒 / 未接来电聚合 / 收款码步骤 / SOS 短信 / 微信文案容错 */
+/** v0.5.0 纯逻辑单测：通用提醒 / 未接来电聚合 / 收款码步骤 / SOS 短信 / 微信文案容错（v0.7.0 起移除语音匹配） */
 class ElderV05LogicTest {
 
     private val family = listOf(
         FamilyContact(id = "f1", name = "大女儿", phone = "13800138000", wechatName = "女儿"),
         FamilyContact(id = "f2", name = "儿子", phone = "13900139000", wechatName = "儿子"),
     )
-
-    @Test
-    fun `语音匹配_家人姓名长名优先与微信视频`() {
-        val m1 = ElderVoiceFind.match("给大女儿打电话", family)
-        assertEquals(VoiceOutcomeKind.CALL_PERSON, m1?.kind)
-        assertEquals("13800138000", m1?.key)
-
-        val m2 = ElderVoiceFind.match("给大女儿打微信视频", family)
-        assertEquals(VoiceOutcomeKind.WX_CALL, m2?.kind)
-        assertEquals(ElderGuard.wxPersonKey(false, "f1"), m2?.key)
-
-        assertEquals(VoiceOutcomeKind.CALL_PERSON, ElderVoiceFind.match("13900139000", family)?.kind)
-        assertEquals(
-            ElderGuard.ACTION_WX_RECEIVE_QR,
-            ElderVoiceFind.match("打开微信收款码", family)?.key,
-        )
-        assertEquals(
-            ElderGuard.ACTION_ALIPAY_SCAN,
-            ElderVoiceFind.match("支付宝扫一扫", family)?.key,
-        )
-        assertEquals(VoiceOutcomeKind.SPEAK_TIME, ElderVoiceFind.match("报时", family)?.kind)
-        assertEquals(VoiceOutcomeKind.OPEN_SOS, ElderVoiceFind.match("紧急求助", family)?.kind)
-        assertNull(ElderVoiceFind.match("随便说点什么", family))
-    }
 
     @Test
     fun `通用提醒_清洗与下一次触发_每天与仅一次与每月`() {
@@ -142,26 +118,5 @@ class ElderV05LogicTest {
         assertEquals(1, legacy!!.prefs.homeStyle)
         assertFalse(legacy.prefs.sosAutoSms)
         assertTrue(legacy.reminders.isEmpty())
-    }
-
-    @Test
-    fun `内置离线语音_匹配Vosk带空格识别结果`() {
-        val spaced = ElderVoiceFind.match("给 大女儿 打 电话", family)
-        assertEquals(VoiceOutcomeKind.CALL_PERSON, spaced?.kind)
-        assertEquals("13800138000", spaced?.key)
-        assertEquals(
-            ElderGuard.ACTION_TORCH,
-            ElderVoiceFind.match("打开 手 电 筒", family)?.key,
-        )
-        assertEquals(VoiceOutcomeKind.OPEN_SOS, ElderVoiceFind.match("紧 急 求 助", family)?.kind)
-    }
-
-    @Test
-    fun `内置离线语音_解析Vosk结果JSON`() {
-        assertEquals("给大女儿打电话", ElderVoskParse.text("{\"text\": \"给大女儿打电话\"}", "text"))
-        assertEquals("打开手电筒", ElderVoskParse.text("{\"partial\": \" 打开手电筒 \"}", "partial"))
-        assertEquals("", ElderVoskParse.text("{\"text\": \"\"}", "text"))
-        assertEquals("", ElderVoskParse.text("not-json", "text"))
-        assertEquals("", ElderVoskParse.text(null, "text"))
     }
 }

@@ -137,13 +137,14 @@ internal fun BigActionButton(
     modifier: Modifier = Modifier,
     background: Color = ElderAccentFill,
     contentColor: Color = ElderOnAccent,
+    corner: Dp = 20.dp,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(bigButtonHeightDp(fontTier))
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(corner))
             .background(background)
             .clickable(onClickLabel = text, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -166,6 +167,7 @@ internal fun BigActionButton(
 internal fun FamilyOverlay(
     contacts: List<FamilyContact>,
     fontTier: Int,
+    wpTiles: Boolean,
     onDial: (String) -> Unit,
     onOpenSos: () -> Unit,
     onBack: () -> Unit,
@@ -190,19 +192,24 @@ internal fun FamilyOverlay(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(ElderCard)
+                    .clip(RoundedCornerShape(if (wpTiles) 0.dp else 24.dp))
+                    .background(if (wpTiles) ElderWpTiles.back else ElderCard)
                     .padding(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("还没有家人", fontSize = tierSp(28, fontTier), fontWeight = FontWeight.Bold, color = ElderInk)
+                    Text(
+                        "还没有家人",
+                        fontSize = tierSp(28, fontTier),
+                        fontWeight = FontWeight.Bold,
+                        color = if (wpTiles) ElderWpTiles.onTile else ElderInk,
+                    )
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "请子女在「子女设置 → 家人」里添加。\n添加后会显示在这里，点一下就能拨号。",
                         fontSize = tierSp(17, fontTier),
                         lineHeight = tierSp(27, fontTier),
-                        color = ElderSubInk,
+                        color = if (wpTiles) ElderWpTiles.onTileMuted else ElderSubInk,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -211,11 +218,11 @@ internal fun FamilyOverlay(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (wpTiles) 8.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (wpTiles) 8.dp else 12.dp),
             ) {
                 items(contacts, key = { it.id }) { contact ->
-                    FamilyContactCard(contact, fontTier) { onDial(contact.phone) }
+                    FamilyContactCard(contact, fontTier, wpTiles) { onDial(contact.phone) }
                 }
             }
         }
@@ -225,15 +232,23 @@ internal fun FamilyOverlay(
         SosHoldButton(
             modifier = Modifier.fillMaxWidth().height(bigButtonHeightDp(fontTier)),
             fontTier = fontTier,
+            corner = if (wpTiles) 0.dp else 20.dp,
             onTrigger = onOpenSos,
         )
         Spacer(Modifier.height(10.dp))
-        BigActionButton(text = "返回桌面", fontTier = fontTier, onClick = onBack)
+        BigActionButton(
+            text = "返回桌面",
+            fontTier = fontTier,
+            background = if (wpTiles) ElderWpTiles.back else ElderAccentFill,
+            contentColor = if (wpTiles) ElderWpTiles.onTile else ElderOnAccent,
+            corner = if (wpTiles) 0.dp else 20.dp,
+            onClick = onBack,
+        )
     }
 }
 
 @Composable
-private fun FamilyContactCard(contact: FamilyContact, fontTier: Int, onClick: () -> Unit) {
+private fun FamilyContactCard(contact: FamilyContact, fontTier: Int, wpTiles: Boolean, onClick: () -> Unit) {
     val avatar = when (fontTier) {
         ElderFontTier.XLARGE -> 72.dp
         ElderFontTier.LARGE -> 68.dp
@@ -244,12 +259,17 @@ private fun FamilyContactCard(contact: FamilyContact, fontTier: Int, onClick: ()
         ElderFontTier.LARGE -> 194.dp
         else -> 182.dp
     }
+    // v0.7.0：Windows 磁贴主题下，家人卡片改为纯平色块（家人口板色 + 白字），与首页磁贴一致
+    val bg = if (wpTiles) ElderWpTiles.familyColor(contact.name) else ElderCard
+    val ink = if (wpTiles) ElderWpTiles.onTile else ElderInk
+    val subInk = if (wpTiles) ElderWpTiles.onTileMuted else ElderSubInk
+    val hint = if (wpTiles) ElderWpTiles.onTile else ElderAccent
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(cardHeight)
-            .clip(RoundedCornerShape(24.dp))
-            .background(ElderCard)
+            .clip(RoundedCornerShape(if (wpTiles) 0.dp else 24.dp))
+            .background(bg)
             .clickable(onClickLabel = "给${contact.name}拨号", onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -261,17 +281,17 @@ private fun FamilyContactCard(contact: FamilyContact, fontTier: Int, onClick: ()
             text = contact.name,
             fontSize = tierSp(24, fontTier),
             fontWeight = FontWeight.Bold,
-            color = ElderInk,
+            color = ink,
             maxLines = 1,
         )
         Text(
             text = contact.phone,
             fontSize = tierSp(12, fontTier),
-            color = ElderSubInk,
+            color = subInk,
             maxLines = 1,
         )
         Spacer(Modifier.height(2.dp))
-        Text("点一下拨号", fontSize = tierSp(14, fontTier), fontWeight = FontWeight.SemiBold, color = ElderAccent)
+        Text("点一下拨号", fontSize = tierSp(14, fontTier), fontWeight = FontWeight.SemiBold, color = hint)
     }
 }
 
@@ -283,6 +303,7 @@ private fun FamilyContactCard(contact: FamilyContact, fontTier: Int, onClick: ()
 internal fun SosOverlay(
     contacts: List<FamilyContact>,
     fontTier: Int,
+    wpTiles: Boolean,
     onDial: (String) -> Unit,
     infoCard: io.github.yaoiwi.anxinlauncher.ElderInfoCard = io.github.yaoiwi.anxinlauncher.ElderInfoCard(),
     onOpenInfoCard: (() -> Unit)? = null,
@@ -307,9 +328,9 @@ internal fun SosOverlay(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            EmergencyNumberCard("120", "急救", fontTier, Modifier.weight(1f)) { onDial("120") }
-            EmergencyNumberCard("110", "报警", fontTier, Modifier.weight(1f)) { onDial("110") }
-            EmergencyNumberCard("119", "火警", fontTier, Modifier.weight(1f)) { onDial("119") }
+            EmergencyNumberCard("120", "急救", fontTier, wpTiles, Modifier.weight(1f)) { onDial("120") }
+            EmergencyNumberCard("110", "报警", fontTier, wpTiles, Modifier.weight(1f)) { onDial("110") }
+            EmergencyNumberCard("119", "火警", fontTier, wpTiles, Modifier.weight(1f)) { onDial("119") }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -318,8 +339,9 @@ internal fun SosOverlay(
             BigActionButton(
                 text = "查看信息卡（住址 / 病史）",
                 fontTier = fontTier,
-                background = ElderCard,
-                contentColor = ElderInk,
+                background = if (wpTiles) ElderWpTiles.info else ElderCard,
+                contentColor = if (wpTiles) ElderWpTiles.onTile else ElderInk,
+                corner = if (wpTiles) 0.dp else 20.dp,
                 onClick = onOpenInfoCard,
             )
             Spacer(Modifier.height(10.dp))
@@ -332,8 +354,8 @@ internal fun SosOverlay(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(ElderCard)
+                    .clip(RoundedCornerShape(if (wpTiles) 0.dp else 22.dp))
+                    .background(if (wpTiles) ElderWpTiles.back else ElderCard)
                     .padding(20.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -341,23 +363,30 @@ internal fun SosOverlay(
                     "还没有添加家人。\n请子女在「子女设置 → 家人」里添加，之后这里会显示家人的大按钮。",
                     fontSize = tierSp(17, fontTier),
                     lineHeight = tierSp(26, fontTier),
-                    color = ElderSubInk,
+                    color = if (wpTiles) ElderWpTiles.onTileMuted else ElderSubInk,
                     textAlign = TextAlign.Center,
                 )
             }
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(if (wpTiles) 8.dp else 10.dp),
             ) {
                 items(contacts, key = { it.id }) { contact ->
-                    SosContactRow(contact, fontTier) { onDial(contact.phone) }
+                    SosContactRow(contact, fontTier, wpTiles) { onDial(contact.phone) }
                 }
             }
         }
 
         Spacer(Modifier.height(12.dp))
-        BigActionButton(text = "我没事，返回桌面", fontTier = fontTier, onClick = onBack)
+        BigActionButton(
+            text = "我没事，返回桌面",
+            fontTier = fontTier,
+            background = if (wpTiles) ElderWpTiles.back else ElderAccentFill,
+            contentColor = if (wpTiles) ElderWpTiles.onTile else ElderOnAccent,
+            corner = if (wpTiles) 0.dp else 20.dp,
+            onClick = onBack,
+        )
     }
 }
 
@@ -366,6 +395,7 @@ private fun EmergencyNumberCard(
     number: String,
     label: String,
     fontTier: Int,
+    wpTiles: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -377,8 +407,8 @@ private fun EmergencyNumberCard(
     Column(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(22.dp))
-            .background(ElderCard)
+            .clip(RoundedCornerShape(if (wpTiles) 0.dp else 22.dp))
+            .background(if (wpTiles) ElderWpTiles.danger else ElderCard)
             .clickable(onClickLabel = "拨打${number}${label}", onClick = onClick)
             .padding(horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -388,18 +418,27 @@ private fun EmergencyNumberCard(
             text = number,
             fontSize = tierSp(34, fontTier),
             fontWeight = FontWeight.Bold,
-            color = ElderDanger,
+            color = if (wpTiles) ElderWpTiles.onTile else ElderDanger,
             maxLines = 1,
         )
         Spacer(Modifier.height(2.dp))
-        Text(label, fontSize = tierSp(18, fontTier), fontWeight = FontWeight.SemiBold, color = ElderInk)
+        Text(
+            label,
+            fontSize = tierSp(18, fontTier),
+            fontWeight = FontWeight.SemiBold,
+            color = if (wpTiles) ElderWpTiles.onTile else ElderInk,
+        )
         Spacer(Modifier.height(2.dp))
-        Text("点击拨号", fontSize = tierSp(12, fontTier), color = ElderSubInk)
+        Text(
+            "点击拨号",
+            fontSize = tierSp(12, fontTier),
+            color = if (wpTiles) ElderWpTiles.onTileMuted else ElderSubInk,
+        )
     }
 }
 
 @Composable
-private fun SosContactRow(contact: FamilyContact, fontTier: Int, onClick: () -> Unit) {
+private fun SosContactRow(contact: FamilyContact, fontTier: Int, wpTiles: Boolean, onClick: () -> Unit) {
     val rowHeight = when (fontTier) {
         ElderFontTier.XLARGE -> 104.dp
         ElderFontTier.LARGE -> 98.dp
@@ -410,12 +449,15 @@ private fun SosContactRow(contact: FamilyContact, fontTier: Int, onClick: () -> 
         ElderFontTier.LARGE -> 62.dp
         else -> 58.dp
     }
+    val bg = if (wpTiles) ElderWpTiles.familyColor(contact.name) else ElderCard
+    val ink = if (wpTiles) ElderWpTiles.onTile else ElderInk
+    val subInk = if (wpTiles) ElderWpTiles.onTileMuted else ElderSubInk
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(rowHeight)
-            .clip(RoundedCornerShape(22.dp))
-            .background(ElderCard)
+            .clip(RoundedCornerShape(if (wpTiles) 0.dp else 22.dp))
+            .background(bg)
             .clickable(onClickLabel = "给${contact.name}拨号", onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -427,17 +469,22 @@ private fun SosContactRow(contact: FamilyContact, fontTier: Int, onClick: () -> 
                 text = contact.name,
                 fontSize = tierSp(24, fontTier),
                 fontWeight = FontWeight.Bold,
-                color = ElderInk,
+                color = ink,
                 maxLines = 1,
             )
             Text(
                 text = contact.phone,
                 fontSize = tierSp(15, fontTier),
-                color = ElderSubInk,
+                color = subInk,
                 maxLines = 1,
             )
         }
         Spacer(Modifier.width(8.dp))
-        Text("拨号", fontSize = tierSp(20, fontTier), fontWeight = FontWeight.Bold, color = ElderAccent)
+        Text(
+            "拨号",
+            fontSize = tierSp(20, fontTier),
+            fontWeight = FontWeight.Bold,
+            color = if (wpTiles) ElderWpTiles.onTile else ElderAccent,
+        )
     }
 }

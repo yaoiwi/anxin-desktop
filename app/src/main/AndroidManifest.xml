@@ -67,14 +67,13 @@
 
     <!--
       v0.5.0 按需申请运行时权限（默认全部关闭，仅子女显式开启对应功能时才请求）：
-      READ_CALL_LOG：未接来电提醒磁贴；RECORD_AUDIO：语音找功能；
+      READ_CALL_LOG：未接来电提醒磁贴；
       SEND_SMS + ACCESS_COARSE_LOCATION：紧急求助自动给家人发含位置短信。
+      v0.7.0 起移除语音交互，不再申请麦克风权限。
     -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
         android:allowBackup="false"

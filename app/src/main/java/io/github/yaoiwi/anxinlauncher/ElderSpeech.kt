@@ -134,11 +134,10 @@ object ElderSpeech {
         return if (music <= 0 && system <= 0) "媒体音量为 0，请把音量调大后再试" else null
     }
 
-    /** 设置页「语音引擎设置」的诊断摘要（v0.6.0：语音找人走内置离线模型，不再依赖系统识别服务） */
+    /** 设置页「语音引擎设置」的诊断摘要（v0.7.0：仅「点一下报时」使用系统 TTS） */
     fun diagnose(context: Context): String {
         return listOfNotNull(
             if (tts != null && ready) "报时语音已就绪" else "报时语音未就绪（点时钟会重新初始化）",
-            "语音找人：内置离线中文引擎（不依赖系统语音服务）",
             volumeHint(context),
         ).joinToString("；")
     }
