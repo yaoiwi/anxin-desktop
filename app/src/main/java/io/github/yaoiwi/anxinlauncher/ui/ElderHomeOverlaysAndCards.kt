@@ -111,7 +111,7 @@ private const val SOS_HOLD_MS = 2_000L
 /**
  * v0.7.9：合并后的「微信通话」选人浮层；v0.10.1 起默认打视频、视频按钮在左（语音在右），
  * 点家人即拨出。
- * 网格末尾有「添加联系人」轻量磁贴；无家人时中央直接给添加按钮。不弹键盘、不让老人打字。
+ * v0.14.3：去掉「（默认）」字样、磁贴内头像圆圈统一为同色系深色、移除「添加联系人」入口（防误触）。
  */
 @Composable
 internal fun WxChooserOverlay(
@@ -119,7 +119,6 @@ internal fun WxChooserOverlay(
     fontTier: Int,
     wpTiles: Boolean,
     onPick: (FamilyContact, WeChatCallMode) -> Unit,
-    onAddContact: () -> Unit,
     onBack: () -> Unit,
 ) {
     var mode by remember { mutableStateOf(WeChatCallMode.VIDEO) }
@@ -130,7 +129,7 @@ internal fun WxChooserOverlay(
         Spacer(Modifier.height(4.dp))
         Text(
             if (contacts.isEmpty()) "还没有添加家人"
-            else "先选打视频还是打语音，再点家人；默认打视频",
+            else "先选打视频还是打语音，再点家人",
             fontSize = tierSp(16, fontTier),
             color = ElderSubInk,
         )
@@ -142,7 +141,7 @@ internal fun WxChooserOverlay(
             horizontalArrangement = Arrangement.spacedBy(if (wpTiles) 8.dp else 12.dp),
         ) {
             WxModeButton(
-                label = "打视频（默认）",
+                label = "打视频",
                 selected = mode == WeChatCallMode.VIDEO,
                 fontTier = fontTier,
                 wpTiles = wpTiles,
@@ -169,14 +168,12 @@ internal fun WxChooserOverlay(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        "还没有家人。\n点下面「添加联系人」，添加后选一位家人就能打微信电话。\n也可以请子女在「子女设置 → 管理家人」里添加。",
+                        "还没有家人。\n请子女在「子女设置 → 管理家人」里添加联系人，\n添加后这里会显示家人头像，点一下就能打微信电话。",
                         fontSize = tierSp(19, fontTier),
                         lineHeight = tierSp(30, fontTier),
                         color = if (wpTiles) ElderWpTiles.onTileMuted else ElderInk,
                         textAlign = TextAlign.Center,
                     )
-                    Spacer(Modifier.height(16.dp))
-                    AppButton(text = "添加联系人", onClick = onAddContact)
                 }
             }
         } else {
@@ -208,7 +205,12 @@ internal fun WxChooserOverlay(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        FamilyAvatar(contact = c, size = avatar, textSize = tierSp(28, fontTier))
+                        FamilyAvatar(
+                            contact = c,
+                            size = avatar,
+                            textSize = tierSp(28, fontTier),
+                            circleBg = if (wpTiles) Color.Black.copy(alpha = 0.24f) else null,
+                        )
                         Spacer(Modifier.height(6.dp))
                         Text(
                             c.name,
@@ -224,9 +226,6 @@ internal fun WxChooserOverlay(
                             color = if (wpTiles) ElderWpTiles.onTileMuted else ElderAccent,
                         )
                     }
-                }
-                item(key = "__add_contact__") {
-                    AddContactTile(fontTier = fontTier, wpTiles = wpTiles, onClick = onAddContact)
                 }
             }
         }

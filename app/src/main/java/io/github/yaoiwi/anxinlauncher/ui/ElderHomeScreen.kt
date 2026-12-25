@@ -269,10 +269,6 @@ fun ElderHomeScreen(
         overlay = HomeOverlay.NONE
         onRefreshTiles()
     }
-    val requestAddContact: () -> Unit = {
-        if (prefs.needsGate()) showFamilyPin = true else showFamilyEdit = true
-    }
-
     // v0.7.3：双卡拨号沿用系统默认电话卡。首次在双卡机上拨号时说明并申请一次「读取电话状态」；
     // 无论允许与否都继续拨号（拒绝时回落到系统原有选卡流程），之后不再重复打扰。
     var pendingDial by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
@@ -381,7 +377,6 @@ fun ElderHomeScreen(
                             fontTier = fontTier,
                             wpTiles = wpTiles,
                             onPick = { c, mode -> startWx(c, mode) },
-                            onAddContact = requestAddContact,
                             onBack = closeOverlay,
                         )
                     }

@@ -189,6 +189,7 @@ internal fun StartTileCard(
                                 contact = avatar,
                                 size = if (isSmall || isWide) 30.dp else 56.dp,
                                 textSize = tierSp(if (isSmall || isWide) 15 else 22, fontTier),
+                                circleBg = Color.Black.copy(alpha = 0.24f),
                             )
                             tileKey == "com.tencent.mm" || tileKey == "com.eg.android.AlipayGphone" ||
                                 (!ElderGuard.isActionKey(tileKey) && ElderGuard.wxPersonTarget(tileKey) == null) -> {

@@ -93,13 +93,18 @@ internal fun dialPhone(context: Context, rawPhone: String, direct: Boolean = Eld
     }
 }
 
-/** 家人头像：有本地照片显示照片，否则显示姓名首字（大色块 + 白字） */
+/**
+ * 家人头像：有本地照片显示照片，否则显示姓名首字（色块 + 白字）。
+ * v0.14.3：支持 [circleBg] 指定首字圆底色——在纯色磁贴上用同色系深一档的圆底，
+ * 避免绿色磁贴里冒出随机蓝/紫圆圈。
+ */
 @Composable
 internal fun FamilyAvatar(
     contact: FamilyContact,
     size: Dp,
     textSize: TextUnit,
     modifier: Modifier = Modifier,
+    circleBg: Color? = null,
 ) {
     val context = LocalContext.current
     val file = remember(contact.avatarFile) { FamilyAvatars.file(context, contact.avatarFile) }
@@ -113,7 +118,13 @@ internal fun FamilyAvatar(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (bmp == null) elderAvatarColor(contact.name) else ElderSegmentOff),
+            .background(
+                when {
+                    bmp != null -> ElderSegmentOff
+                    circleBg != null -> circleBg
+                    else -> elderAvatarColor(contact.name)
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (bmp != null) {
@@ -254,48 +265,6 @@ internal fun FamilyOverlay(
     }
 }
 
-/** v0.7.9：家人二级页 / 微信选人页网格末尾的轻量添加入口 */
-@Composable
-internal fun AddContactTile(fontTier: Int, wpTiles: Boolean, onClick: () -> Unit) {
-    val cardHeight = when (fontTier) {
-        ElderFontTier.XLARGE -> 206.dp
-        ElderFontTier.LARGE -> 194.dp
-        else -> 182.dp
-    }
-    val shape = RoundedCornerShape(if (wpTiles) 0.dp else 24.dp)
-    val ink = if (wpTiles) ElderWpTiles.onTile else ElderAccent
-    val subInk = if (wpTiles) ElderWpTiles.onTileMuted else ElderSubInk
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(cardHeight)
-            .clip(shape)
-            .background(if (wpTiles) ElderWpTiles.back else ElderCard)
-            .border(1.5.dp, if (wpTiles) ElderWpTiles.onTileMuted else ElderAccent.copy(alpha = 0.55f), shape)
-            .clickable(onClickLabel = "添加联系人", onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("＋", fontSize = tierSp(40, fontTier), fontWeight = FontWeight.Bold, color = ink)
-        Spacer(Modifier.height(2.dp))
-        Text(
-            "添加联系人",
-            fontSize = tierSp(21, fontTier),
-            fontWeight = FontWeight.Bold,
-            color = ink,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "添加后显示在这里",
-            fontSize = tierSp(13, fontTier),
-            color = subInk,
-            maxLines = 1,
-        )
-    }
-}
-
 @Composable
 private fun FamilyContactCard(contact: FamilyContact, fontTier: Int, wpTiles: Boolean, onClick: () -> Unit) {
     val avatar = when (fontTier) {
@@ -324,7 +293,10 @@ private fun FamilyContactCard(contact: FamilyContact, fontTier: Int, wpTiles: Bo
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        FamilyAvatar(contact = contact, size = avatar, textSize = tierSp(28, fontTier))
+        FamilyAvatar(
+            contact = contact, size = avatar, textSize = tierSp(28, fontTier),
+            circleBg = if (wpTiles) Color.Black.copy(alpha = 0.20f) else null,
+        )
         Spacer(Modifier.height(6.dp))
         Text(
             text = contact.name,
@@ -511,7 +483,10 @@ private fun SosContactRow(contact: FamilyContact, fontTier: Int, wpTiles: Boolea
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FamilyAvatar(contact = contact, size = avatar, textSize = tierSp(26, fontTier))
+        FamilyAvatar(
+            contact = contact, size = avatar, textSize = tierSp(26, fontTier),
+            circleBg = if (wpTiles) Color.Black.copy(alpha = 0.20f) else null,
+        )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
