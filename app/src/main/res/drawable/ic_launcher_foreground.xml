@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 黄昏线稿小屋：白线勾屋 + 大暖窗，中央 66dp 安全区内 -->
+<!-- 搀扶同行：子女扶着拄拐的老人 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- 月亮 -->
-    <path android:fillColor="#FFE9A8" android:pathData="M33,32 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
-    <!-- 白线小屋 -->
-    <path android:pathData="M54,30 L85,58 L77,58 L77,76 L31,76 L31,58 L23,58 Z"
-        android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineJoin="round" />
-    <!-- 大暖窗 -->
-    <path android:fillColor="#FFC94D" android:pathData="M44,60 h20 v16 h-20 Z" />
+    <!-- 老人（左，微驼背） -->
+    <path android:fillColor="#FFFFFF" android:pathData="M40,40 m-9.5,0 a9.5,9.5 0 1,0 19,0 a9.5,9.5 0 1,0 -19,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M40,50 C34,52 31,59 31,68 L31,84 Q31,86 35,86 L46,86 Q50,86 50,84 L50,68 C50,59 47,52 40,50 Z" />
+    <!-- 子女（右，高） -->
+    <path android:fillColor="#FFFFFF" android:pathData="M75,32 m-9.5,0 a9.5,9.5 0 1,0 19,0 a9.5,9.5 0 1,0 -19,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M75,42 C82,43 86,52 86,62 L86,84 Q86,86 82,86 L68,86 Q64,86 64,84 L64,62 C64,52 68,43 75,42 Z" />
+    <!-- 扶着的手臂 -->
+    <path android:pathData="M50,60 Q58,58 64,60" android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" />
+    <!-- 拐杖 -->
+    <path android:pathData="M50,63 L42,86" android:strokeColor="#FFE9D1" android:strokeWidth="4" android:strokeLineCap="round" />
 </vector>

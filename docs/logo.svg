@@ -1,16 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FF9E6D"/>
-      <stop offset="1" stop-color="#B34A6B"/>
+      <stop offset="0" stop-color="#FF8A5C"/>
+      <stop offset="1" stop-color="#F4511E"/>
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="116" fill="url(#bg)"/>
-  <!-- 月亮 -->
-  <circle cx="109" cy="116" r="34" fill="#FFE9A8"/>
-  <!-- 白线勾勒的小屋 -->
-  <path d="M256,143 L403,287 L365,287 L365,410 L147,410 L147,287 L109,287 Z"
-        fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linejoin="round"/>
-  <!-- 一扇大暖窗 -->
-  <rect x="208" y="312" width="96" height="82" rx="20" fill="#FFC94D"/>
+  <!-- 老人（左，微驼背） -->
+  <circle cx="191" cy="191" r="44" fill="#FFFFFF"/>
+  <path d="M191,236 C160,246 147,280 147,321 L147,396 Q147,410 164,410 L218,410 Q235,410 235,396 L235,321 C235,280 222,246 191,236 Z" fill="#FFFFFF"/>
+  <!-- 子女（右，高） -->
+  <circle cx="355" cy="150" r="44" fill="#FFFFFF"/>
+  <path d="M355,198 C389,205 406,246 406,294 L406,396 Q406,410 389,410 L321,410 Q304,410 304,294 C304,246 321,205 355,198 Z" fill="#FFFFFF"/>
+  <!-- 扶着的手臂 -->
+  <path d="M239,287 Q273,273 304,283" fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round"/>
+  <!-- 拐杖 -->
+  <path d="M235,300 L198,410" fill="none" stroke="#FFE9D1" stroke-width="19" stroke-linecap="round"/>
 </svg>
