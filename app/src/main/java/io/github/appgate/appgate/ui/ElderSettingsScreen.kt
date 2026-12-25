@@ -51,6 +51,7 @@ import io.github.appgate.appgate.ElderInfoCardStore
 import io.github.appgate.appgate.ElderMedsStore
 import io.github.appgate.appgate.ElderMedAlarm
 import io.github.appgate.appgate.ElderMissedCalls
+import io.github.appgate.appgate.ElderPermissions
 import io.github.appgate.appgate.ElderPrefs
 import io.github.appgate.appgate.ElderQrLauncher
 import io.github.appgate.appgate.ElderReminder
@@ -143,6 +144,15 @@ fun ElderSettingsScreen(
     var sosAutoSms by remember { mutableStateOf(prefs.sosAutoSms) }
     var showReminders by remember { mutableStateOf(false) }
     var showWizard by remember { mutableStateOf(!prefs.setupWizardDone) }
+    // v0.5.4：首次使用权限引导（集中申请 + 设置页随时补开）
+    var permissionVersion by remember { mutableStateOf(0) }
+    val permissionItems = remember { ElderPermissions.itemsFor(Build.VERSION.SDK_INT) }
+    val permissionStatus = remember(permissionVersion) {
+        permissionItems.associate { it.permission to (
+            context.checkSelfPermission(it.permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) }
+    }
+    var showPermissionGuide by remember { mutableStateOf(false) }
     var callLogGranted by remember {
         mutableStateOf(context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -171,6 +181,7 @@ fun ElderSettingsScreen(
                     android.content.pm.PackageManager.PERMISSION_GRANTED
                 smsGranted = context.checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
                     android.content.pm.PackageManager.PERMISSION_GRANTED
+                permissionVersion++
             }
         }
         lifecycleOwner?.lifecycle?.addObserver(observer)
@@ -207,6 +218,32 @@ fun ElderSettingsScreen(
             context,
             if (smsGranted) "已开启 SOS 自动求助短信${if (locGranted) "（含位置）" else "（无定位权限，将附家庭住址）"}"
             else "未授予短信权限，SOS 自动短信保持关闭",
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val merged = permissionStatus + result
+        val outcome = ElderPermissions.evaluate(Build.VERSION.SDK_INT, merged)
+        prefs.directDial = outcome.directDial
+        directDial = outcome.directDial
+        prefs.sosAutoSms = outcome.sosAutoSms
+        sosAutoSms = outcome.sosAutoSms
+        callLogGranted = merged[android.Manifest.permission.READ_CALL_LOG] == true
+        micGranted = merged[android.Manifest.permission.RECORD_AUDIO] == true
+        smsGranted = merged[android.Manifest.permission.SEND_SMS] == true
+        permissionVersion++
+        val activity = context as? androidx.activity.ComponentActivity
+        val hardDenied = result.any { (perm, granted) ->
+            !granted && activity?.shouldShowRequestPermissionRationale(perm) == false
+        }
+        toast(
+            context,
+            when {
+                outcome.grantedCount == outcome.totalCount -> "权限已全部允许，可继续配置"
+                hardDenied -> "有权限被设为「不再询问」，请点「权限管理 → 去系统设置」开启"
+                else -> "已允许 ${outcome.grantedCount}/${outcome.totalCount} 项，其余可在「权限管理」补开"
+            },
         )
     }
     val familyStore = remember { ElderFamilyStore(context) }
@@ -412,6 +449,12 @@ fun ElderSettingsScreen(
         Spacer(Modifier.height(6.dp))
         AppCard {
             Column {
+                ActionRow(
+                    title = "权限管理（已允许 ${permissionStatus.values.count { it }}/${permissionItems.size} 项）",
+                    summary = "首次使用时逐项申请的权限都在这里；可单独允许或到系统设置里关闭",
+                    onClick = { showPermissionGuide = true },
+                )
+                SectionDivider()
                 ActionRow(
                     title = if (callLogGranted) "未接来电提醒：已就绪" else "未接来电提醒：点此授权",
                     summary = "授权后可在「管理桌面磁贴」加「未接来电」卡，桌面时钟下也会提示有几个漏接电话，点一下直接回拨",
@@ -831,8 +874,22 @@ fun ElderSettingsScreen(
             onDismiss = { showReminders = false },
         )
     }
+    if (showPermissionGuide) {
+        ElderPermissionGuideDialog(
+            items = permissionItems,
+            status = permissionStatus,
+            onGrantAll = { permissionLauncher.launch(ElderPermissions.allPermissions(Build.VERSION.SDK_INT)) },
+            onGrantItem = { permissionLauncher.launch(arrayOf(it.permission)) },
+            onOpenAppSettings = { ElderPermissions.openAppSettings(context) },
+            onDismiss = { showPermissionGuide = false },
+        )
+    }
     if (showWizard) {
         ElderSetupWizardDialog(
+            permissionItems = permissionItems,
+            permissionStatus = permissionStatus,
+            onGrantAllPermissions = { permissionLauncher.launch(ElderPermissions.allPermissions(Build.VERSION.SDK_INT)) },
+            onGrantPermissionItem = { permissionLauncher.launch(arrayOf(it.permission)) },
             onOpenDefaultHome = { openDefaultHomeSettings(context, roleLauncher) },
             onOpenFamily = { showFamily = true },
             onOpenTiles = { showTiles = true },

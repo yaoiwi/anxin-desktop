@@ -154,9 +154,13 @@ internal fun ElderRemindersDialog(
     }
 }
 
-/** 首次启动子女向导：5 步把默认桌面、家人、磁贴、PIN 配齐，可随时跳过 */
+/** 首次启动子女向导：权限 → 默认桌面 → 家人 → 磁贴 → PIN，可随时跳过 */
 @Composable
 internal fun ElderSetupWizardDialog(
+    permissionItems: List<io.github.appgate.appgate.ElderPermissions.Item>,
+    permissionStatus: Map<String, Boolean>,
+    onGrantAllPermissions: () -> Unit,
+    onGrantPermissionItem: (io.github.appgate.appgate.ElderPermissions.Item) -> Unit,
     onOpenDefaultHome: () -> Unit,
     onOpenFamily: () -> Unit,
     onOpenTiles: () -> Unit,
@@ -165,9 +169,17 @@ internal fun ElderSetupWizardDialog(
     onDismiss: () -> Unit,
 ) {
     var step by remember { mutableStateOf(0) }
-    val titles = listOf("欢迎使用安心桌面", "第 1 步：设为默认桌面", "第 2 步：添加家人", "第 3 步：挑桌面磁贴", "第 4 步：设置 PIN（可选）")
+    val titles = listOf(
+        "欢迎使用安心桌面",
+        "第 1 步：给权限（可跳过）",
+        "第 2 步：设为默认桌面",
+        "第 3 步：添加家人",
+        "第 4 步：挑桌面磁贴",
+        "第 5 步：设置 PIN（可选）",
+    )
     val bodies = listOf(
-        "花 2 分钟，把长辈桌面配好：设默认桌面 → 加家人 → 挑大磁贴 → 设密码。以后老人按 Home 键就能直接进桌面。",
+        "花 2 分钟，把长辈桌面配好：给权限 → 设默认桌面 → 加家人 → 挑大磁贴 → 设密码。以后老人按 Home 键就能直接进桌面。",
+        "首次使用请按用途给权限：可一次全允许，也可只点需要的「允许」。不给权限不影响打电话、微信、家人等基础功能，以后在「权限管理」里随时补开。",
         "设为默认桌面后，老人按 Home 键直接进入大字桌面，不用再找 App 图标。",
         "添加 2~6 位家人并填好微信备注名，老人就能一键打电话、打微信视频。",
         "默认有打电话、微信、家人、支付宝、拍照；还能加收款码、扫一扫、吃药提醒、手电筒等，按习惯排顺序。",
@@ -175,6 +187,7 @@ internal fun ElderSetupWizardDialog(
     )
     val actions = listOf(
         "开始配置" to { step = 1 },
+        "一次允许全部" to onGrantAllPermissions,
         "去设默认桌面" to onOpenDefaultHome,
         "去添加家人" to onOpenFamily,
         "去挑磁贴" to onOpenTiles,
@@ -195,13 +208,32 @@ internal fun ElderSetupWizardDialog(
                 Spacer(Modifier.height(8.dp))
                 AppButton(text = "以后再说", modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
             } else {
+                if (step == 1) {
+                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                        items(permissionItems, key = { it.key }) { item ->
+                            ElderPermissionRow(
+                                item = item,
+                                granted = io.github.appgate.appgate.ElderPermissions.isGranted(item, permissionStatus),
+                                onGrant = { onGrantPermissionItem(item) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
                 // 每步只放一个主操作按钮，避免三个按钮挤一行被裁切
-                AppButton(text = actions[step].first, modifier = Modifier.fillMaxWidth(), onClick = actions[step].second)
+                AppButton(
+                    text = actions[step].first,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = step != 1 || permissionItems.any {
+                        !io.github.appgate.appgate.ElderPermissions.isGranted(it, permissionStatus)
+                    },
+                    onClick = actions[step].second,
+                )
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppButton(text = "跳过向导", onClick = onDismiss)
                     Spacer(Modifier.weight(1f))
-                    if (step < 4) {
+                    if (step < 5) {
                         AppButton(text = "下一步", onClick = { step += 1 })
                     } else {
                         AppButton(text = "完成配置", onClick = { onFinish(); onDismiss() })
