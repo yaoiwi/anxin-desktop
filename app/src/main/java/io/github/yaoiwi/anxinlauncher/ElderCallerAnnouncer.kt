@@ -6,13 +6,15 @@ import android.content.Intent
 import android.telephony.TelephonyManager
 
 /**
- * v0.9.0：家人来电语音播报。
+ * v0.9.0：家人来电语音播报；v0.11.1 增加陌生来电提醒。
  *
- * 系统来电响起（PHONE_STATE = RINGING）时，读取来电号码并与「管理家人」里的号码比对，
- * 命中家人就用本机 TTS 播报「XX 来电话了，快接电话」；非家人、无号码（对方隐藏号码或未允许
- * 读取通话记录）一律静默，不打扰也不泄露。纯本地，不联网。
+ * 系统来电响起（PHONE_STATE = RINGING）时，读取来电号码并与「管理家人」里的号码比对：
+ *  - 命中家人且开了家人播报：播报「XX 来电话了，快接电话」；
+ *  - 不在家人名单且开了陌生提醒：播报「陌生号码来电话了，请小心，不要随便转账」；
+ *  - 无号码（对方隐藏号码或未允许读取通话记录）一律静默，不打扰也不泄露。纯本地，不联网。
  */
 object ElderCallerAnnouncer {
+    const val STRANGER_TEXT = "陌生号码来电话了，请小心，不要随便转账"
     /** 号码规整：只保留数字，去掉 +86 / 0086 前缀；不足 4 位视为无效 */
     fun normalize(number: String?): String {
         val digits = number?.filter { it.isDigit() }.orEmpty()
@@ -46,6 +48,31 @@ object ElderCallerAnnouncer {
         if (name.isEmpty()) return ""
         return "${name.take(12)}来电话了，快接电话"
     }
+
+    /** 是否应按陌生号码提醒：开关开启、号码有效、且不在家人名单 */
+    fun shouldWarnStranger(number: String?, contacts: List<FamilyContact>, warnStranger: Boolean): Boolean =
+        warnStranger && normalize(number).isNotEmpty() && matchFamily(number, contacts) == null
+
+    /** 陌生来电播报文本；号码无效（隐藏号码）返回空串，不播 */
+    fun strangerAnnouncement(number: String?): String =
+        if (normalize(number).isEmpty()) "" else STRANGER_TEXT
+
+    /**
+     * 决定这次来电要播报什么：命中家人按家人播报（受 [announceFamily] 控制），
+     * 否则按陌生号码提醒（受 [warnStranger] 控制）；都没有或号码无效返回空串。
+     */
+    fun announcementFor(
+        number: String?,
+        contacts: List<FamilyContact>,
+        announceFamily: Boolean,
+        warnStranger: Boolean,
+    ): String {
+        val hit = matchFamily(number, contacts)
+        return when {
+            hit != null -> if (announceFamily) announcement(hit) else ""
+            else -> if (shouldWarnStranger(number, contacts, warnStranger)) strangerAnnouncement(number) else ""
+        }
+    }
 }
 
 /** 来电状态广播：响铃时播报家人姓名（清单里只接收系统 PHONE_STATE） */
@@ -59,7 +86,8 @@ class ElderCallerAnnounceReceiver : BroadcastReceiver() {
         }
         val app = context.applicationContext
         val prefs = try { ElderPrefs(app) } catch (_: Throwable) { return }
-        if (!prefs.announceCaller) return
+        // v0.11.1：家人播报和陌生提醒任一开启都需要读取来电号码
+        if (!prefs.announceCaller && !prefs.warnStranger) return
         val number = try {
             @Suppress("DEPRECATION")
             intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
@@ -69,12 +97,22 @@ class ElderCallerAnnounceReceiver : BroadcastReceiver() {
         // 同一次来电系统可能重复发 RINGING，1 分钟内同号只播一次
         if (number == lastNumber && now - lastAt < 60_000L) return
         val contacts = try { ElderFamilyStore(app).load() } catch (_: Throwable) { emptyList() }
-        val hit = ElderCallerAnnouncer.matchFamily(number, contacts) ?: return
-        val text = ElderCallerAnnouncer.announcement(hit)
+        val hit = ElderCallerAnnouncer.matchFamily(number, contacts)
+        val text = ElderCallerAnnouncer.announcementFor(
+            number = number,
+            contacts = contacts,
+            announceFamily = prefs.announceCaller,
+            warnStranger = prefs.warnStranger,
+        )
         if (text.isEmpty()) return
         lastNumber = number
         lastAt = now
-        ElderLog.log(app, "CALL", "家人来电播报：${hit.name}（号码尾号 ${number.filter { it.isDigit() }.takeLast(4)}）")
+        val tail = number.filter { it.isDigit() }.takeLast(4)
+        ElderLog.log(
+            app, "CALL",
+            if (hit != null) "家人来电播报：${hit.name}（号码尾号 $tail）"
+            else "陌生来电播报（号码尾号 $tail）",
+        )
         try {
             val pending = goAsync()
             // 来电时屏幕刚亮、系统可能正处于省电策略：短暂持有唤醒锁，避免 TTS 刚读一半被打断

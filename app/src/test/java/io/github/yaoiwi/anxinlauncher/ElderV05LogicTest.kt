@@ -71,6 +71,10 @@ class ElderV05LogicTest {
         assertEquals(ElderQrUiLogic.ALIPAY_PKG, ElderQrUiLogic.packageOf(ElderGuard.ACTION_ALIPAY_SCAN))
         assertTrue(ElderQrUiLogic.directUri(ElderGuard.ACTION_ALIPAY_SCAN)!!.startsWith("alipayqr://"))
         assertNull(ElderQrUiLogic.directUri(ElderGuard.ACTION_WX_RECEIVE_QR))
+        // v0.11.1：支付宝收款码走收款入口 20000123，绝不能是 20000056（付款码）
+        val alipayReceiveUri = ElderQrUiLogic.directUri(ElderGuard.ACTION_ALIPAY_RECEIVE_QR)!!
+        assertTrue(alipayReceiveUri.contains("20000123"))
+        assertFalse(alipayReceiveUri.contains("20000056"))
         assertFalse(ElderQrUiLogic.isAtTarget(ElderGuard.ACTION_ALIPAY_SCAN, listOf("扫一扫")))
         assertTrue(ElderQrUiLogic.isAtTarget(ElderGuard.ACTION_ALIPAY_SCAN, listOf("将二维码放入框内")))
     }

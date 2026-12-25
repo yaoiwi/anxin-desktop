@@ -10,10 +10,10 @@ fun signingValue(env: String, prop: String): String? =
     System.getenv(env)?.takeIf { it.isNotBlank() }
         ?: signingProps.getProperty(prop)?.takeIf { it.isNotBlank() }
 
-// 安心桌面 / AnxinLauncher（长辈桌面）独立源码工程 0.11.0
+// 安心桌面 / AnxinLauncher（长辈桌面）独立源码工程 0.11.1
 // 包名 io.github.yaoiwi.anxinlauncher，无 root / 无 Xposed / 无网络依赖
-val appVersionCode = 33
-val appVersionName = "0.11.0"
+val appVersionCode = 34
+val appVersionName = "0.11.1"
 
 val storePath = signingValue("KEYSTORE_FILE", "storeFile")
 val storePwd = signingValue("KEYSTORE_PASSWORD", "storePassword")

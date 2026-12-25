@@ -497,6 +497,11 @@ class ElderPrefs(context: Context) {
         get() = sp.getBoolean("announceCaller", true)
         set(v) { sp.edit { putBoolean("announceCaller", v) } }
 
+    /** v0.11.1：陌生来电语音提醒（默认开启）：不在家人名单的号码也播报“陌生号码来电话了，请小心” */
+    var warnStranger: Boolean
+        get() = sp.getBoolean("warnStranger", true)
+        set(v) { sp.edit { putBoolean("warnStranger", v) } }
+
     /** v0.9.0：提醒未确认重复响铃（默认开启）：首次响后仍未确认，每 10 分钟再响，最多 3 次 */
     var repeatUnconfirmed: Boolean
         get() = sp.getBoolean("repeatUnconfirmed", true)

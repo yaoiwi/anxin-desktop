@@ -48,6 +48,7 @@ import io.github.yaoiwi.anxinlauncher.ElderCredits
 import io.github.yaoiwi.anxinlauncher.ElderFamily
 import io.github.yaoiwi.anxinlauncher.ElderFamilyStore
 import io.github.yaoiwi.anxinlauncher.ElderGuard
+import io.github.yaoiwi.anxinlauncher.ElderHealthCheck
 import io.github.yaoiwi.anxinlauncher.ElderHourlyChime
 import io.github.yaoiwi.anxinlauncher.ElderHomeActivity
 import io.github.yaoiwi.anxinlauncher.ElderInfoCardStore
@@ -178,6 +179,10 @@ fun ElderSettingsScreen(
     var hourlyChime by remember { mutableStateOf(prefs.hourlyChime) }
     // v0.9.0：家人来电播报 / 提醒重复响铃 / 上次备份时间 / 返回系统桌面 PIN 防误退 / PIN 提示
     var announceCaller by remember { mutableStateOf(prefs.announceCaller) }
+    // v0.11.1：陌生来电语音提醒 + 一键体检（报告在点击时重新计算）
+    var warnStranger by remember { mutableStateOf(prefs.warnStranger) }
+    var showHealthCheck by remember { mutableStateOf(false) }
+    var healthReport by remember { mutableStateOf<ElderHealthCheck.Report?>(null) }
     var repeatUnconfirmed by remember { mutableStateOf(prefs.repeatUnconfirmed) }
     var lastBackupAt by remember { mutableStateOf(prefs.lastBackupAtMs) }
     var showExitPin by remember { mutableStateOf(false) }
@@ -243,6 +248,7 @@ fun ElderSettingsScreen(
                 wxLastSuccessAt = prefs.wxLastSuccessAtMs
                 hourlyChime = prefs.hourlyChime
                 announceCaller = prefs.announceCaller
+                warnStranger = prefs.warnStranger
                 repeatUnconfirmed = prefs.repeatUnconfirmed
                 lastBackupAt = prefs.lastBackupAtMs
                 pinHintSaved = prefs.pinHint
@@ -296,6 +302,23 @@ fun ElderSettingsScreen(
         } else {
             prefs.announceCaller = false
             announceCaller = false
+            toast(context, "需要「读取电话状态」和「读取通话记录」才能识别来电号码，已保持关闭")
+        }
+    }
+    // v0.11.1：陌生来电提醒（与家人播报共用读取来电号码的两项权限）
+    val strangerPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val ok = result[android.Manifest.permission.READ_PHONE_STATE] == true &&
+            result[android.Manifest.permission.READ_CALL_LOG] == true
+        permissionVersion++
+        if (ok) {
+            prefs.warnStranger = true
+            warnStranger = true
+            toast(context, "已开启陌生来电提醒：非家人号码来电会播报「请小心」")
+        } else {
+            prefs.warnStranger = false
+            warnStranger = false
             toast(context, "需要「读取电话状态」和「读取通话记录」才能识别来电号码，已保持关闭")
         }
     }
@@ -426,6 +449,29 @@ fun ElderSettingsScreen(
         }
     }
 
+    // v0.11.1：一键体检——点击时按当前状态重新计算
+    fun openHealthCheck() {
+        healthReport = ElderHealthCheck.build(
+            ElderHealthCheck.Input(
+                permissionGranted = permissionItems.count {
+                    context.checkSelfPermission(it.permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                },
+                permissionTotal = permissionItems.size,
+                keepAlive = ElderKeepAlive.status(context),
+                accessibilityOn = try { WeChatCallLauncher.isAccessibilityConnected(context) } catch (_: Throwable) { false },
+                wechatInstalled = WeChatCallLauncher.isWeChatInstalled(context),
+                wechatVersion = WeChatCallLauncher.weChatVersion(context),
+                lastBackupAtMs = prefs.lastBackupAtMs,
+                hasBackupData = familyCount > 0 || medsCount > 0 || remindersCount > 0 ||
+                    !io.github.yaoiwi.anxinlauncher.ElderInfoCards.isEmpty(infoCard),
+                pinEnabled = prefs.pinEnabled && prefs.hasPin,
+                wizardDone = prefs.setupWizardDone,
+                nowMs = System.currentTimeMillis(),
+            )
+        )
+        showHealthCheck = true
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -467,6 +513,41 @@ fun ElderSettingsScreen(
             }
             Spacer(Modifier.height(14.dp))
         }
+
+        // —— v0.11.1 常用设置（置顶：子女最常处理的几项不用往下翻 30 多项） ——
+        Text("常用设置", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+        Spacer(Modifier.height(6.dp))
+        AppCard {
+            Column {
+                ActionRow(
+                    title = "一键体检",
+                    summary = "权限、保活、无障碍、微信、备份、PIN 一次看清；未就绪的项可直接点去处理",
+                    onClick = { openHealthCheck() },
+                )
+                SectionDivider()
+                ActionRow(
+                    title = "权限管理（已允许 ${permissionStatus.values.count { it }}/${permissionItems.size} 项）",
+                    summary = "首次使用时逐项申请的权限都在这里；可单独允许或到系统设置里关闭",
+                    onClick = { showPermissionGuide = true },
+                )
+                SectionDivider()
+                ActionRow(
+                    title = "保持运行（保活检查）",
+                    summary = ElderKeepAlive.summary(keepAliveStatus),
+                    onClick = {
+                        keepAliveStatus = ElderKeepAlive.status(context)
+                        showKeepAlive = true
+                    },
+                )
+                SectionDivider()
+                ActionRow(
+                    title = "管理桌面磁贴",
+                    summary = "当前 ${tiles.size} 张，可不限数量添加、改名、删除、调顺序",
+                    onClick = { showTiles = true },
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
 
         // —— 桌面 ——
         Text("桌面", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
@@ -741,6 +822,47 @@ fun ElderSettingsScreen(
                                 toast(context, "已开启家人来电播报")
                             } else {
                                 announcePermissionLauncher.launch(
+                                    arrayOf(
+                                        android.Manifest.permission.READ_PHONE_STATE,
+                                        android.Manifest.permission.READ_CALL_LOG,
+                                    )
+                                )
+                            }
+                        }
+                    })
+                }
+                SectionDivider()
+                // v0.11.1：陌生来电提醒（不在家人名单的号码也播报，提醒防诈骗）
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("陌生来电语音提醒", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            if (warnStranger) "已开启：不在家人名单里的号码来电时播报「陌生号码来电话了，请小心，不要随便转账」"
+                            else "未开启：陌生号码来电只响铃，不播报",
+                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                        )
+                    }
+                    Spacer(Modifier.padding(start = 8.dp))
+                    AppButton(text = if (warnStranger) "关闭" else "开启", onClick = {
+                        if (warnStranger) {
+                            prefs.warnStranger = false
+                            warnStranger = false
+                            toast(context, "已关闭陌生来电语音提醒")
+                        } else {
+                            val ok = context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                                context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (ok) {
+                                prefs.warnStranger = true
+                                warnStranger = true
+                                toast(context, "已开启陌生来电提醒")
+                            } else {
+                                strangerPermissionLauncher.launch(
                                     arrayOf(
                                         android.Manifest.permission.READ_PHONE_STATE,
                                         android.Manifest.permission.READ_CALL_LOG,
@@ -1134,6 +1256,34 @@ fun ElderSettingsScreen(
             },
             onDismiss = { showReminders = false },
         )
+    }
+    // v0.11.1：一键体检弹窗（未就绪项可点按钮直接去对应设置）
+    if (showHealthCheck) {
+        healthReport?.let { report ->
+            ElderHealthCheckDialog(
+                report = report,
+                onAction = { key ->
+                    showHealthCheck = false
+                    when (key) {
+                        "permissions" -> showPermissionGuide = true
+                        "keepalive" -> {
+                            keepAliveStatus = ElderKeepAlive.status(context)
+                            showKeepAlive = true
+                        }
+                        "accessibility" -> WeChatCallLauncher.openAccessibilitySettings(context)
+                        "wechat" -> toast(context, "还没有安装微信，请先让子女安装微信")
+                        "backup" -> {
+                            val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())
+                            exportLauncher.launch("安心桌面备份-$stamp.json")
+                        }
+                        "pin" -> showPinEdit = true
+                        "wizard" -> showWizard = true
+                        else -> {}
+                    }
+                },
+                onDismiss = { showHealthCheck = false },
+            )
+        }
     }
     if (showKeepAlive) {
         ElderKeepAliveDialog(
