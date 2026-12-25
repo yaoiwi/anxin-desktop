@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AnxinDesktop"
+rootProject.name = "AnxinLauncher"
 include(":app")
