@@ -396,6 +396,12 @@ object ElderGuard {
         legacyValue -> DARK_MODE_DARK
         else -> DARK_MODE_LIGHT
     }
+
+    /**
+     * v0.13.0：手机（最小宽度 < 600dp）锁定竖屏，避免横屏时大磁贴被拉宽、顶部提示条挤占可视高度；
+     * 平板 / 折叠屏展开（sw600dp 及以上）保留横屏能力，两列磁贴仍可读。
+     */
+    fun shouldLockPortrait(smallestWidthDp: Int): Boolean = smallestWidthDp < 600
 }
 
 /** PIN 本地存储（SharedPreferences），与 ElderGuard 的纯函数配合 */
@@ -536,6 +542,14 @@ class ElderPrefs(context: Context) {
     var remoteSms: Boolean
         get() = sp.getBoolean("remoteSms", false)
         set(v) { sp.edit { putBoolean("remoteSms", v) } }
+
+    /**
+     * v0.13.0：锁定桌面布局（默认关闭，防老人长按误改卡片）。
+     * 开启后首页长按卡片只提示「桌面已锁定」，要改卡片须让子女到「子女设置 → 桌面 → 锁定桌面布局」关闭。
+     */
+    var lockHomeLayout: Boolean
+        get() = sp.getBoolean("lockHomeLayout", false)
+        set(v) { sp.edit { putBoolean("lockHomeLayout", v) } }
 
     val hasPin: Boolean get() = sp.getString("pinHash", "").orEmpty().isNotEmpty()
 

@@ -48,6 +48,8 @@ import top.yukonga.miuix.kmp.basic.Text
 class ElderFindPhoneActivity : ComponentActivity() {
     private var player: MediaPlayer? = null
     private var fallbackRingtone: android.media.Ringtone? = null
+    /** v0.13.0：是否已开启提醒音量提升与持续震动 */
+    private var alertStarted = false
     private val handler = Handler(Looper.getMainLooper())
     private val autoStop = Runnable {
         if (!isFinishing) {
@@ -117,6 +119,12 @@ class ElderFindPhoneActivity : ComponentActivity() {
     }
 
     private fun startRinging() {
+        // v0.13.0：响铃期间同时提高媒体音量到 70% 以上并持续震动，直到老人点停止或自动结束
+        if (!alertStarted) {
+            alertStarted = true
+            try { ElderAlertBoost.begin(this) } catch (_: Throwable) {}
+            try { ElderAlertVibrator.start(this) } catch (_: Throwable) {}
+        }
         try {
             val am = getSystemService(AudioManager::class.java)
             try {
@@ -154,6 +162,11 @@ class ElderFindPhoneActivity : ComponentActivity() {
 
     private fun stopRinging() {
         handler.removeCallbacks(autoStop)
+        if (alertStarted) {
+            alertStarted = false
+            try { ElderAlertVibrator.stop(this) } catch (_: Throwable) {}
+            try { ElderAlertBoost.end(this) } catch (_: Throwable) {}
+        }
         try { player?.stop() } catch (_: Throwable) {}
         try { player?.release() } catch (_: Throwable) {}
         player = null

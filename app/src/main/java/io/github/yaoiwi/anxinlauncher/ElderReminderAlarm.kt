@@ -259,8 +259,13 @@ class ElderReminderAlarmReceiver : BroadcastReceiver() {
 
 /** 通用提醒全屏大字页 */
 class ElderReminderAlarmActivity : ComponentActivity() {
+    /** v0.13.0：是否已临时提高媒体音量并开启持续震动 */
+    private var alertStarted = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v0.13.0：提醒期间临时提高媒体音量（TTS 走媒体通道）并持续震动，结束后恢复
+        startAlert()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -369,7 +374,22 @@ class ElderReminderAlarmActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        stopAlert()
         try { ElderSpeech.stop() } catch (_: Throwable) {}
         super.onDestroy()
+    }
+
+    private fun startAlert() {
+        if (alertStarted) return
+        alertStarted = true
+        try { ElderAlertBoost.begin(this) } catch (_: Throwable) {}
+        try { ElderAlertVibrator.start(this) } catch (_: Throwable) {}
+    }
+
+    private fun stopAlert() {
+        if (!alertStarted) return
+        alertStarted = false
+        try { ElderAlertVibrator.stop(this) } catch (_: Throwable) {}
+        try { ElderAlertBoost.end(this) } catch (_: Throwable) {}
     }
 }

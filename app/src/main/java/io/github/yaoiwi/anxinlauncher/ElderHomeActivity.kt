@@ -1,5 +1,6 @@
 package io.github.yaoiwi.anxinlauncher
 
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -28,9 +29,15 @@ class ElderHomeActivity : ComponentActivity() {
     /** 每次回到桌面或编辑卡片后自增，让界面重新查询可启动应用 */
     private val refreshTick = mutableStateOf(0)
 
+    /** v0.13.0：上次崩溃的待提示文案（只消费一次，点开查看日志后清除） */
+    private val crashNotice = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ElderLog.init(applicationContext)
+        applyOrientationPolicy()
+        // v0.13.0：若上次是异常退出，读一次提示并清除标记
+        crashNotice.value = ElderCrashGuard.consumePendingNotice(this)
         enableElderEdgeToEdge(resolveElderDark(ElderPrefs(this).darkThemeMode))
         reload()
         setContent {
@@ -44,7 +51,17 @@ class ElderHomeActivity : ComponentActivity() {
                 homeStyle = homeStyle.value,
                 refreshTick = refreshTick.value,
                 onRefreshTiles = { reload() },
+                crashNotice = crashNotice.value,
+                onCrashNoticeDismiss = { crashNotice.value = null },
             )
+        }
+    }
+
+    /** v0.13.0：手机（sw<600dp）锁竖屏避免磁贴横向拉宽错位；平板 / 折叠屏展开保留横屏 */
+    @android.annotation.SuppressLint("SourceLockedOrientationActivity")
+    private fun applyOrientationPolicy() {
+        if (ElderGuard.shouldLockPortrait(resources.configuration.smallestScreenWidthDp)) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
 

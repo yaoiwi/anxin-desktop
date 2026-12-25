@@ -63,6 +63,8 @@ import io.github.yaoiwi.anxinlauncher.ElderReminder
 import io.github.yaoiwi.anxinlauncher.ElderReminderAlarm
 import io.github.yaoiwi.anxinlauncher.ElderRemindersStore
 import io.github.yaoiwi.anxinlauncher.ElderRemoteSms
+import io.github.yaoiwi.anxinlauncher.ElderSettingsKeywords as K
+import io.github.yaoiwi.anxinlauncher.ElderSettingsSearch
 import io.github.yaoiwi.anxinlauncher.ElderSosSms
 import io.github.yaoiwi.anxinlauncher.ElderSpeech
 import io.github.yaoiwi.anxinlauncher.FamilyAvatars
@@ -71,6 +73,7 @@ import io.github.yaoiwi.anxinlauncher.WeChatCallAccessibilityService
 import io.github.yaoiwi.anxinlauncher.WeChatCallLauncher
 import io.github.yaoiwi.anxinlauncher.WxProbeOutcome
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -193,6 +196,12 @@ fun ElderSettingsScreen(
     var notificationAccess by remember { mutableStateOf(ElderRemoteSms.hasNotificationAccess(context)) }
     var showRemoteSms by remember { mutableStateOf(false) }
     var lastBackupAt by remember { mutableStateOf(prefs.lastBackupAtMs) }
+    // v0.13.0：锁定桌面布局 / 设置页搜索 / 备份口令加密
+    var lockLayout by remember { mutableStateOf(prefs.lockHomeLayout) }
+    var settingsQuery by remember { mutableStateOf("") }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var exportPassword by remember { mutableStateOf<String?>(null) }
+    var pendingEncryptedText by remember { mutableStateOf<String?>(null) }
     var showExitPin by remember { mutableStateOf(false) }
     var pinHintSaved by remember { mutableStateOf(prefs.pinHint) }
     // v0.5.0：未接来电/SOS 自动短信/通用提醒/首次向导（v0.7.0 起移除语音交互）
@@ -270,6 +279,7 @@ fun ElderSettingsScreen(
                 remoteSms = prefs.remoteSms
                 notificationAccess = ElderRemoteSms.hasNotificationAccess(context)
                 lastBackupAt = prefs.lastBackupAtMs
+                lockLayout = prefs.lockHomeLayout
                 pinHintSaved = prefs.pinHint
                 keepAliveStatus = ElderKeepAlive.status(context)
                 val probeAt = prefs.wxProbeResultAtMs
@@ -407,10 +417,13 @@ fun ElderSettingsScreen(
         toast(context, "若未切换成功，可到系统「默认应用 → 桌面」里选择「安心桌面」")
     }
 
-    // 备份导出：走系统 SAF「新建文件」，免存储权限；文件名带时间戳
+    // 备份导出：走系统 SAF「新建文件」，免存储权限；文件名带时间戳。
+    // v0.13.0：导出前可在弹窗里设 4~6 位口令加密（口令为空则明文导出）
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
+        val pw = exportPassword
+        exportPassword = null
         if (uri == null) return@rememberLauncherForActivityResult
         try {
             val familyNow = familyStore.load()
@@ -438,18 +451,33 @@ fun ElderSettingsScreen(
                     speakReminders = prefs.speakReminders,
                     quietHours = prefs.quietHours,
                     returnHomeAfterCall = prefs.returnHomeAfterCall,
+                    lockHomeLayout = prefs.lockHomeLayout,
                 ),
             )
             val now = System.currentTimeMillis()
-            val json = ElderBackup.build(
+            val plain = ElderBackup.build(
                 data,
                 exportedAt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(now)),
             ).toString()
+            val json = if (pw != null) {
+                val encrypted = ElderBackup.encrypt(plain, pw)
+                if (encrypted == null) {
+                    toast(context, "加密失败，请重试")
+                    return@rememberLauncherForActivityResult
+                }
+                encrypted
+            } else {
+                plain
+            }
             context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
             // v0.9.0：记录导出时间，用于备份超期提醒
             prefs.lastBackupAtMs = System.currentTimeMillis()
             lastBackupAt = prefs.lastBackupAtMs
-            toast(context, "备份已导出（含家人头像；PIN 不在备份内）")
+            toast(
+                context,
+                if (pw != null) "备份已加密导出（含家人头像；PIN 不在备份内；请记牢口令）"
+                else "备份已导出（含家人头像；PIN 不在备份内）",
+            )
         } catch (_: Throwable) {
             toast(context, "导出失败，请重试或换一个位置保存")
         }
@@ -460,14 +488,17 @@ fun ElderSettingsScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val data = try {
-            val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-            text?.let { ElderBackup.parse(it) }
+        val text = try {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
         } catch (_: Throwable) { null }
-        if (data == null) {
-            toast(context, "不是有效的安心桌面备份文件")
-        } else {
-            pendingImport = data
+        when {
+            text == null -> toast(context, "不是有效的安心桌面备份文件")
+            // v0.13.0：口令加密的备份先弹口令输入，解开后再走确认导入
+            ElderBackup.isEncrypted(text) -> pendingEncryptedText = text
+            else -> {
+                val data = ElderBackup.parse(text)
+                if (data == null) toast(context, "不是有效的安心桌面备份文件") else pendingImport = data
+            }
         }
     }
 
@@ -494,6 +525,42 @@ fun ElderSettingsScreen(
         showHealthCheck = true
     }
 
+    // v0.13.0：设置页搜索——按分组标题与设置行关键词过滤；空白搜索词时所有内容原样显示
+    val search = remember(settingsQuery) { ElderSettingsSearch(settingsQuery) }
+    val allCommon = search.sectionAll(K.TITLE_COMMON)
+    val sCommon = search.sectionVisible(K.TITLE_COMMON, K.COMMON_ROWS)
+    val allDesktop = search.sectionAll(K.TITLE_DESKTOP)
+    val sDesktop = search.sectionVisible(K.TITLE_DESKTOP, K.DESKTOP_ROWS)
+    val allTiles = search.sectionAll(K.TITLE_TILES)
+    val sTiles = search.sectionVisible(K.TITLE_TILES, K.TILE_ROWS)
+    val allFamily = search.sectionAll(K.TITLE_FAMILY)
+    val sFamily = search.sectionVisible(K.TITLE_FAMILY, K.FAMILY_ROWS)
+    val allInfo = search.sectionAll(K.TITLE_INFO)
+    val sInfo = search.sectionVisible(K.TITLE_INFO, K.INFO_ROWS)
+    val allMeds = search.sectionAll(K.TITLE_MEDS)
+    val sMeds = search.sectionVisible(K.TITLE_MEDS, K.MEDS_ROWS)
+    val allAux = search.sectionAll(K.TITLE_AUX)
+    val sAux = search.sectionVisible(K.TITLE_AUX, K.AUX_ROWS)
+    val allCall = search.sectionAll(K.TITLE_CALL)
+    // 微信通话助手未开启时不显示「自动接听 / 关闭助手」两行，搜索也不应把它们算进可见分组
+    val visibleCallRows = remember(wxHelperOn) {
+        if (wxHelperOn) K.CALL_ROWS
+        else K.CALL_ROWS.filter { it != K.WX_AUTO_ANSWER && it != K.WX_DISABLE }
+    }
+    val sCall = search.sectionVisible(K.TITLE_CALL, visibleCallRows)
+    val allRemote = search.sectionAll(K.TITLE_REMOTE)
+    val sRemote = search.sectionVisible(K.TITLE_REMOTE, K.REMOTE_ROWS)
+    val allLook = search.sectionAll(K.TITLE_LOOK)
+    val sLook = search.sectionVisible(K.TITLE_LOOK, K.LOOK_ROWS)
+    val allPin = search.sectionAll(K.TITLE_PIN)
+    val sPin = search.sectionVisible(K.TITLE_PIN, K.PIN_ROWS)
+    val allBackup = search.sectionAll(K.TITLE_BACKUP)
+    val sBackup = search.sectionVisible(K.TITLE_BACKUP, K.BACKUP_ROWS)
+    val allAbout = search.sectionAll(K.TITLE_ABOUT)
+    val sAbout = search.sectionVisible(K.TITLE_ABOUT, K.ABOUT_ROWS)
+    val anyResult = sCommon || sDesktop || sTiles || sFamily || sInfo || sMeds || sAux ||
+        sCall || sRemote || sLook || sPin || sBackup || sAbout
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -508,10 +575,43 @@ fun ElderSettingsScreen(
             "独立长辈桌面：无 root 可用，不联网；选人走系统选择器免通讯录权限，一键直拨需手动开启并授权。",
             fontSize = 14.sp, color = SettingsSubInk,
         )
+
+        // v0.13.0：设置页搜索框（输入即过滤下方设置分组，清空恢复全部）
+        Spacer(Modifier.height(12.dp))
+        TextField(
+            value = settingsQuery,
+            onValueChange = { settingsQuery = it },
+            label = "搜索设置（如：夜间勿扰、备份、权限、字号）",
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (search.active) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (anyResult) "已按「${settingsQuery.trim()}」筛选，只显示相关设置"
+                    else "没有找到相关设置，换个词试试",
+                    fontSize = 13.sp,
+                    color = SettingsSubInk,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "清空搜索",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SettingsAccent,
+                    modifier = Modifier
+                        .clickable { settingsQuery = "" }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(14.dp))
 
-        // 未开启 PIN 时给出提醒（默认不强制，避免第一次打开就被挡）
-        if (!pinEnabled) {
+        // 未开启 PIN 时给出提醒（默认不强制，避免第一次打开就被挡）；搜索时隐藏，让结果更集中
+        if (!pinEnabled && !search.active) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -537,760 +637,927 @@ fun ElderSettingsScreen(
         }
 
         // —— v0.11.1 常用设置（置顶：子女最常处理的几项不用往下翻 30 多项） ——
-        Text("常用设置", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column {
-                ActionRow(
-                    title = "一键体检",
-                    summary = "权限、保活、无障碍、微信、备份、PIN 一次看清；未就绪的项可直接点去处理",
-                    onClick = { openHealthCheck() },
-                )
-                SectionDivider()
-                ActionRow(
-                    title = "权限管理（已允许 ${permissionStatus.values.count { it }}/${permissionItems.size} 项）",
-                    summary = "首次使用时逐项申请的权限都在这里；可单独允许或到系统设置里关闭",
-                    onClick = { showPermissionGuide = true },
-                )
-                SectionDivider()
-                ActionRow(
-                    title = "保持运行（保活检查）",
-                    summary = ElderKeepAlive.summary(keepAliveStatus),
-                    onClick = {
-                        keepAliveStatus = ElderKeepAlive.status(context)
-                        showKeepAlive = true
-                    },
-                )
-                SectionDivider()
-                ActionRow(
-                    title = "管理桌面磁贴",
-                    summary = "当前 ${tiles.size} 张，可不限数量添加、改名、删除、调顺序",
-                    onClick = { showTiles = true },
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        // —— 桌面 ——
-        Text("桌面", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column {
-                ActionRow(
-                    title = "设为默认桌面",
-                    summary = "设为系统默认桌面后，按 Home 键就进入长辈桌面",
-                    onClick = { openDefaultHomeSettings(context, roleLauncher) },
-                )
-                SectionDivider()
-                ActionRow(
-                    title = "预览长辈桌面",
-                    summary = "先看看长辈看到的界面长什么样",
-                    onClick = { context.startActivity(Intent(context, ElderHomeActivity::class.java)) },
-                )
-                SectionDivider()
-                ActionRow(
-                    title = "返回系统桌面",
-                    summary = "临时切回手机原来的桌面；该出口放在这里，避免老人首屏误触离开（设了 PIN 时需先验证）",
-                    onClick = {
-                        if (prefs.needsGate()) showExitPin = true else returnToOriginalLauncher(context)
-                    },
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        // —— 磁贴 ——
-        Text("桌面磁贴", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column {
-                ActionRow(
-                    title = "管理桌面磁贴",
-                    summary = "当前 ${tiles.size} 张，可不限数量添加、改名、删除、调顺序；桌面可上下滑动，首页长按卡片也能直接编辑",
-                    onClick = { showTiles = true },
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        // —— 家人（v0.2.0） ——
-        Text("家人", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column {
-                ActionRow(
-                    title = "管理家人",
-                    summary = if (familyCount == 0) {
-                        "还没有添加。添加后桌面「家人」磁贴、紧急求助页都能直接点；最多 ${ElderFamily.MAX_CONTACTS} 位"
-                    } else {
-                        "已添加 $familyCount 位（最多 ${ElderFamily.MAX_CONTACTS} 位）；点家人头像可换照片，不需要通讯录权限"
-                    },
-                    onClick = { showFamily = true },
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        // —— 紧急信息卡（v0.4.0） ——
-        Text("紧急信息卡", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column {
-                ActionRow(
-                    title = if (io.github.yaoiwi.anxinlauncher.ElderInfoCards.isEmpty(infoCard)) "填写紧急信息卡" else "编辑紧急信息卡（已填写）",
-                    summary = "大字住址、血型、病史、过敏、常用药；住址支持一键导航回家。" +
-                        "桌面添加「信息卡」磁贴即可点开，紧急求助页也会出现入口",
-                    onClick = { showInfoCardEdit = true },
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        // —— 吃药提醒（v0.4.1） ——
-        Text("吃药提醒", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column {
-                ActionRow(
-                    title = if (medsCount == 0) "设置吃药提醒" else "管理吃药提醒（已设 $medsCount 种）",
-                    summary = "每天定时在锁屏上全屏大字提醒，老人点「已服用」即可；可选药盒照片（“照着这盒吃”）",
-                    onClick = { showMeds = true },
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        // —— 长辈辅助（v0.5.0）——
-        Text("长辈辅助", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column {
-                ActionRow(
-                    title = "权限管理（已允许 ${permissionStatus.values.count { it }}/${permissionItems.size} 项）",
-                    summary = "首次使用时逐项申请的权限都在这里；可单独允许或到系统设置里关闭",
-                    onClick = { showPermissionGuide = true },
-                )
-                SectionDivider()
-                ActionRow(
-                    title = "保持运行（保活检查）",
-                    summary = ElderKeepAlive.summary(keepAliveStatus),
-                    onClick = {
-                        keepAliveStatus = ElderKeepAlive.status(context)
-                        showKeepAlive = true
-                    },
-                )
-                SectionDivider()
-                ActionRow(
-                    title = if (callLogGranted) "未接来电提醒：已就绪" else "未接来电提醒：点此授权",
-                    summary = "授权后可在「管理桌面磁贴」加「未接来电」卡，桌面时钟下也会提示有几个漏接电话，点一下直接回拨",
-                    onClick = {
-                        if (!callLogGranted) callLogPermissionLauncher.launch(android.Manifest.permission.READ_CALL_LOG)
-                        else toast(context, "已授权，去「管理桌面磁贴」添加「未接来电」卡片吧")
-                    },
-                )
-                SectionDivider()
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("紧急求助自动短信", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            if (sosAutoSms) "已开启：长按 2 秒进紧急求助时，自动给最多 3 位家人发求助短信并附最后已知位置（无定位则附家庭住址）"
-                            else "未开启（默认）：仅打开紧急求助拨号页；开启需授权短信与粗略定位",
-                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+        if (sCommon) {
+            Text("常用设置", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                    var shown = false
+                    if (search.rowVisible(K.HEALTH, allCommon)) {
+                        ActionRow(
+                            title = "一键体检",
+                            summary = "权限、保活、无障碍、微信、备份、PIN 一次看清；未就绪的项可直接点去处理",
+                            onClick = { openHealthCheck() },
                         )
+                        shown = true
                     }
-                    Spacer(Modifier.padding(start = 8.dp))
-                    AppButton(text = if (sosAutoSms) "关闭" else "开启", onClick = {
-                        if (sosAutoSms) {
-                            prefs.sosAutoSms = false
-                            sosAutoSms = false
-                            toast(context, "已关闭紧急求助自动短信")
-                        } else {
-                            sosPermissionLauncher.launch(
-                                arrayOf(
-                                    android.Manifest.permission.SEND_SMS,
-                                    android.Manifest.permission.ACCESS_COARSE_LOCATION,
-                                )
-                            )
-                        }
-                    })
-                }
-                SectionDivider()
-                ActionRow(
-                    title = if (remindersCount == 0) "通用提醒（复诊 / 缴费 / 生日）" else "管理通用提醒（已设 $remindersCount 条）",
-                    summary = "按仅一次 / 每天 / 每月 / 每年重复，到点锁屏全屏大字提醒；与吃药提醒相互独立",
-                    onClick = { showReminders = true },
-                )
-                SectionDivider()
-                // v0.9.0：提醒未确认重复响铃（吃药与日程共用）
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("提醒没确认就重复响铃", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            if (repeatUnconfirmed) "已开启：吃药 / 日程响铃后，没点「已服用」或「知道了」就每 10 分钟再响一次，最多 3 次"
-                            else "未开启：每项提醒只响一次，错过后只在桌面顶部提示",
-                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                    if (search.rowVisible(K.PERMISSIONS, allCommon)) {
+                        if (shown) SectionDivider()
+                        ActionRow(
+                            title = "权限管理（已允许 ${permissionStatus.values.count { it }}/${permissionItems.size} 项）",
+                            summary = "首次使用时逐项申请的权限都在这里；可单独允许或到系统设置里关闭",
+                            onClick = { showPermissionGuide = true },
                         )
+                        shown = true
                     }
-                    Spacer(Modifier.padding(start = 8.dp))
-                    AppButton(text = if (repeatUnconfirmed) "关闭" else "开启", onClick = {
-                        val next = !repeatUnconfirmed
-                        prefs.repeatUnconfirmed = next
-                        repeatUnconfirmed = next
-                        toast(context, if (next) "已开启：提醒未确认会每 10 分钟再响，最多 3 次" else "已关闭：提醒只响一次")
-                    })
-                }
-                SectionDivider()
-                // v0.12.0：提醒到点语音播报（吃药 / 日程共用）
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("提醒到点语音播报", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            if (speakReminders) "已开启：吃药 / 日程提醒弹出时朗读「该吃药了，请服用：降压药」或「日程提醒：复诊」"
-                            else "未开启：提醒只显示全屏大字，不朗读",
-                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
-                        )
-                    }
-                    Spacer(Modifier.padding(start = 8.dp))
-                    AppButton(text = if (speakReminders) "关闭" else "开启", onClick = {
-                        val next = !speakReminders
-                        prefs.speakReminders = next
-                        speakReminders = next
-                        toast(context, if (next) "已开启提醒语音播报" else "已关闭提醒语音播报")
-                    })
-                }
-                SectionDivider()
-                // v0.12.0：夜间勿扰（22:00–07:00 推迟到早上 7:00）
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("夜间勿扰（22:00–07:00）", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            io.github.yaoiwi.anxinlauncher.ElderQuietHours.summary(quietHours),
-                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
-                        )
-                    }
-                    Spacer(Modifier.padding(start = 8.dp))
-                    AppButton(text = if (quietHours) "关闭" else "开启", onClick = {
-                        val next = !quietHours
-                        prefs.quietHours = next
-                        quietHours = next
-                        toast(context, if (next) "已开启夜间勿扰：夜里提醒推迟到早上 7:00" else "已关闭夜间勿扰：夜里提醒照常响铃")
-                    })
-                }
-                SectionDivider()
-                ActionRow(
-                    title = "语音引擎与报时（点一下报时 / 整点自动报时）",
-                    summary = ElderSpeech.diagnose(context) +
-                        " · 整点自动报时：" + (if (hourlyChime) "已开启（7:00–21:00）" else "未开启"),
-                    onClick = { showVoiceEngine = true },
-                )
-                SectionDivider()
-                ActionRow(
-                    title = "运行日志（手机型号 / 微信版本 / 自动拨打步骤）",
-                    summary = "点微信语音 / 视频磁贴后卡住或退出时，可在这里查看、复制日志发给子女排查；只存本机、不上传",
-                    onClick = { showLog = true },
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        // —— 通话与微信（v0.3.0） ——
-        Text("通话与微信", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("一键直拨电话", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            if (directDial) "已开启：家人页/联系人卡/找联系人直接呼出，双卡按默认电话卡拨打（紧急求助页仍需按绿色拨号键确认）"
-                            else "未开启（默认）：自动打开系统拨号盘并填好号码，由老人按绿色拨号键确认",
-                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
-                        )
-                    }
-                    Spacer(Modifier.padding(start = 8.dp))
-                    AppButton(text = if (directDial) "关闭" else "开启", onClick = {
-                        if (directDial) {
-                            prefs.directDial = false
-                            directDial = false
-                            toast(context, "已关闭一键直拨，恢复先打开拨号盘确认")
-                        } else {
-                            callPermissionLauncher.launch(
-                                arrayOf(
-                                    android.Manifest.permission.CALL_PHONE,
-                                    android.Manifest.permission.READ_PHONE_STATE,
-                                )
-                            )
-                        }
-                    })
-                }
-                SectionDivider()
-                ActionRow(
-                    title = "默认电话卡（双卡不再每次选卡）",
-                    summary = io.github.yaoiwi.anxinlauncher.ElderCallSim.status(context) +
-                        if (io.github.yaoiwi.anxinlauncher.ElderCallSim.hasPhoneState(context)) " · 点此选择卡1/卡2" else "",
-                    onClick = {
-                        // v0.8.1：可主动选择「跟随系统 / 卡1 / 卡2」，不再只能沿用系统默认卡
-                        if (!io.github.yaoiwi.anxinlauncher.ElderCallSim.hasPhoneState(context)) {
-                            simPickPermissionLauncher.launch(android.Manifest.permission.READ_PHONE_STATE)
-                        } else {
-                            showSimPick = true
-                        }
-                    },
-                )
-                SectionDivider()
-                // v0.9.0：家人来电语音播报（只播报「管理家人」里的号码）
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("家人来电语音播报", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            if (announceCaller) "已开启：家人打来电话时播报「XX 来电话了，快接电话」；只播报家人名单里的号码"
-                            else "未开启：来电时只响铃，不播报姓名",
-                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
-                        )
-                    }
-                    Spacer(Modifier.padding(start = 8.dp))
-                    AppButton(text = if (announceCaller) "关闭" else "开启", onClick = {
-                        if (announceCaller) {
-                            prefs.announceCaller = false
-                            announceCaller = false
-                            toast(context, "已关闭来电语音播报")
-                        } else {
-                            val ok = context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) ==
-                                android.content.pm.PackageManager.PERMISSION_GRANTED &&
-                                context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
-                                android.content.pm.PackageManager.PERMISSION_GRANTED
-                            if (ok) {
-                                prefs.announceCaller = true
-                                announceCaller = true
-                                toast(context, "已开启家人来电播报")
-                            } else {
-                                announcePermissionLauncher.launch(
-                                    arrayOf(
-                                        android.Manifest.permission.READ_PHONE_STATE,
-                                        android.Manifest.permission.READ_CALL_LOG,
-                                    )
-                                )
-                            }
-                        }
-                    })
-                }
-                SectionDivider()
-                // v0.11.1：陌生来电提醒（不在家人名单的号码也播报，提醒防诈骗）
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("陌生来电语音提醒", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            if (warnStranger) "已开启：不在家人名单里的号码来电时播报「陌生号码来电话了，请小心，不要随便转账」"
-                            else "未开启：陌生号码来电只响铃，不播报",
-                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
-                        )
-                    }
-                    Spacer(Modifier.padding(start = 8.dp))
-                    AppButton(text = if (warnStranger) "关闭" else "开启", onClick = {
-                        if (warnStranger) {
-                            prefs.warnStranger = false
-                            warnStranger = false
-                            toast(context, "已关闭陌生来电语音提醒")
-                        } else {
-                            val ok = context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) ==
-                                android.content.pm.PackageManager.PERMISSION_GRANTED &&
-                                context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
-                                android.content.pm.PackageManager.PERMISSION_GRANTED
-                            if (ok) {
-                                prefs.warnStranger = true
-                                warnStranger = true
-                                toast(context, "已开启陌生来电提醒")
-                            } else {
-                                strangerPermissionLauncher.launch(
-                                    arrayOf(
-                                        android.Manifest.permission.READ_PHONE_STATE,
-                                        android.Manifest.permission.READ_CALL_LOG,
-                                    )
-                                )
-                            }
-                        }
-                    })
-                }
-                SectionDivider()
-                // v0.12.0：挂断电话自动回桌面（仅从安心桌面拨出的系统电话）
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("挂断电话自动回桌面", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            if (returnHomeAfterCall) "已开启：从安心桌面拨出的电话挂断后自动回到桌面，老人不用再找返回键；自己离开的不抢回"
-                            else "未开启：挂断后停在拨号应用，需要老人自己回到桌面",
-                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
-                        )
-                    }
-                    Spacer(Modifier.padding(start = 8.dp))
-                    AppButton(text = if (returnHomeAfterCall) "关闭" else "开启", onClick = {
-                        val next = !returnHomeAfterCall
-                        prefs.returnHomeAfterCall = next
-                        returnHomeAfterCall = next
-                        toast(context, if (next) "已开启：挂断电话后自动回桌面" else "已关闭：挂断电话后不自动回桌面")
-                    })
-                }
-                SectionDivider()
-                val wxVersionText = remember(wxHelperOn) { WeChatCallLauncher.weChatVersion(context) }
-                val wxLastSuccessText = remember(wxLastSuccessAt) {
-                    if (wxLastSuccessAt > 0L) SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(wxLastSuccessAt))
-                    else "还没有记录"
-                }
-                ActionRow(
-                    title = if (wxHelperOn) "微信通话助手：已开启" else "微信通话助手：未开启",
-                    summary = if (wxHelperOn) {
-                        "微信 $wxVersionText · 最近成功拨出：$wxLastSuccessText · 点这里去系统无障碍设置"
-                    } else {
-                        "微信语音/视频、收款码与扫一扫共用；若刚从旧版升级，请到系统无障碍把「安心桌面 · 微信通话助手」重新开启一次"
-                    },
-                    onClick = {
-                        wxHelperOn = WeChatCallLauncher.isAccessibilityConnected(context)
-                        WeChatCallLauncher.openAccessibilitySettings(context)
-                    },
-                )
-                // v0.8.0：自检（只读不点、不拨出）：检测服务、微信版本与能否读取微信界面
-                SectionDivider()
-                ActionRow(
-                    title = "微信通话助手自检",
-                    summary = "检查无障碍服务、微信版本与能否读取微信界面；只读不点按钮、不拨出，结束后自动返回并显示结果",
-                    onClick = {
-                        val connected = try { WeChatCallLauncher.isAccessibilityConnected(context) } catch (_: Throwable) { false }
-                        wxHelperOn = connected
-                        when {
-                            !connected -> showWxProbeNotReady = true
-                            !WeChatCallLauncher.isWeChatInstalled(context) -> toast(context, "还没有安装微信，请先安装微信")
-                            else -> showWxProbeConfirm = true
-                        }
-                    },
-                )
-                if (wxHelperOn) {
-                    SectionDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("微信来电自动接听", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                if (wxAutoAnswer) "已开启：子女打微信语音/视频过来会自动接听；只认「管理家人」里的微信备注名/姓名"
-                                else "未开启（默认）：来电仍需老人自己点绿色接听键；开启后只自动接听家人来电",
-                                fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
-                            )
-                        }
-                        Spacer(Modifier.padding(start = 8.dp))
-                        AppButton(
-                            text = if (wxAutoAnswer) "关闭" else "开启",
+                    if (search.rowVisible(K.KEEP_ALIVE, allCommon)) {
+                        if (shown) SectionDivider()
+                        ActionRow(
+                            title = "保持运行（保活检查）",
+                            summary = ElderKeepAlive.summary(keepAliveStatus),
                             onClick = {
-                                val next = !wxAutoAnswer
-                                prefs.wxAutoAnswer = next
-                                WeChatCallAccessibilityService.instance?.setAutoAnswer(next)
-                                wxAutoAnswer = next
-                                toast(
-                                    context,
-                                    if (next) "已开启自动接听（需保持「微信通话助手」开启）"
-                                    else "已关闭自动接听，来电恢复手动接听",
-                                )
+                                keepAliveStatus = ElderKeepAlive.status(context)
+                                showKeepAlive = true
                             },
                         )
+                        shown = true
                     }
-                    SectionDivider()
-                    ActionRow(
-                        title = "关闭微信通话助手",
-                        summary = "跳到系统无障碍设置，将「安心桌面 · 微信通话助手」开关关闭即可",
-                        onClick = { WeChatCallLauncher.openAccessibilitySettings(context) },
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        // —— 远程看护（v0.12.0：短信报平安 / 找手机） ——
-        Text("远程看护", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column {
-                ActionRow(
-                    title = if (remoteSms) "短信报平安 / 找手机：已开启" else "短信报平安 / 找手机：未开启",
-                    summary = when {
-                        remoteSms && smsGranted && notificationAccess ->
-                            "家人发「报平安」自动回复电量、吃药确认与住址；发「找手机」响铃亮屏。只认家人号码"
-                        remoteSms ->
-                            "已打开，但还缺${if (!smsGranted) "短信权限" else ""}${if (!smsGranted && !notificationAccess) "和" else ""}${if (!notificationAccess) "通知使用权" else ""}，点这里补齐"
-                        else ->
-                            "家人发短信「报平安」自动回复电量、吃药情况与住址；发「找手机」响铃。需短信权限与通知使用权，默认关闭"
-                    },
-                    onClick = {
-                        notificationAccess = ElderRemoteSms.hasNotificationAccess(context)
-                        showRemoteSms = true
-                    },
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        // —— 长辈界面（v0.2.0） ——
-        Text("长辈界面", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
-                Text("桌面字号", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    "当前：${ElderFontTier.label(fontTier)}。只放大长辈桌面（时钟、磁贴、家人页、求助页），不影响本页和系统字体。",
-                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(ElderFontTier.STANDARD, ElderFontTier.LARGE, ElderFontTier.XLARGE).forEach { tier ->
-                        val selected = tier == ElderFontTier.clamp(fontTier)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) SettingsAccentFill else SettingsSegmentOff)
-                                .clickable {
-                                    prefs.fontTier = tier
-                                    fontTier = tier
-                                    toast(context, "桌面字号已设为「${ElderFontTier.label(tier)}」，回桌面即生效")
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (selected) "${ElderFontTier.label(tier)} ✓" else ElderFontTier.label(tier),
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) SettingsOnAccent else SettingsInk,
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(SettingsDivider),
-                )
-                Spacer(Modifier.height(14.dp))
-
-                Text("界面颜色", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    "当前：${ElderGuard.darkModeSummary(darkThemeMode, systemDark)}。跟随系统时会随手机深色模式自动切换，也可手动固定浅色或深色；只影响安心桌面、家人页、求助页、子女设置和 PIN 验证页，不改系统主题。",
-                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(
-                        ElderGuard.DARK_MODE_SYSTEM to "跟随系统",
-                        ElderGuard.DARK_MODE_LIGHT to "浅色",
-                        ElderGuard.DARK_MODE_DARK to "深色",
-                    ).forEach { (mode, label) ->
-                        val selected = ElderGuard.normalizeDarkMode(darkThemeMode) == mode
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) SettingsAccentFill else SettingsSegmentOff)
-                                .clickable(enabled = !selected) { onDarkModeChange(mode) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (selected) "$label ✓" else label,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) SettingsOnAccent else SettingsInk,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(SettingsDivider),
-                )
-                Spacer(Modifier.height(14.dp))
-
-                // v0.4.3：磁贴主题——两种桌面风格可随时切换
-                Text("磁贴主题", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    "当前：${ElderHomeStyle.label(homeStyle)}。Windows 磁贴：纯平大色块、大小混排；简约卡片：白底圆角一行一张；大字单列：整行一块超大磁贴。长按卡片可单独换颜色。",
-                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    listOf(
-                        ElderHomeStyle.CLASSIC to "简约卡片",
-                        ElderHomeStyle.WINDOWS to "Windows 磁贴",
-                        ElderHomeStyle.SINGLE to "大字单列",
-                    ).forEach { (style, label) ->
-                        val selected = style == ElderHomeStyle.clamp(homeStyle)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) SettingsAccentFill else SettingsSegmentOff)
-                                .clickable {
-                                    prefs.homeStyle = style
-                                    homeStyle = style
-                                    toast(context, "磁贴主题已设为「${ElderHomeStyle.label(style)}」，回桌面即生效")
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (selected) "$label ✓" else label,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) SettingsOnAccent else SettingsInk,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        // —— PIN ——
-        Text("子女设置 PIN 保护", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (pinEnabled) "PIN 保护：已开启" else "PIN 保护：未开启",
-                            fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk,
+                    if (search.rowVisible(K.TILES, allCommon)) {
+                        if (shown) SectionDivider()
+                        ActionRow(
+                            title = "管理桌面磁贴",
+                            summary = "当前 ${tiles.size} 张，可不限数量添加、改名、删除、调顺序",
+                            onClick = { showTiles = true },
                         )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        // —— 桌面 ——
+        if (sDesktop) {
+            Text("桌面", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                    var shown = false
+                    if (search.rowVisible(K.DEFAULT_HOME, allDesktop)) {
+                        ActionRow(
+                            title = "设为默认桌面",
+                            summary = "设为系统默认桌面后，按 Home 键就进入长辈桌面",
+                            onClick = { openDefaultHomeSettings(context, roleLauncher) },
+                        )
+                        shown = true
+                    }
+                    if (search.rowVisible(K.PREVIEW_HOME, allDesktop)) {
+                        if (shown) SectionDivider()
+                        ActionRow(
+                            title = "预览长辈桌面",
+                            summary = "先看看长辈看到的界面长什么样",
+                            onClick = { context.startActivity(Intent(context, ElderHomeActivity::class.java)) },
+                        )
+                        shown = true
+                    }
+                    if (search.rowVisible(K.RETURN_SYSTEM, allDesktop)) {
+                        if (shown) SectionDivider()
+                        ActionRow(
+                            title = "返回系统桌面",
+                            summary = "临时切回手机原来的桌面；该出口放在这里，避免老人首屏误触离开（设了 PIN 时需先验证）",
+                            onClick = {
+                                if (prefs.needsGate()) showExitPin = true else returnToOriginalLauncher(context)
+                            },
+                        )
+                        shown = true
+                    }
+                    // v0.13.0：锁定桌面布局（防老人长按误改卡片）
+                    if (search.rowVisible(K.LOCK_LAYOUT, allDesktop)) {
+                        if (shown) SectionDivider()
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("锁定桌面布局", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    if (lockLayout) "已锁定：桌面长按卡片不再进入编辑，老人不会误删或改乱卡片；要调整请先在这里关闭"
+                                    else "未锁定（默认）：桌面长按卡片可编辑；开启后长按只提示「桌面已锁定」，防老人误改",
+                                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                )
+                            }
+                            Spacer(Modifier.padding(start = 8.dp))
+                            AppButton(text = if (lockLayout) "关闭" else "开启", onClick = {
+                                val next = !lockLayout
+                                prefs.lockHomeLayout = next
+                                lockLayout = next
+                                toast(
+                                    context,
+                                    if (next) "已锁定桌面：长按卡片不会进入编辑；要改卡片请回到这里关闭"
+                                    else "已解锁桌面：回到桌面长按卡片可以编辑了",
+                                )
+                            })
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        // —— 磁贴 ——
+        if (sTiles) {
+            Text("桌面磁贴", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                    if (search.rowVisible(K.TILES, allTiles)) {
+                        ActionRow(
+                            title = "管理桌面磁贴",
+                            summary = "当前 ${tiles.size} 张，可不限数量添加、改名、删除、调顺序；桌面可上下滑动，首页长按卡片也能直接编辑",
+                            onClick = { showTiles = true },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        // —— 家人（v0.2.0） ——
+        if (sFamily) {
+            Text("家人", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                    if (search.rowVisible(K.FAMILY, allFamily)) {
+                        ActionRow(
+                            title = "管理家人",
+                            summary = if (familyCount == 0) {
+                                "还没有添加。添加后桌面「家人」磁贴、紧急求助页都能直接点；最多 ${ElderFamily.MAX_CONTACTS} 位"
+                            } else {
+                                "已添加 $familyCount 位（最多 ${ElderFamily.MAX_CONTACTS} 位）；点家人头像可换照片，不需要通讯录权限"
+                            },
+                            onClick = { showFamily = true },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        // —— 紧急信息卡（v0.4.0） ——
+        if (sInfo) {
+            Text("紧急信息卡", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                    if (search.rowVisible(K.INFO_CARD, allInfo)) {
+                        ActionRow(
+                            title = if (io.github.yaoiwi.anxinlauncher.ElderInfoCards.isEmpty(infoCard)) "填写紧急信息卡" else "编辑紧急信息卡（已填写）",
+                            summary = "大字住址、血型、病史、过敏、常用药；住址支持一键导航回家。" +
+                                "桌面添加「信息卡」磁贴即可点开，紧急求助页也会出现入口",
+                            onClick = { showInfoCardEdit = true },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        // —— 吃药提醒（v0.4.1） ——
+        if (sMeds) {
+            Text("吃药提醒", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                    if (search.rowVisible(K.MEDS, allMeds)) {
+                        ActionRow(
+                            title = if (medsCount == 0) "设置吃药提醒" else "管理吃药提醒（已设 $medsCount 种）",
+                            summary = "每天定时在锁屏上全屏大字提醒，老人点「已服用」即可；可选药盒照片（“照着这盒吃”）",
+                            onClick = { showMeds = true },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+                if (sAux) {
+    // —— 长辈辅助（v0.5.0）——
+            Text("长辈辅助", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                        var shown = false
+                        if (search.rowVisible(K.PERMISSIONS, allAux)) {
+                            if (shown) SectionDivider()
+                        ActionRow(
+                            title = "权限管理（已允许 ${permissionStatus.values.count { it }}/${permissionItems.size} 项）",
+                            summary = "首次使用时逐项申请的权限都在这里；可单独允许或到系统设置里关闭",
+                            onClick = { showPermissionGuide = true },
+                        )
+                            shown = true
+                        }
+                        if (search.rowVisible(K.KEEP_ALIVE, allAux)) {
+                            if (shown) SectionDivider()
+                        ActionRow(
+                            title = "保持运行（保活检查）",
+                            summary = ElderKeepAlive.summary(keepAliveStatus),
+                            onClick = {
+                                keepAliveStatus = ElderKeepAlive.status(context)
+                                showKeepAlive = true
+                            },
+                        )
+                            shown = true
+                        }
+                        if (search.rowVisible(K.MISSED, allAux)) {
+                            if (shown) SectionDivider()
+                        ActionRow(
+                            title = if (callLogGranted) "未接来电提醒：已就绪" else "未接来电提醒：点此授权",
+                            summary = "授权后可在「管理桌面磁贴」加「未接来电」卡，桌面时钟下也会提示有几个漏接电话，点一下直接回拨",
+                            onClick = {
+                                if (!callLogGranted) callLogPermissionLauncher.launch(android.Manifest.permission.READ_CALL_LOG)
+                                else toast(context, "已授权，去「管理桌面磁贴」添加「未接来电」卡片吧")
+                            },
+                        )
+                            shown = true
+                        }
+                        if (search.rowVisible(K.SOS_SMS, allAux)) {
+                            if (shown) SectionDivider()
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("紧急求助自动短信", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    if (sosAutoSms) "已开启：长按 2 秒进紧急求助时，自动给最多 3 位家人发求助短信并附最后已知位置（无定位则附家庭住址）"
+                                    else "未开启（默认）：仅打开紧急求助拨号页；开启需授权短信与粗略定位",
+                                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                )
+                            }
+                            Spacer(Modifier.padding(start = 8.dp))
+                            AppButton(text = if (sosAutoSms) "关闭" else "开启", onClick = {
+                                if (sosAutoSms) {
+                                    prefs.sosAutoSms = false
+                                    sosAutoSms = false
+                                    toast(context, "已关闭紧急求助自动短信")
+                                } else {
+                                    sosPermissionLauncher.launch(
+                                        arrayOf(
+                                            android.Manifest.permission.SEND_SMS,
+                                            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                                        )
+                                    )
+                                }
+                            })
+                        }
+                            shown = true
+                        }
+                        if (search.rowVisible(K.REMINDERS, allAux)) {
+                            if (shown) SectionDivider()
+                        ActionRow(
+                            title = if (remindersCount == 0) "通用提醒（复诊 / 缴费 / 生日）" else "管理通用提醒（已设 $remindersCount 条）",
+                            summary = "按仅一次 / 每天 / 每月 / 每年重复，到点锁屏全屏大字提醒；与吃药提醒相互独立",
+                            onClick = { showReminders = true },
+                        )
+                            shown = true
+                        }
+                        if (search.rowVisible(K.REPEAT_RING, allAux)) {
+                            if (shown) SectionDivider()
+                        // v0.9.0：提醒未确认重复响铃（吃药与日程共用）
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("提醒没确认就重复响铃", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    if (repeatUnconfirmed) "已开启：吃药 / 日程响铃后，没点「已服用」或「知道了」就每 10 分钟再响一次，最多 3 次"
+                                    else "未开启：每项提醒只响一次，错过后只在桌面顶部提示",
+                                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                )
+                            }
+                            Spacer(Modifier.padding(start = 8.dp))
+                            AppButton(text = if (repeatUnconfirmed) "关闭" else "开启", onClick = {
+                                val next = !repeatUnconfirmed
+                                prefs.repeatUnconfirmed = next
+                                repeatUnconfirmed = next
+                                toast(context, if (next) "已开启：提醒未确认会每 10 分钟再响，最多 3 次" else "已关闭：提醒只响一次")
+                            })
+                        }
+                            shown = true
+                        }
+                        if (search.rowVisible(K.SPEAK_REMINDERS, allAux)) {
+                            if (shown) SectionDivider()
+                        // v0.12.0：提醒到点语音播报（吃药 / 日程共用）
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("提醒到点语音播报", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    if (speakReminders) "已开启：吃药 / 日程提醒弹出时朗读「该吃药了，请服用：降压药」或「日程提醒：复诊」"
+                                    else "未开启：提醒只显示全屏大字，不朗读",
+                                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                )
+                            }
+                            Spacer(Modifier.padding(start = 8.dp))
+                            AppButton(text = if (speakReminders) "关闭" else "开启", onClick = {
+                                val next = !speakReminders
+                                prefs.speakReminders = next
+                                speakReminders = next
+                                toast(context, if (next) "已开启提醒语音播报" else "已关闭提醒语音播报")
+                            })
+                        }
+                            shown = true
+                        }
+                        if (search.rowVisible(K.QUIET_HOURS, allAux)) {
+                            if (shown) SectionDivider()
+                        // v0.12.0：夜间勿扰（22:00–07:00 推迟到早上 7:00）
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("夜间勿扰（22:00–07:00）", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    io.github.yaoiwi.anxinlauncher.ElderQuietHours.summary(quietHours),
+                                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                )
+                            }
+                            Spacer(Modifier.padding(start = 8.dp))
+                            AppButton(text = if (quietHours) "关闭" else "开启", onClick = {
+                                val next = !quietHours
+                                prefs.quietHours = next
+                                quietHours = next
+                                toast(context, if (next) "已开启夜间勿扰：夜里提醒推迟到早上 7:00" else "已关闭夜间勿扰：夜里提醒照常响铃")
+                            })
+                        }
+                            shown = true
+                        }
+                        if (search.rowVisible(K.VOICE_ENGINE, allAux)) {
+                            if (shown) SectionDivider()
+                        ActionRow(
+                            title = "语音引擎与报时（点一下报时 / 整点自动报时）",
+                            summary = ElderSpeech.diagnose(context) +
+                                " · 整点自动报时：" + (if (hourlyChime) "已开启（7:00–21:00）" else "未开启"),
+                            onClick = { showVoiceEngine = true },
+                        )
+                            shown = true
+                        }
+                        if (search.rowVisible(K.LOG, allAux)) {
+                            if (shown) SectionDivider()
+                        ActionRow(
+                            title = "运行日志（手机型号 / 微信版本 / 自动拨打步骤）",
+                            summary = "点微信语音 / 视频磁贴后卡住或退出时，可在这里查看、复制日志发给子女排查；只存本机、不上传",
+                            onClick = { showLog = true },
+                        )
+            
+                            shown = true
+                        }
+                    }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+                if (sCall) {
+    // —— 通话与微信（v0.3.0） ——
+            Text("通话与微信", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                        var shown = false
+                        if (search.rowVisible(K.DIRECT_DIAL, allCall)) {
+                            if (shown) SectionDivider()
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("一键直拨电话", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    if (directDial) "已开启：家人页/联系人卡/找联系人直接呼出，双卡按默认电话卡拨打（紧急求助页仍需按绿色拨号键确认）"
+                                    else "未开启（默认）：自动打开系统拨号盘并填好号码，由老人按绿色拨号键确认",
+                                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                )
+                            }
+                            Spacer(Modifier.padding(start = 8.dp))
+                            AppButton(text = if (directDial) "关闭" else "开启", onClick = {
+                                if (directDial) {
+                                    prefs.directDial = false
+                                    directDial = false
+                                    toast(context, "已关闭一键直拨，恢复先打开拨号盘确认")
+                                } else {
+                                    callPermissionLauncher.launch(
+                                        arrayOf(
+                                            android.Manifest.permission.CALL_PHONE,
+                                            android.Manifest.permission.READ_PHONE_STATE,
+                                        )
+                                    )
+                                }
+                            })
+                        }
+                            shown = true
+                        }
+                        if (search.rowVisible(K.SIM, allCall)) {
+                            if (shown) SectionDivider()
+                        ActionRow(
+                            title = "默认电话卡（双卡不再每次选卡）",
+                            summary = io.github.yaoiwi.anxinlauncher.ElderCallSim.status(context) +
+                                if (io.github.yaoiwi.anxinlauncher.ElderCallSim.hasPhoneState(context)) " · 点此选择卡1/卡2" else "",
+                            onClick = {
+                                // v0.8.1：可主动选择「跟随系统 / 卡1 / 卡2」，不再只能沿用系统默认卡
+                                if (!io.github.yaoiwi.anxinlauncher.ElderCallSim.hasPhoneState(context)) {
+                                    simPickPermissionLauncher.launch(android.Manifest.permission.READ_PHONE_STATE)
+                                } else {
+                                    showSimPick = true
+                                }
+                            },
+                        )
+                            shown = true
+                        }
+                        if (search.rowVisible(K.ANNOUNCE_CALLER, allCall)) {
+                            if (shown) SectionDivider()
+                        // v0.9.0：家人来电语音播报（只播报「管理家人」里的号码）
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("家人来电语音播报", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    if (announceCaller) "已开启：家人打来电话时播报「XX 来电话了，快接电话」；只播报家人名单里的号码"
+                                    else "未开启：来电时只响铃，不播报姓名",
+                                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                )
+                            }
+                            Spacer(Modifier.padding(start = 8.dp))
+                            AppButton(text = if (announceCaller) "关闭" else "开启", onClick = {
+                                if (announceCaller) {
+                                    prefs.announceCaller = false
+                                    announceCaller = false
+                                    toast(context, "已关闭来电语音播报")
+                                } else {
+                                    val ok = context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) ==
+                                        android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                                        context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
+                                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    if (ok) {
+                                        prefs.announceCaller = true
+                                        announceCaller = true
+                                        toast(context, "已开启家人来电播报")
+                                    } else {
+                                        announcePermissionLauncher.launch(
+                                            arrayOf(
+                                                android.Manifest.permission.READ_PHONE_STATE,
+                                                android.Manifest.permission.READ_CALL_LOG,
+                                            )
+                                        )
+                                    }
+                                }
+                            })
+                        }
+                            shown = true
+                        }
+                        if (search.rowVisible(K.WARN_STRANGER, allCall)) {
+                            if (shown) SectionDivider()
+                        // v0.11.1：陌生来电提醒（不在家人名单的号码也播报，提醒防诈骗）
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("陌生来电语音提醒", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    if (warnStranger) "已开启：不在家人名单里的号码来电时播报「陌生号码来电话了，请小心，不要随便转账」"
+                                    else "未开启：陌生号码来电只响铃，不播报",
+                                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                )
+                            }
+                            Spacer(Modifier.padding(start = 8.dp))
+                            AppButton(text = if (warnStranger) "关闭" else "开启", onClick = {
+                                if (warnStranger) {
+                                    prefs.warnStranger = false
+                                    warnStranger = false
+                                    toast(context, "已关闭陌生来电语音提醒")
+                                } else {
+                                    val ok = context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) ==
+                                        android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                                        context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
+                                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    if (ok) {
+                                        prefs.warnStranger = true
+                                        warnStranger = true
+                                        toast(context, "已开启陌生来电提醒")
+                                    } else {
+                                        strangerPermissionLauncher.launch(
+                                            arrayOf(
+                                                android.Manifest.permission.READ_PHONE_STATE,
+                                                android.Manifest.permission.READ_CALL_LOG,
+                                            )
+                                        )
+                                    }
+                                }
+                            })
+                        }
+                            shown = true
+                        }
+                        if (search.rowVisible(K.RETURN_HOME_CALL, allCall)) {
+                            if (shown) SectionDivider()
+                        // v0.12.0：挂断电话自动回桌面（仅从安心桌面拨出的系统电话）
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("挂断电话自动回桌面", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    if (returnHomeAfterCall) "已开启：从安心桌面拨出的电话挂断后自动回到桌面，老人不用再找返回键；自己离开的不抢回"
+                                    else "未开启：挂断后停在拨号应用，需要老人自己回到桌面",
+                                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                )
+                            }
+                            Spacer(Modifier.padding(start = 8.dp))
+                            AppButton(text = if (returnHomeAfterCall) "关闭" else "开启", onClick = {
+                                val next = !returnHomeAfterCall
+                                prefs.returnHomeAfterCall = next
+                                returnHomeAfterCall = next
+                                toast(context, if (next) "已开启：挂断电话后自动回桌面" else "已关闭：挂断电话后不自动回桌面")
+                            })
+                        }
+                            shown = true
+                        }
+                        if (search.rowVisible(K.WX_HELPER, allCall)) {
+                            if (shown) SectionDivider()
+                        val wxVersionText = remember(wxHelperOn) { WeChatCallLauncher.weChatVersion(context) }
+                        val wxLastSuccessText = remember(wxLastSuccessAt) {
+                            if (wxLastSuccessAt > 0L) SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(wxLastSuccessAt))
+                            else "还没有记录"
+                        }
+                        ActionRow(
+                            title = if (wxHelperOn) "微信通话助手：已开启" else "微信通话助手：未开启",
+                            summary = if (wxHelperOn) {
+                                "微信 $wxVersionText · 最近成功拨出：$wxLastSuccessText · 点这里去系统无障碍设置"
+                            } else {
+                                "微信语音/视频、收款码与扫一扫共用；若刚从旧版升级，请到系统无障碍把「安心桌面 · 微信通话助手」重新开启一次"
+                            },
+                            onClick = {
+                                wxHelperOn = WeChatCallLauncher.isAccessibilityConnected(context)
+                                WeChatCallLauncher.openAccessibilitySettings(context)
+                            },
+                        )
+                        // v0.8.0：自检（只读不点、不拨出）：检测服务、微信版本与能否读取微信界面
+                            shown = true
+                        }
+                        if (search.rowVisible(K.WX_PROBE, allCall)) {
+                            if (shown) SectionDivider()
+                        ActionRow(
+                            title = "微信通话助手自检",
+                            summary = "检查无障碍服务、微信版本与能否读取微信界面；只读不点按钮、不拨出，结束后自动返回并显示结果",
+                            onClick = {
+                                val connected = try { WeChatCallLauncher.isAccessibilityConnected(context) } catch (_: Throwable) { false }
+                                wxHelperOn = connected
+                                when {
+                                    !connected -> showWxProbeNotReady = true
+                                    !WeChatCallLauncher.isWeChatInstalled(context) -> toast(context, "还没有安装微信，请先安装微信")
+                                    else -> showWxProbeConfirm = true
+                                }
+                            },
+                        )
+                            shown = true
+                        }
+                        if (wxHelperOn && (search.rowVisible(K.WX_AUTO_ANSWER, allCall) || search.rowVisible(K.WX_DISABLE, allCall))) {
+                            if (search.rowVisible(K.WX_AUTO_ANSWER, allCall)) {
+                                if (shown) SectionDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("微信来电自动接听", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        if (wxAutoAnswer) "已开启：子女打微信语音/视频过来会自动接听；只认「管理家人」里的微信备注名/姓名"
+                                        else "未开启（默认）：来电仍需老人自己点绿色接听键；开启后只自动接听家人来电",
+                                        fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                    )
+                                }
+                                Spacer(Modifier.padding(start = 8.dp))
+                                AppButton(
+                                    text = if (wxAutoAnswer) "关闭" else "开启",
+                                    onClick = {
+                                        val next = !wxAutoAnswer
+                                        prefs.wxAutoAnswer = next
+                                        WeChatCallAccessibilityService.instance?.setAutoAnswer(next)
+                                        wxAutoAnswer = next
+                                        toast(
+                                            context,
+                                            if (next) "已开启自动接听（需保持「微信通话助手」开启）"
+                                            else "已关闭自动接听，来电恢复手动接听",
+                                        )
+                                    },
+                                )
+                            }
+                                shown = true
+                            }
+                            if (search.rowVisible(K.WX_DISABLE, allCall)) {
+                                if (shown) SectionDivider()
+                            ActionRow(
+                                title = "关闭微信通话助手",
+                                summary = "跳到系统无障碍设置，将「安心桌面 · 微信通话助手」开关关闭即可",
+                                onClick = { WeChatCallLauncher.openAccessibilitySettings(context) },
+                            )
+                
+                                shown = true
+                            }
+                        }
+                    }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+                if (sRemote) {
+    // —— 远程看护（v0.12.0：短信报平安 / 找手机） ——
+            Text("远程看护", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                    if (search.rowVisible(K.REMOTE_SMS, allRemote)) {
+                        ActionRow(
+                            title = if (remoteSms) "短信报平安 / 找手机：已开启" else "短信报平安 / 找手机：未开启",
+                            summary = when {
+                                remoteSms && smsGranted && notificationAccess ->
+                                    "家人发「报平安」自动回复电量、吃药确认与住址；发「找手机」响铃亮屏。只认家人号码"
+                                remoteSms ->
+                                    "已打开，但还缺${if (!smsGranted) "短信权限" else ""}${if (!smsGranted && !notificationAccess) "和" else ""}${if (!notificationAccess) "通知使用权" else ""}，点这里补齐"
+                                else ->
+                                    "家人发短信「报平安」自动回复电量、吃药情况与住址；发「找手机」响铃。需短信权限与通知使用权，默认关闭"
+                            },
+                            onClick = {
+                                notificationAccess = ElderRemoteSms.hasNotificationAccess(context)
+                                showRemoteSms = true
+                            },
+                        )
+
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+                if (sLook) {
+    // —— 长辈界面（v0.2.0） ——
+            Text("长辈界面", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    var shownLook = false
+                    if (search.rowVisible(K.FONT, allLook)) {
+                                            Text("桌面字号", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                "当前：${ElderFontTier.label(fontTier)}。只放大长辈桌面（时钟、磁贴、家人页、求助页），不影响本页和系统字体。",
+                                                fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                            )
+                                            Spacer(Modifier.height(10.dp))
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                listOf(ElderFontTier.STANDARD, ElderFontTier.LARGE, ElderFontTier.XLARGE).forEach { tier ->
+                                                    val selected = tier == ElderFontTier.clamp(fontTier)
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .height(48.dp)
+                                                            .clip(RoundedCornerShape(14.dp))
+                                                            .background(if (selected) SettingsAccentFill else SettingsSegmentOff)
+                                                            .clickable {
+                                                                prefs.fontTier = tier
+                                                                fontTier = tier
+                                                                toast(context, "桌面字号已设为「${ElderFontTier.label(tier)}」，回桌面即生效")
+                                                            },
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text(
+                                                            text = if (selected) "${ElderFontTier.label(tier)} ✓" else ElderFontTier.label(tier),
+                                                            fontSize = 16.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = if (selected) SettingsOnAccent else SettingsInk,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                        shownLook = true
+                    }
+                    if (search.rowVisible(K.DARK_MODE, allLook)) {
+                        if (shownLook) {
+                            Spacer(Modifier.height(14.dp))
+                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SettingsDivider))
+                            Spacer(Modifier.height(14.dp))
+                        }
+                        Text("界面颜色", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            if (pinEnabled) "进入本设置页需先输入密码；5 分钟内免重复输"
-                            else "设置 4~8 位数字密码，开启后进入本设置页需先验证",
+                            "当前：${ElderGuard.darkModeSummary(darkThemeMode, systemDark)}。跟随系统时会随手机深色模式自动切换，也可手动固定浅色或深色；只影响安心桌面、家人页、求助页、子女设置和 PIN 验证页，不改系统主题。",
                             fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                         )
-                    }
-                    Spacer(Modifier.padding(start = 8.dp))
-                    if (pinEnabled) {
-                        AppButton(text = "关闭", onClick = {
-                            prefs.pinEnabled = false
-                            pinEnabled = false
-                            toast(context, "已关闭 PIN 保护（密码保留，随时可再开）")
-                        })
-                    } else {
-                        AppButton(text = "开启", onClick = {
-                            if (prefs.hasPin) {
-                                prefs.pinEnabled = true
-                                pinEnabled = true
-                                toast(context, "已开启 PIN 保护")
-                            } else {
-                                showPinEdit = true
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                ElderGuard.DARK_MODE_SYSTEM to "跟随系统",
+                                ElderGuard.DARK_MODE_LIGHT to "浅色",
+                                ElderGuard.DARK_MODE_DARK to "深色",
+                            ).forEach { (mode, label) ->
+                                val selected = ElderGuard.normalizeDarkMode(darkThemeMode) == mode
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (selected) SettingsAccentFill else SettingsSegmentOff)
+                                        .clickable(enabled = !selected) { onDarkModeChange(mode) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (selected) "$label ✓" else label,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (selected) SettingsOnAccent else SettingsInk,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
-                        })
+                        }
+                        shownLook = true
                     }
-                }
-                SectionDivider()
-                ActionRow(
-                    title = "设置 / 修改 PIN 密码",
-                    summary = (if (prefs.hasPin) "已设置（4~8 位数字）" else "未设置密码（4~8 位数字）") +
-                        " · 密码提示：" + (if (pinHintSaved.isNotBlank()) pinHintSaved else "未设置（可顺手填一条帮自己回忆）"),
-                    onClick = { showPinEdit = true },
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
+                    if (search.rowVisible(K.HOME_STYLE, allLook)) {
+                        if (shownLook) {
+                            Spacer(Modifier.height(14.dp))
+                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SettingsDivider))
+                            Spacer(Modifier.height(14.dp))
+                        }
+                        // v0.4.3：磁贴主题——两种桌面风格可随时切换
+                        Text("磁贴主题", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            "当前：${ElderHomeStyle.label(homeStyle)}。Windows 磁贴：纯平大色块、大小混排；简约卡片：白底圆角一行一张；大字单列：整行一块超大磁贴。长按卡片可单独换颜色。",
+                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                ElderHomeStyle.CLASSIC to "简约卡片",
+                                ElderHomeStyle.WINDOWS to "Windows 磁贴",
+                                ElderHomeStyle.SINGLE to "大字单列",
+                            ).forEach { (style, label) ->
+                                val selected = style == ElderHomeStyle.clamp(homeStyle)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (selected) SettingsAccentFill else SettingsSegmentOff)
+                                        .clickable {
+                                            prefs.homeStyle = style
+                                            homeStyle = style
+                                            toast(context, "磁贴主题已设为「${ElderHomeStyle.label(style)}」，回桌面即生效")
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (selected) "$label ✓" else label,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (selected) SettingsOnAccent else SettingsInk,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
 
-        // —— 备份与恢复（v0.4.0） ——
-        Text("备份与恢复", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column {
-                ActionRow(
-                    title = "导出备份",
-                    summary = ElderBackupHint.exportSummary(lastBackupAt, System.currentTimeMillis()),
-                    onClick = {
-                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())
-                        exportLauncher.launch("安心桌面备份-$stamp.json")
-                    },
-                )
-                SectionDivider()
-                ActionRow(
-                    title = "导入恢复",
-                    summary = "从备份文件恢复卡片、信息卡、家人和界面偏好；会覆盖当前配置（PIN 不受影响）",
-                    onClick = {
-                        importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
-                    },
-                )
+                        shownLook = true
+                    }
             }
+            }
+            Spacer(Modifier.height(14.dp))
         }
-        Spacer(Modifier.height(20.dp))
 
-        // —— v0.7.8：关于（开源致谢收进一个入口，避免在设置页一条条铺开） ——
-        Text("关于", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column {
-                ActionRow(
-                    title = "开源致谢",
-                    summary = "用到的开源库与参考项目共 ${ElderCredits.projects.size} 个，点进去可逐项查看并打开项目主页",
-                    onClick = { showCredits = true },
-                )
-            }
+                if (sPin) {
+            // —— PIN ——
+                    Text("子女设置 PIN 保护", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+                    Spacer(Modifier.height(6.dp))
+                    AppCard {
+                        Column {
+                                var shown = false
+                                if (search.rowVisible(K.PIN, allPin)) {
+                                    if (shown) SectionDivider()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                if (pinEnabled) "PIN 保护：已开启" else "PIN 保护：未开启",
+                                                fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk,
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                if (pinEnabled) "进入本设置页需先输入密码；5 分钟内免重复输"
+                                                else "设置 4~8 位数字密码，开启后进入本设置页需先验证",
+                                                fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                            )
+                                        }
+                                        Spacer(Modifier.padding(start = 8.dp))
+                                        if (pinEnabled) {
+                                            AppButton(text = "关闭", onClick = {
+                                                prefs.pinEnabled = false
+                                                pinEnabled = false
+                                                toast(context, "已关闭 PIN 保护（密码保留，随时可再开）")
+                                            })
+                                        } else {
+                                            AppButton(text = "开启", onClick = {
+                                                if (prefs.hasPin) {
+                                                    prefs.pinEnabled = true
+                                                    pinEnabled = true
+                                                    toast(context, "已开启 PIN 保护")
+                                                } else {
+                                                    showPinEdit = true
+                                                }
+                                            })
+                                        }
+                                    }
+                                    shown = true
+                                }
+                                if (search.rowVisible(K.PIN, allPin)) {
+                                    if (shown) SectionDivider()
+                                    ActionRow(
+                                        title = "设置 / 修改 PIN 密码",
+                                        summary = (if (prefs.hasPin) "已设置（4~8 位数字）" else "未设置密码（4~8 位数字）") +
+                                            " · 密码提示：" + (if (pinHintSaved.isNotBlank()) pinHintSaved else "未设置（可顺手填一条帮自己回忆）"),
+                                        onClick = { showPinEdit = true },
+                                    )
+
+                                    shown = true
+                                }
+                            }
+                    }
+                    Spacer(Modifier.height(14.dp))
         }
-        Spacer(Modifier.height(14.dp))
+
+                if (sBackup) {
+            // —— 备份与恢复（v0.4.0） ——
+                    Text("备份与恢复", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+                    Spacer(Modifier.height(6.dp))
+                    AppCard {
+                        Column {
+                                var shown = false
+                                if (search.rowVisible(K.EXPORT_BACKUP, allBackup)) {
+                                    if (shown) SectionDivider()
+                                    ActionRow(
+                                        title = "导出备份",
+                                        summary = ElderBackupHint.exportSummary(lastBackupAt, System.currentTimeMillis()),
+                                        onClick = { showExportDialog = true },
+                                    )
+                                    shown = true
+                                }
+                                if (search.rowVisible(K.IMPORT_BACKUP, allBackup)) {
+                                    if (shown) SectionDivider()
+                                    ActionRow(
+                                        title = "导入恢复",
+                                        summary = "从备份文件恢复卡片、信息卡、家人和界面偏好（加密备份会先问口令）；会覆盖当前配置（PIN 不受影响）",
+                                        onClick = {
+                                            importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                                        },
+                                    )
+
+                                    shown = true
+                                }
+                            }
+                    }
+                    Spacer(Modifier.height(20.dp))
+
+                            if (sAbout) {
+                // —— v0.7.8：关于（开源致谢收进一个入口，避免在设置页一条条铺开） ——
+                        Text("关于", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+                        Spacer(Modifier.height(6.dp))
+                        AppCard {
+                            Column {
+                                ActionRow(
+                                    title = "开源致谢",
+                                    summary = "用到的开源库与参考项目共 ${ElderCredits.projects.size} 个，点进去可逐项查看并打开项目主页",
+                                    onClick = { showCredits = true },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+        }
+        }
 
         Text(
             "安心桌面 v${BuildConfig.VERSION_NAME} · GPL-3.0 开源 · 纯本地运行，不联网、免通讯录权限",
@@ -1298,6 +1565,31 @@ fun ElderSettingsScreen(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))
+    }
+    // v0.13.0：备份口令加密导出 / 加密信封导入
+    if (showExportDialog) {
+        ElderBackupExportDialog(
+            onExport = { pwd ->
+                showExportDialog = false
+                exportPassword = pwd
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())
+                exportLauncher.launch("安心桌面备份-$stamp.json")
+            },
+            onDismiss = { showExportDialog = false },
+        )
+    }
+    pendingEncryptedText?.let { encText ->
+        ElderBackupImportPasswordDialog(
+            onDecrypt = { pwd ->
+                val data = try { ElderBackup.parseEncrypted(encText, pwd) } catch (_: Throwable) { null }
+                if (data != null) {
+                    pendingEncryptedText = null
+                    pendingImport = data
+                    true
+                } else false
+            },
+            onDismiss = { pendingEncryptedText = null },
+        )
     }
     if (showPinEdit) {
         ElderPinEditDialog(
@@ -1387,6 +1679,7 @@ fun ElderSettingsScreen(
                         "accessibility" -> WeChatCallLauncher.openAccessibilitySettings(context)
                         "wechat" -> toast(context, "还没有安装微信，请先让子女安装微信")
                         "backup" -> {
+                            exportPassword = null
                             val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())
                             exportLauncher.launch("安心桌面备份-$stamp.json")
                         }
@@ -1599,6 +1892,8 @@ fun ElderSettingsScreen(
                             quietHours = data.prefs.quietHours
                             prefs.returnHomeAfterCall = data.prefs.returnHomeAfterCall
                             returnHomeAfterCall = data.prefs.returnHomeAfterCall
+                            prefs.lockHomeLayout = data.prefs.lockHomeLayout
+                            lockLayout = prefs.lockHomeLayout
                             if (data.prefs.darkModeMode != prefs.darkThemeMode) onDarkModeChange(data.prefs.darkModeMode)
                             toast(context, "已恢复备份：${saved.tiles.size} 张卡片、${data.family.size} 位家人")
                         } catch (_: Throwable) {

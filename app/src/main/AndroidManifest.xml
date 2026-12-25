@@ -76,6 +76,9 @@
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- v0.13.0 提醒加固：提醒/找手机响铃时临时提高媒体音量并在响铃期间持续震动（均为普通权限，安装即授予） -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!--
       v0.5.0 按需申请运行时权限（默认全部关闭，仅子女显式开启对应功能时才请求）：
@@ -88,6 +91,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
+        android:name=".ElderApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"

@@ -2,6 +2,13 @@ package io.github.yaoiwi.anxinlauncher
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * 长辈桌面配置备份（v0.4.0）：把磁贴顺序/名称、紧急信息卡、家人列表和界面偏好
@@ -16,8 +23,8 @@ import org.json.JSONObject
  */
 object ElderBackup {
     const val BACKUP_TYPE = "anxin-elder-backup"
-    /** v6（0.12.0）新增提醒语音 / 夜间勿扰 / 挂断回桌面；旧备份缺字段回落默认值 */
-    const val BACKUP_VERSION = 6
+    /** v7（0.13.0）新增锁定桌面布局；旧备份缺字段回落关闭 */
+    const val BACKUP_VERSION = 7
     /** 单张头像 base64 上限（与 FamilyAvatars.MAX_B64_CHARS 对齐，纯逻辑层防坏备份） */
     const val MAX_AVATAR_B64_CHARS = 940_000
 
@@ -36,6 +43,8 @@ object ElderBackup {
         val speakReminders: Boolean = true,
         val quietHours: Boolean = true,
         val returnHomeAfterCall: Boolean = true,
+        /** v0.13.0：锁定桌面布局（防老人误改卡片）；旧备份缺字段回落关闭 */
+        val lockHomeLayout: Boolean = false,
     )
 
     data class BackupData(
@@ -79,7 +88,8 @@ object ElderBackup {
                     .put("sosAutoSms", data.prefs.sosAutoSms)
                     .put("speakReminders", data.prefs.speakReminders)
                     .put("quietHours", data.prefs.quietHours)
-                    .put("returnHomeAfterCall", data.prefs.returnHomeAfterCall),
+                    .put("returnHomeAfterCall", data.prefs.returnHomeAfterCall)
+                    .put("lockHomeLayout", data.prefs.lockHomeLayout),
             )
             .put("tiles", JSONArray(sanitizeTiles(data.tiles)))
             .put("tileLabels", labelsObj)
@@ -126,6 +136,7 @@ object ElderBackup {
                 speakReminders = prefsObj.optBoolean("speakReminders", true),
                 quietHours = prefsObj.optBoolean("quietHours", true),
                 returnHomeAfterCall = prefsObj.optBoolean("returnHomeAfterCall", true),
+                lockHomeLayout = prefsObj.optBoolean("lockHomeLayout", false),
             )
             val tiles = sanitizeTiles(
                 (0 until o.optJSONArray("tiles")?.length().let { len -> len ?: 0 })
@@ -180,4 +191,105 @@ object ElderBackup {
         tiles.map { it.trim() }.filter { it.isNotEmpty() }
             .distinct()
             .ifEmpty { ElderGuard.DEFAULT_TILES }
+
+    // ===== v0.13.0：备份可选口令加密（PBKDF2-HMAC-SHA256 + AES-256-GCM） =====
+    //
+    // 备份里有住址、病史、用药、家人头像，明文 JSON 经微信传给子女时等于裸奔。
+    // 导出时可选择 4~6 位数字口令加密：文件仍是一个 JSON 信封（type=anxin-elder-backup-encrypted），
+    // 导入时自动识别信封并弹出输入口令；不设口令的旧格式完全兼容、不受影响。
+    // 口令只用于本次加解密，不保存；忘记口令无法恢复（信封里没有任何可逆提示）。
+
+    const val ENCRYPTED_TYPE = "anxin-elder-backup-encrypted"
+    const val ENCRYPTED_VERSION = 1
+    const val PASSWORD_MIN_LEN = 4
+    const val PASSWORD_MAX_LEN = 6
+    const val CRYPTO_ITERATIONS = 100_000
+    private const val CRYPTO_KDF = "pbkdf2-sha256"
+    private const val CRYPTO_CIPHER = "aes-256-gcm"
+    private const val MIN_CRYPTO_ITERATIONS = 10_000
+    private const val MAX_CRYPTO_ITERATIONS = 600_000
+    private const val MAX_PASSWORD_CHARS = 64
+
+    /** 导出时的口令格式：4~6 位纯数字（与子女 PIN 一致的输入习惯） */
+    fun isValidPassword(password: String): Boolean =
+        password.length in PASSWORD_MIN_LEN..PASSWORD_MAX_LEN && password.all { it.isDigit() }
+
+    /** 是否为口令加密的备份信封（只看外层 type；损坏的 JSON 视为不是） */
+    fun isEncrypted(text: String): Boolean = try {
+        JSONObject(text).optString("type") == ENCRYPTED_TYPE
+    } catch (_: Throwable) {
+        false
+    }
+
+    /**
+     * 用口令加密明文备份 JSON，返回信封 JSON 字符串；口令不合法或加密失败返回 null。
+     * 每次随机生成 16 字节盐与 12 字节 IV，同样的数据加密两次结果也不同。
+     */
+    fun encrypt(plainJson: String, password: String): String? {
+        if (!isValidPassword(password)) return null
+        return try {
+            val rng = SecureRandom()
+            val salt = ByteArray(16).also { rng.nextBytes(it) }
+            val iv = ByteArray(12).also { rng.nextBytes(it) }
+            val key = deriveBackupKey(password, salt, CRYPTO_ITERATIONS)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+            val sealed = cipher.doFinal(plainJson.toByteArray(Charsets.UTF_8))
+            val b64 = Base64.getEncoder()
+            JSONObject()
+                .put("type", ENCRYPTED_TYPE)
+                .put("version", ENCRYPTED_VERSION)
+                .put("kdf", CRYPTO_KDF)
+                .put("iterations", CRYPTO_ITERATIONS)
+                .put("cipher", CRYPTO_CIPHER)
+                .put("salt", b64.encodeToString(salt))
+                .put("iv", b64.encodeToString(iv))
+                .put("data", b64.encodeToString(sealed))
+                .toString()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * 解开口令信封，返回内层明文 JSON；口令错误、信封损坏或被篡改一律返回 null（AES-GCM 自带完整性校验）。
+     * 信封里的 KDF / 迭代次数会做白名单与范围校验，避免恶意文件把迭代次数设得极大拖死手机。
+     */
+    fun decrypt(envelopeText: String, password: String): String? {
+        if (password.isEmpty() || password.length > MAX_PASSWORD_CHARS) return null
+        return try {
+            val o = JSONObject(envelopeText)
+            if (o.optString("type") != ENCRYPTED_TYPE) return null
+            if (o.optInt("version", -1) != ENCRYPTED_VERSION) return null
+            if (o.optString("kdf") != CRYPTO_KDF || o.optString("cipher") != CRYPTO_CIPHER) return null
+            val iterations = o.optInt("iterations", -1)
+            if (iterations !in MIN_CRYPTO_ITERATIONS..MAX_CRYPTO_ITERATIONS) return null
+            val decoder = Base64.getDecoder()
+            val salt = decoder.decode(o.optString("salt", ""))
+            val iv = decoder.decode(o.optString("iv", ""))
+            val sealed = decoder.decode(o.optString("data", ""))
+            if (salt.size < 8 || iv.size != 12 || sealed.isEmpty()) return null
+            val key = deriveBackupKey(password, salt, iterations)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(sealed), Charsets.UTF_8)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** 一步完成「口令解密 + 解析备份」；口令不对或内容不是安心桌面备份返回 null */
+    fun parseEncrypted(envelopeText: String, password: String): BackupData? {
+        val plain = decrypt(envelopeText, password) ?: return null
+        return parse(plain)
+    }
+
+    private fun deriveBackupKey(password: String, salt: ByteArray, iterations: Int): ByteArray {
+        val spec = PBEKeySpec(password.toCharArray(), salt, iterations, 256)
+        return try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
 }

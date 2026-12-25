@@ -99,6 +99,7 @@ import io.github.yaoiwi.anxinlauncher.ElderQrLauncher
 import io.github.yaoiwi.anxinlauncher.ElderReminderAlarm
 import io.github.yaoiwi.anxinlauncher.ElderReminders
 import io.github.yaoiwi.anxinlauncher.ElderRemindersStore
+import io.github.yaoiwi.anxinlauncher.ElderRemoteSms
 import io.github.yaoiwi.anxinlauncher.ElderSettingsActivity
 import io.github.yaoiwi.anxinlauncher.ElderSosSms
 import io.github.yaoiwi.anxinlauncher.ElderSpeech
@@ -224,6 +225,8 @@ fun ElderHomeScreen(
     homeStyle: Int,
     refreshTick: Int,
     onRefreshTiles: () -> Unit,
+    crashNotice: String? = null,
+    onCrashNoticeDismiss: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val familyStore = remember { ElderFamilyStore(context) }
@@ -241,6 +244,8 @@ fun ElderHomeScreen(
     // v0.8.0：首页长按卡片编辑前先验证 PIN（设置过 PIN 且不在 5 分钟免密期时）
     var pendingEditKey by remember { mutableStateOf<String?>(null) }
     var showEditPin by remember { mutableStateOf(false) }
+    // v0.13.0：上次崩溃提示条点开后，用运行日志弹窗展示记录（不用再进子女设置）
+    var showCrashLog by remember { mutableStateOf(false) }
     // v0.10.0：安装后第一次进入桌面，先提醒子女把「权限」和「保活」配好（只弹一次）
     var showFirstRun by remember {
         mutableStateOf(ElderKeepAlive.shouldPromptFirstRun(prefs.setupWizardDone, prefs.firstRunPromptShown))
@@ -421,7 +426,14 @@ fun ElderHomeScreen(
                             startWx(c, if (voice) WeChatCallMode.VOICE else WeChatCallMode.VIDEO)
                         },
                         onEditCard = { key ->
-                            if (prefs.needsGate()) {
+                            // v0.13.0：锁定桌面布局后，长按卡片不再进入编辑（防老人误改卡片）
+                            if (prefs.lockHomeLayout) {
+                                Toast.makeText(
+                                    context,
+                                    "桌面已锁定。要改卡片，请让子女到「子女设置 → 桌面 → 锁定桌面布局」关闭",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            } else if (prefs.needsGate()) {
                                 pendingEditKey = key
                                 showEditPin = true
                             } else {
@@ -429,6 +441,11 @@ fun ElderHomeScreen(
                             }
                         },
                         onRefreshTiles = onRefreshTiles,
+                        crashNotice = crashNotice,
+                        onOpenCrashLog = {
+                            onCrashNoticeDismiss()
+                            showCrashLog = true
+                        },
                     )
                 }
             }
@@ -639,6 +656,10 @@ fun ElderHomeScreen(
                 },
             )
         }
+        // v0.13.0：上次意外退出的记录，点提示条后在这里查看（只读本机日志）
+        if (showCrashLog) {
+            ElderLogDialog(onDismiss = { showCrashLog = false })
+        }
     }
 }
 
@@ -662,6 +683,8 @@ private fun HomeContent(
     onStartWxPerson: (FamilyContact, Boolean) -> Unit,
     onEditCard: (String) -> Unit,
     onRefreshTiles: () -> Unit,
+    crashNotice: String? = null,
+    onOpenCrashLog: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
@@ -721,14 +744,23 @@ private fun HomeContent(
     val setupIssues = remember(refreshTick, now / 60_000) {
         try { ElderHomeWarnings.issues(ElderKeepAlive.status(context)) } catch (_: Throwable) { emptyList() }
     }
-    // v0.8.0：错过提醒当天补提示 & 微信通话助手掉线提示（仅在桌面有微信相关卡片时提示）
+    // v0.13.0：回桌面时检查助手是否掉线：无障碍（仅当桌面有微信/扫码卡片且系统里确实开启过）、
+    // 短信看护的通知使用权；掉线才提示，点一下直达对应系统设置
     var stateTick by remember { mutableStateOf(0) }
     var showMissedDialog by remember { mutableStateOf(false) }
     val todayKey = ElderMissedReminders.todayKey(now)
-    val wxHelperDown = remember(refreshTick, configuredTiles, now) {
-        configuredTiles.any { ElderGuard.isWeChatKey(it) } &&
-            WeChatCallLauncher.isAccessibilityEnabledInSettings(context) &&
-            !WeChatCallLauncher.isAccessibilityConnected(context)
+    val serviceWarnings = remember(refreshTick, configuredTiles, now) {
+        try {
+            ElderHomeWarnings.serviceWarnings(
+                needsWeChatHelper = ElderHomeWarnings.needsWeChatHelper(configuredTiles),
+                accessibilityEnabledInSettings = WeChatCallLauncher.isAccessibilityEnabledInSettings(context),
+                accessibilityConnected = WeChatCallLauncher.isAccessibilityConnected(context),
+                remoteSmsOn = prefs.remoteSms,
+                notificationAccess = ElderRemoteSms.hasNotificationAccess(context),
+            )
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
     val missedItems = remember(refreshTick, now, stateTick, medsAll, remindersAll) {
         val dateKey = ElderMissedReminders.todayKey(now)
@@ -1012,22 +1044,52 @@ private fun HomeContent(
                     )
                 }
             }
-            // v0.8.0：微信通话助手被系统回收时，回到桌面给一条温和提示，点一下去系统无障碍重新开启
-            if (wxHelperDown) {
+            // v0.13.0：上次异常退出提示（只显示一次，点开查看本机运行日志）
+            if (!crashNotice.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(if (wpStyle) 0.dp else 14.dp))
+                        .background(ElderDanger.copy(alpha = 0.10f))
+                        .clickable(onClickLabel = "查看运行日志") { onOpenCrashLog() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        crashNotice,
+                        fontSize = tierSp(15, fontTier),
+                        fontWeight = FontWeight.SemiBold,
+                        color = ElderDanger,
+                    )
+                }
+            }
+            // v0.13.0：助手掉线提示（无障碍 / 短信看护通知使用权被系统收回时），点一下去系统设置重新开启
+            for (warning in serviceWarnings) {
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(if (wpStyle) 0.dp else 14.dp))
                         .background(ElderDanger.copy(alpha = 0.12f))
-                        .clickable(onClickLabel = "去重新开启微信通话助手") {
-                            WeChatCallLauncher.openAccessibilitySettings(context)
+                        .clickable(onClickLabel = "去重新开启") {
+                            when (warning.target) {
+                                ElderHomeWarnings.TARGET_ACCESSIBILITY ->
+                                    WeChatCallLauncher.openAccessibilitySettings(context)
+                                else -> if (!ElderRemoteSms.openNotificationAccessSettings(context)) {
+                                    Toast.makeText(
+                                        context,
+                                        "打不开通知使用权页面，请到系统设置 → 通知 → 通知使用权里开启",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "微信通话助手被系统关闭了，点这里重新开启 ›",
+                        warning.text,
                         fontSize = tierSp(15, fontTier),
                         fontWeight = FontWeight.SemiBold,
                         color = ElderDanger,

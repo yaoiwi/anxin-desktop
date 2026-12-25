@@ -48,9 +48,13 @@ import java.util.Locale
  * - 不做「跳过」：返回键不关闭，漏服情况可在子女设置里看当天状态。
  */
 class ElderMedReminderActivity : ComponentActivity() {
+    /** v0.13.0：是否已临时提高媒体音量并开启持续震动（防止重复开始/结束） */
+    private var alertStarted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v0.13.0：提醒期间临时提高媒体音量（TTS 走媒体通道）并持续震动，结束后恢复
+        startAlert()
         // 锁屏上也显示并点亮屏幕（API 27+ 用官方 API，26 走 flag 兜底）
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
@@ -101,8 +105,23 @@ class ElderMedReminderActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        stopAlert()
         try { ElderSpeech.stop() } catch (_: Throwable) {}
         super.onDestroy()
+    }
+
+    private fun startAlert() {
+        if (alertStarted) return
+        alertStarted = true
+        try { ElderAlertBoost.begin(this) } catch (_: Throwable) {}
+        try { ElderAlertVibrator.start(this) } catch (_: Throwable) {}
+    }
+
+    private fun stopAlert() {
+        if (!alertStarted) return
+        alertStarted = false
+        try { ElderAlertVibrator.stop(this) } catch (_: Throwable) {}
+        try { ElderAlertBoost.end(this) } catch (_: Throwable) {}
     }
 }
 
