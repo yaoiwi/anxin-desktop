@@ -28,7 +28,7 @@ object ElderGuard {
     const val ACTION_FAMILY = "@action/family"
     /** v0.3.0：打开系统通讯录选人后拨号（不读整本通讯录），以及微信语音/视频入口 */
     const val ACTION_CONTACT_PICK = "@action/contact_pick"
-    /** v0.7.9：通用「微信通话」入口：点开选人页，默认打语音，可切换打视频 */
+    /** v0.7.9：通用「微信通话」入口：点开选人页；v0.10.1 起默认打视频（视频按钮在左），可切打语音 */
     const val ACTION_WX_CALL = "@action/wx_call"
     /** 旧版「微信语音 / 微信视频」通用键：只用于升级迁移，不再出现在可添加列表 */
     const val ACTION_WX_VOICE = "@action/wx_voice"

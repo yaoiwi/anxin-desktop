@@ -109,7 +109,8 @@ import java.util.Locale
 private const val SOS_HOLD_MS = 2_000L
 
 /**
- * v0.7.9：合并后的「微信通话」选人浮层：默认打语音，顶部可切到「打视频」，再点家人即拨出。
+ * v0.7.9：合并后的「微信通话」选人浮层；v0.10.1 起默认打视频、视频按钮在左（语音在右），
+ * 点家人即拨出。
  * 网格末尾有「添加联系人」轻量磁贴；无家人时中央直接给添加按钮。不弹键盘、不让老人打字。
  */
 @Composable
@@ -121,7 +122,7 @@ internal fun WxChooserOverlay(
     onAddContact: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var mode by remember { mutableStateOf(WeChatCallMode.VOICE) }
+    var mode by remember { mutableStateOf(WeChatCallMode.VIDEO) }
     Column(
         modifier = Modifier.fillMaxSize().background(ElderBg).padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
@@ -129,32 +130,32 @@ internal fun WxChooserOverlay(
         Spacer(Modifier.height(4.dp))
         Text(
             if (contacts.isEmpty()) "还没有添加家人"
-            else "先选打语音还是打视频，再点家人；默认打语音",
+            else "先选打视频还是打语音，再点家人；默认打视频",
             fontSize = tierSp(16, fontTier),
             color = ElderSubInk,
         )
         Spacer(Modifier.height(10.dp))
 
-        // 语音默认选中；要用视频时点一下「打视频」再选人，不靠小图标或颜色单独传意
+        // v0.10.1：视频在左且默认选中；要用语音时点一下右边「打语音」再选人，不靠小图标或颜色单独传意
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(if (wpTiles) 8.dp else 12.dp),
         ) {
             WxModeButton(
-                label = "打语音（默认）",
-                selected = mode == WeChatCallMode.VOICE,
-                fontTier = fontTier,
-                wpTiles = wpTiles,
-                modifier = Modifier.weight(1f),
-                onClick = { mode = WeChatCallMode.VOICE },
-            )
-            WxModeButton(
-                label = "打视频",
+                label = "打视频（默认）",
                 selected = mode == WeChatCallMode.VIDEO,
                 fontTier = fontTier,
                 wpTiles = wpTiles,
                 modifier = Modifier.weight(1f),
                 onClick = { mode = WeChatCallMode.VIDEO },
+            )
+            WxModeButton(
+                label = "打语音",
+                selected = mode == WeChatCallMode.VOICE,
+                fontTier = fontTier,
+                wpTiles = wpTiles,
+                modifier = Modifier.weight(1f),
+                onClick = { mode = WeChatCallMode.VOICE },
             )
         }
         Spacer(Modifier.height(12.dp))

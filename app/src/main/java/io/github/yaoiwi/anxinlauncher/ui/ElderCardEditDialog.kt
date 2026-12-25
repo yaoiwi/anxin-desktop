@@ -225,7 +225,7 @@ internal fun ElderCardEditDialog(
                             Text("微信通话对象", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "选「每次点开选人」则点卡片后先选打语音还是打视频，再挑家人头像；选某位家人则一键直达给他打微信语音（视频专属卡在磁贴管理里单独添加）。",
+                                "选「每次点开选人」则点卡片后先选打视频还是打语音，再挑家人头像；选某位家人则一键直达给他打微信视频（语音专属卡在磁贴管理里单独添加）。",
                                 fontSize = 12.sp,
                                 lineHeight = 18.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -241,8 +241,8 @@ internal fun ElderCardEditDialog(
                             )
                         }
                         items(family, key = { "wxbind_" + it.id }) { c ->
-                            // 通用「微信通话」绑定某位家人时默认生成语音专属卡；已是个人视频卡的保持视频
-                            val voice = ElderGuard.wxPersonTarget(tileKey)?.first ?: true
+                            // 通用「微信通话」绑定某位家人时默认生成视频专属卡（v0.10.1）；已是个人语音卡的保持语音
+                            val voice = ElderGuard.wxPersonTarget(tileKey)?.first ?: false
                             WxChoiceRow(
                                 title = "${c.name}（${c.wechatName.trim().ifEmpty { c.name }}）",
                                 selected = boundTarget?.let { it.first == voice && it.second == c.id } == true,

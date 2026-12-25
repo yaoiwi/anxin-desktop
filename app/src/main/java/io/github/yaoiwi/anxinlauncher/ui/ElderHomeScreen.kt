@@ -559,8 +559,8 @@ fun ElderHomeScreen(
                     }
                 },
                 onBindWxPerson = { cid ->
-                    // 通用「微信通话」绑定某位家人时默认生成语音专属卡；个人视频卡保持视频
-                    val voice = ElderGuard.wxPersonTarget(editKey)?.first ?: true
+                    // 通用「微信通话」绑定某位家人时默认生成视频专属卡（v0.10.1）；个人语音卡保持语音
+                    val voice = ElderGuard.wxPersonTarget(editKey)?.first ?: false
                     val newKey = if (cid == null) {
                         ElderGuard.ACTION_WX_CALL
                     } else ElderGuard.wxPersonKey(voice, cid) ?: editKey
