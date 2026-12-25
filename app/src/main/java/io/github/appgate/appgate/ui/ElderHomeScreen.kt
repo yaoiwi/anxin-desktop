@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.ContactsContract
 import android.provider.Settings
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,6 +41,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,7 +72,9 @@ import io.github.appgate.appgate.ElderFamily
 import io.github.appgate.appgate.ElderFamilyStore
 import io.github.appgate.appgate.ElderGuard
 import io.github.appgate.appgate.ElderInfoCardStore
+import io.github.appgate.appgate.ElderLunar
 import io.github.appgate.appgate.ElderSettingsActivity
+import io.github.appgate.appgate.ElderSpeech
 import io.github.appgate.appgate.ElderTileStore
 import io.github.appgate.appgate.ElderTorch
 import io.github.appgate.appgate.FamilyContact
@@ -87,7 +91,7 @@ import java.util.Locale
 
 private const val SOS_HOLD_MS = 2_000L
 
-private enum class HomeOverlay { NONE, FAMILY, SOS, WX_VOICE, WX_VIDEO, INFO_CARD }
+private enum class HomeOverlay { NONE, FAMILY, SOS, WX_VOICE, WX_VIDEO, INFO_CARD, NIGHT }
 
 /** 内置动作与名称解析（与 PackageManager 打交道，放 UI 层，纯过滤逻辑在 ElderGuard 单测） */
 internal fun elderTileLabel(context: Context, key: String): String =
@@ -223,6 +227,7 @@ fun ElderHomeScreen(
                             onBack = closeOverlay,
                         )
                     }
+                    HomeOverlay.NIGHT -> NightLightOverlay(onBack = closeOverlay)
                     HomeOverlay.NONE -> HomeContent(
                         configuredTiles = configuredTiles,
                         tileLabels = tileLabels,
@@ -232,6 +237,7 @@ fun ElderHomeScreen(
                         onOpenSos = { openOverlay(HomeOverlay.SOS) },
                         onOpenInfoCard = { openOverlay(HomeOverlay.INFO_CARD) },
                         onOpenWx = { mode -> openOverlay(if (mode == WeChatCallMode.VOICE) HomeOverlay.WX_VOICE else HomeOverlay.WX_VIDEO) },
+                        onOpenNight = { openOverlay(HomeOverlay.NIGHT) },
                         onStartWxPerson = { c, voice ->
                             startWx(ElderFamily.wechatSearchName(c), if (voice) WeChatCallMode.VOICE else WeChatCallMode.VIDEO)
                         },
@@ -353,6 +359,7 @@ private fun HomeContent(
     onOpenSos: () -> Unit,
     onOpenInfoCard: () -> Unit,
     onOpenWx: (WeChatCallMode) -> Unit,
+    onOpenNight: () -> Unit,
     onStartWxPerson: (FamilyContact, Boolean) -> Unit,
     onEditCard: (String) -> Unit,
     onRefreshTiles: () -> Unit,
@@ -406,6 +413,7 @@ private fun HomeContent(
             key == ElderGuard.ACTION_WX_VIDEO -> onOpenWx(WeChatCallMode.VIDEO)
             key == ElderGuard.ACTION_CONTACT_PICK -> openContactPicker()
             key == ElderGuard.ACTION_INFO -> onOpenInfoCard()
+            key == ElderGuard.ACTION_NIGHT -> onOpenNight()
             key == ElderGuard.ACTION_TORCH -> {
                 // 手电筒：点一下开、再点一下关；setTorchMode 免 CAMERA 权限
                 when (ElderTorch.toggle(context)) {
@@ -453,7 +461,15 @@ private fun HomeContent(
             .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    // v0.4.1：点一下时钟语音报时（本地 TTS，不联网），参考乐龄桌面的语音辅助
+                    .clickable(onClickLabel = "语音报时") {
+                        ElderSpeech.speak(context, ElderSpeech.timeAnnouncement(now))
+                    },
+            ) {
                 Text(
                     text = SimpleDateFormat("HH:mm", locale).format(Date(now)),
                     fontSize = clockSize.sp,
@@ -465,6 +481,25 @@ private fun HomeContent(
                     text = SimpleDateFormat("M月d日 EEE", Locale.CHINESE).format(Date(now)),
                     fontSize = dateSize.sp,
                     fontWeight = FontWeight.Medium,
+                    color = ElderSubInk,
+                    maxLines = 1,
+                )
+                Text(
+                    // v0.4.1：农历（1900–2100 离线推算），超出范围自动隐藏
+                    text = remember(now) {
+                        ElderLunar.desktopText(
+                            java.time.Instant.ofEpochMilli(now)
+                                .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                        )
+                    },
+                    fontSize = (dateSize * 0.72f).sp,
+                    fontWeight = FontWeight.Medium,
+                    color = ElderSubInk,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "点一下报时",
+                    fontSize = 13.sp,
                     color = ElderSubInk,
                     maxLines = 1,
                 )
@@ -748,5 +783,63 @@ private fun ElderTileCard(
             lineHeight = tierSp(30, fontTier),
             modifier = Modifier.weight(1f),
         )
+    }
+}
+
+/**
+ * 夜灯浮层（v0.4.1，参考乐龄桌面/BaldPhone）：全屏暖光，晚上起夜当柔光灯用。
+ * - 暖琥珀色不刺眼，比手电筒柔、比摸黑亮；
+ * - 期间保持亮屏、亮度拉满（暖色下不晃眼）；
+ * - 退出时恢复原亮度，不留下系统层副作用。
+ */
+@Composable
+private fun NightLightOverlay(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    DisposableEffect(Unit) {
+        val window = activity?.window
+        val original = window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window?.attributes = window?.attributes?.apply {
+            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window?.attributes = window?.attributes?.apply { screenBrightness = original }
+        }
+    }
+    BackHandler(enabled = true) { onBack() }
+
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color(0xFFE8964F)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("🌙", fontSize = 96.sp)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "夜灯已点亮",
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF4A2E52),
+            )
+            Text(
+                "按住手机或放在床头；不用了点下面按钮关掉",
+                fontSize = 17.sp,
+                color = Color(0xFF6B4472),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 40.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF4A2E52))
+                .clickable(onClickLabel = "关闭夜灯") { onBack() }
+                .padding(horizontal = 48.dp, vertical = 18.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("关闭夜灯", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFE3B8))
+        }
     }
 }

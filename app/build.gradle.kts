@@ -10,10 +10,10 @@ fun signingValue(env: String, prop: String): String? =
     System.getenv(env)?.takeIf { it.isNotBlank() }
         ?: signingProps.getProperty(prop)?.takeIf { it.isNotBlank() }
 
-// 安心桌面（长辈桌面）独立源码工程 0.3.0
+// 安心桌面（长辈桌面）独立源码工程 0.4.1
 // 包名 io.github.appgate.launcher，无 root / 无 Xposed / 无网络依赖
-val appVersionCode = 7
-val appVersionName = "0.4.0"
+val appVersionCode = 8
+val appVersionName = "0.4.1"
 
 val storePath = signingValue("KEYSTORE_FILE", "storeFile")
 val storePwd = signingValue("KEYSTORE_PASSWORD", "storePassword")

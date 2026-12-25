@@ -48,8 +48,11 @@ import io.github.appgate.appgate.ElderFamilyStore
 import io.github.appgate.appgate.ElderGuard
 import io.github.appgate.appgate.ElderHomeActivity
 import io.github.appgate.appgate.ElderInfoCardStore
+import io.github.appgate.appgate.ElderMedsStore
+import io.github.appgate.appgate.ElderMedAlarm
 import io.github.appgate.appgate.ElderPrefs
 import io.github.appgate.appgate.ElderTileStore
+import io.github.appgate.appgate.WeChatCallAccessibilityService
 import io.github.appgate.appgate.WeChatCallLauncher
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -123,12 +126,18 @@ fun ElderSettingsScreen(
     var tileLabels by remember { mutableStateOf(initialSnap.labels) }
     var directDial by remember { mutableStateOf(prefs.directDial) }
     var wxHelperOn by remember { mutableStateOf(WeChatCallLauncher.isAccessibilityConnected(context)) }
+    // v0.4.1：吃药提醒 + 微信来电自动接听（声明在 ON_RESUME 观察器之前供其刷新）
+    val medsStore = remember { ElderMedsStore(context) }
+    var medsCount by remember { mutableStateOf(medsStore.load().size) }
+    var wxAutoAnswer by remember { mutableStateOf(prefs.wxAutoAnswer) }
     val lifecycleOwner = context as? androidx.lifecycle.LifecycleOwner
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 wxHelperOn = WeChatCallLauncher.isAccessibilityConnected(context)
                 directDial = prefs.directDial && context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                wxAutoAnswer = prefs.wxAutoAnswer
+                medsCount = try { ElderMedsStore(context).load().size } catch (_: Throwable) { medsCount }
             }
         }
         lifecycleOwner?.lifecycle?.addObserver(observer)
@@ -151,6 +160,7 @@ fun ElderSettingsScreen(
     var infoCard by remember { mutableStateOf(infoCardStore.load()) }
     var showInfoCardEdit by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<ElderBackup.BackupData?>(null) }
+    var showMeds by remember { mutableStateOf(false) }
 
     val roleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -169,10 +179,12 @@ fun ElderSettingsScreen(
                 labels = tileLabels,
                 infoCard = infoCard,
                 family = familyStore.load(),
+                meds = medsStore.load(),
                 prefs = ElderBackup.PrefsSnapshot(
                     fontTier = ElderFontTier.clamp(fontTier),
                     darkMode = darkMode,
                     directDial = prefs.directDial,
+                    wxAutoAnswer = prefs.wxAutoAnswer,
                 ),
             )
             val now = System.currentTimeMillis()
@@ -318,6 +330,20 @@ fun ElderSettingsScreen(
         }
         Spacer(Modifier.height(14.dp))
 
+        // —— 吃药提醒（v0.4.1） ——
+        Text("吃药提醒", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+        Spacer(Modifier.height(6.dp))
+        AppCard {
+            Column {
+                ActionRow(
+                    title = if (medsCount == 0) "设置吃药提醒" else "管理吃药提醒（已设 $medsCount 种）",
+                    summary = "每天定时在锁屏上全屏大字提醒，老人点「已服用」即可；可选药盒照片（“照着这盒吃”）",
+                    onClick = { showMeds = true },
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
         // —— 通话与微信（v0.3.0） ——
         Text("通话与微信", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
         Spacer(Modifier.height(6.dp))
@@ -361,6 +387,36 @@ fun ElderSettingsScreen(
                     },
                 )
                 if (wxHelperOn) {
+                    SectionDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("微信来电自动接听", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                if (wxAutoAnswer) "已开启：子女打微信语音/视频过来会自动接听；只认「管理家人」里的微信备注名/姓名"
+                                else "未开启（默认）：来电仍需老人自己点绿色接听键；开启后只自动接听家人来电",
+                                fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                            )
+                        }
+                        Spacer(Modifier.padding(start = 8.dp))
+                        AppButton(
+                            text = if (wxAutoAnswer) "关闭" else "开启",
+                            onClick = {
+                                val next = !wxAutoAnswer
+                                prefs.wxAutoAnswer = next
+                                WeChatCallAccessibilityService.instance?.setAutoAnswer(next)
+                                wxAutoAnswer = next
+                                toast(
+                                    context,
+                                    if (next) "已开启自动接听（需保持「微信通话助手」开启）"
+                                    else "已关闭自动接听，来电恢复手动接听",
+                                )
+                            },
+                        )
+                    }
                     SectionDivider()
                     ActionRow(
                         title = "关闭微信通话助手",
@@ -597,6 +653,12 @@ fun ElderSettingsScreen(
             onDismiss = { showInfoCardEdit = false },
         )
     }
+    if (showMeds) {
+        ElderMedsDialog(
+            onChanged = { medsCount = it.size },
+            onDismiss = { showMeds = false },
+        )
+    }
     pendingImport?.let { data ->
         Dialog(onDismissRequest = { pendingImport = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Column(
@@ -624,6 +686,12 @@ fun ElderSettingsScreen(
                             familyStore.save(data.family)
                             familyCount = data.family.size
                             infoCard = infoCardStore.save(data.infoCard)
+                            medsStore.save(data.meds)
+                            medsCount = data.meds.size
+                            ElderMedAlarm.scheduleNext(context)
+                            prefs.wxAutoAnswer = data.prefs.wxAutoAnswer
+                            WeChatCallAccessibilityService.instance?.setAutoAnswer(data.prefs.wxAutoAnswer)
+                            wxAutoAnswer = data.prefs.wxAutoAnswer
                             prefs.fontTier = data.prefs.fontTier
                             fontTier = prefs.fontTier
                             prefs.directDial = data.prefs.directDial

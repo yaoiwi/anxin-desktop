@@ -16,13 +16,15 @@ import org.json.JSONObject
  */
 object ElderBackup {
     const val BACKUP_TYPE = "anxin-elder-backup"
-    const val BACKUP_VERSION = 1
+    /** v2（0.4.1）起包含吃药清单与微信自动接听开关；v1 备份仍可导入，缺字段回落默认 */
+    const val BACKUP_VERSION = 2
 
     /** 随备份一起恢复的界面偏好（不含 PIN） */
     data class PrefsSnapshot(
         val fontTier: Int = 0,
         val darkMode: Boolean = false,
         val directDial: Boolean = false,
+        val wxAutoAnswer: Boolean = false,
     )
 
     data class BackupData(
@@ -31,6 +33,7 @@ object ElderBackup {
         val infoCard: ElderInfoCard,
         val family: List<FamilyContact>,
         val prefs: PrefsSnapshot,
+        val meds: List<ElderMed> = emptyList(),
     )
 
     /** 构建备份 JSON（exportedAt 传"yyyy-MM-dd HH:mm"即可，仅用于人看） */
@@ -46,12 +49,14 @@ object ElderBackup {
                 JSONObject()
                     .put("fontTier", data.prefs.fontTier)
                     .put("darkMode", data.prefs.darkMode)
-                    .put("directDial", data.prefs.directDial),
+                    .put("directDial", data.prefs.directDial)
+                    .put("wxAutoAnswer", data.prefs.wxAutoAnswer),
             )
             .put("tiles", JSONArray(sanitizeTiles(data.tiles)))
             .put("tileLabels", labelsObj)
             .put("infoCard", ElderInfoCards.toJson(data.infoCard))
             .put("family", JSONArray(ElderFamily.toJson(data.family)))
+            .put("meds", JSONArray(ElderMeds.toJson(data.meds)))
     }
 
     /** 解析备份文本；类型不符或 JSON 损坏返回 null（调用方提示"不是有效的备份文件"） */
@@ -64,6 +69,7 @@ object ElderBackup {
                 fontTier = prefsObj.optInt("fontTier", 0).coerceIn(0, 2),
                 darkMode = prefsObj.optBoolean("darkMode", false),
                 directDial = prefsObj.optBoolean("directDial", false),
+                wxAutoAnswer = prefsObj.optBoolean("wxAutoAnswer", false),
             )
             val tiles = sanitizeTiles(
                 (0 until o.optJSONArray("tiles")?.length().let { len -> len ?: 0 })
@@ -77,12 +83,14 @@ object ElderBackup {
                 }
             }
             val family = ElderFamily.fromJson(o.optJSONArray("family")?.toString().orEmpty())
+            val meds = ElderMeds.fromJson(o.optJSONArray("meds")?.toString().orEmpty())
             BackupData(
                 tiles = tiles,
                 labels = labels.filterKeys { it in tiles },
                 infoCard = ElderInfoCards.fromJson(o.optJSONObject("infoCard")),
                 family = family,
                 prefs = prefs,
+                meds = meds,
             )
         } catch (_: Throwable) { null }
     }

@@ -44,6 +44,81 @@ class WeChatCallAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var task: Task? = null
 
+    // —— v0.4.1 来电自动接听（默认关闭；设置里开启后由这里常驻观察微信前台界面） ——
+    @Volatile private var autoAnswerEnabled: Boolean = false
+    @Volatile private var lastAnswerAt: Long = 0L
+    @Volatile private var familyNamesCache: List<String> = emptyList()
+    @Volatile private var familyNamesLoadedAt: Long = 0L
+
+    private val watcher = object : Runnable {
+        override fun run() {
+            if (autoAnswerEnabled) {
+                try { tickAutoAnswer() } catch (_: Throwable) { /* 界面切换瞬间节点回收，等下一轮 */ }
+                handler.postDelayed(this, WATCHER_TICK_MS)
+            }
+        }
+    }
+
+    /** 设置页开关调这里：运行中的服务实例立即生效，无需重新开关无障碍 */
+    fun setAutoAnswer(on: Boolean) {
+        autoAnswerEnabled = on
+        if (on) {
+            handler.removeCallbacks(watcher)
+            handler.postDelayed(watcher, WATCHER_TICK_MS)
+        } else {
+            handler.removeCallbacks(watcher)
+        }
+    }
+
+    private fun tickAutoAnswer() {
+        // 正在执行「主动拨打」任务时让路，不观察来电
+        if (task != null) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastAnswerAt < WeChatUiLogic.AUTO_ANSWER_COOLDOWN_MS) return
+
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() != WeChatCallLauncher.PKG) return
+        val nodes = ArrayList<AccessibilityNodeInfo>(256)
+        try {
+            collectNodes(root, nodes, 0)
+            val texts = ArrayList<String>(nodes.size * 2)
+            for (n in nodes) {
+                n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts.add(it) }
+                n.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts.add(it) }
+            }
+            val names = loadFamilyNames(now)
+            if (!WeChatUiLogic.shouldAutoAnswer(texts, names)) return
+
+            // 找到可点击的「接听」节点（text 或 contentDescription 精确匹配）
+            val answer = nodes.firstOrNull { n ->
+                WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), WeChatUiLogic.ANSWER_LABELS) &&
+                    hasClickableSelfOrParent(n)
+            } ?: return
+            val matchedName = texts.firstOrNull { t -> names.any { it == t.trim() } } ?: "家人"
+            if (clickNodeOrParent(answer)) {
+                lastAnswerAt = SystemClock.uptimeMillis()
+                Toast.makeText(
+                    applicationContext,
+                    "已自动接听「$matchedName」的微信来电（仅限家人列表）",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        } finally {
+            @Suppress("DEPRECATION")
+            nodes.forEach { n -> try { n.recycle() } catch (_: Throwable) {} }
+        }
+    }
+
+    /** 家人微信备注名/姓名缓存：10 秒刷新一次，避免每 800ms 读一次存储 */
+    private fun loadFamilyNames(now: Long): List<String> {
+        if (familyNamesLoadedAt > 0L && now - familyNamesLoadedAt < 10_000L) return familyNamesCache
+        familyNamesCache = try {
+            ElderFamilyStore(applicationContext).load().map { ElderFamily.wechatSearchName(it) }
+        } catch (_: Throwable) { emptyList() }
+        familyNamesLoadedAt = now
+        return familyNamesCache
+    }
+
     private val ticker = object : Runnable {
         override fun run() {
             val t = task ?: return
@@ -57,11 +132,15 @@ class WeChatCallAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        setAutoAnswer(try { ElderPrefs(applicationContext).wxAutoAnswer } catch (_: Throwable) { false })
     }
 
     override fun onDestroy() {
         if (instance === this) instance = null
         stopInternal()
+        // 服务被系统回收时同步停掉来电观察；下次连接 onServiceConnected 会按设置重开
+        autoAnswerEnabled = false
+        handler.removeCallbacks(watcher)
         super.onDestroy()
     }
 
@@ -412,5 +491,7 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         private const val LEAVE_CANCEL_MS = 3_000L
         private const val PHASE_FIND_CONTACT = 0
         private const val PHASE_MENU = 1
+        /** 来电观察节奏：800ms 一次足够跟上微信来电弹窗 */
+        private const val WATCHER_TICK_MS = 800L
     }
 }

@@ -54,6 +54,40 @@ object WeChatUiLogic {
         }
     }
 
+    /**
+     * v0.4.1 来电自动接听（参考银杏 OldLauncher 的视频来电自动接听）：
+     * 来电页特征是「接听」按钮出现（语音/视频来电的按钮文案一致，均含「接听」两个字）。
+     * 注意：来电页同时有「挂断 / 提醒我」按钮，不能因出现「挂断」就判为拨出页；
+     * 拨出页的独有特征是「正在呼叫 / 等待对方接受」等文案。
+     * 只识别、只代点「接听」；「挂断 / 提醒我」等按钮一律不碰。
+     */
+    val ANSWER_LABELS = listOf("接听", "视频接听", "语音接听")
+    val DECLINE_LABELS = listOf("挂断", "拒绝", "提醒我", "稍后提醒")
+    /** 拨出中（非来电）页的独有特征词：出现即说明不是「正在来电」 */
+    val OUTGOING_CALL_MARKERS = listOf("正在呼叫", "等待对方接受", "正在接通", "取消呼叫")
+    /** 同一次来电只代接一次的冷却时间（毫秒） */
+    const val AUTO_ANSWER_COOLDOWN_MS = 20_000L
+
+    /** 当前屏幕是否是「正在来电」页（出现接听按钮且没有拨出中特征词） */
+    fun isIncomingCall(texts: Collection<String>): Boolean {
+        var answerSeen = false
+        for (t in texts) {
+            if (OUTGOING_CALL_MARKERS.any { marker -> t.contains(marker) }) return false
+            if (ANSWER_LABELS.any { it == t.trim() }) answerSeen = true
+        }
+        return answerSeen
+    }
+
+    /**
+     * 是否满足自动接听条件（纯函数）：来电页 + 屏幕上出现「管理家人」里配置的
+     * 微信备注名/姓名（精确匹配，避免替陌生号码代接）。
+     */
+    fun shouldAutoAnswer(texts: Collection<String>, familyNames: Collection<String>): Boolean {
+        if (familyNames.isEmpty()) return false
+        if (!isIncomingCall(texts)) return false
+        return texts.any { t -> familyNames.any { it.isNotBlank() && it == t.trim() } }
+    }
+
     fun isInCall(texts: Collection<String>): Boolean {
         for (t in texts) {
             if (IN_CALL_MARKERS.any { marker -> t.contains(marker) }) return true
