@@ -48,10 +48,6 @@
         <package android:name="com.eg.android.AlipayGphone" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="weixin" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
             <data android:scheme="alipayqr" />
         </intent>
         <!-- v0.11.1 支付宝收款码（alipays 是支付宝主 scheme） -->

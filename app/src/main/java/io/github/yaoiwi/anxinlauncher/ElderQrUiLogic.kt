@@ -21,8 +21,9 @@ object ElderQrUiLogic {
         ElderGuard.ACTION_ALIPAY_SCAN -> "alipayqr://platformapi/startapp?saId=10000007"
         // v0.11.1 修复：收款码只能用 20000123；20000056 是「付款码（向商家付款）」，绝不能用在收款码磁贴
         ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> "alipays://platformapi/startapp?saId=20000123"
-        // 微信扫一扫：微信从未公开，部分版本会忽略；打开失败时由无障碍服务兜底点按
-        ElderGuard.ACTION_WX_SCAN -> "weixin://dl/scan"
+        // v0.12.2：微信扫一扫不再尝试 weixin://dl/scan。真机日志显示该 scheme 在微信 8.0.80 上
+        // 可能长时间停在「progressBar / 更多信息」加载页或直接拉不起微信，改为正常启动微信后由无障碍点「+ → 扫一扫」
+        ElderGuard.ACTION_WX_SCAN -> null
         else -> null
     }
 

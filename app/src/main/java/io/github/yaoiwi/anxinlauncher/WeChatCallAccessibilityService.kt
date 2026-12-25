@@ -115,7 +115,8 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         var leftPkgSince: Long = 0L,
         var enteredPkg: Boolean = false,
         var lastPermHintAt: Long = 0L,
-        var noStepLoggedPhase: Int = -1,
+        var lastWaitHintAt: Long = 0L,
+        var lastNoStepLogAt: Long = 0L,
     )
 
     private val handler = Handler(Looper.getMainLooper())
@@ -513,8 +514,15 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                 return
             }
             if (!t.enteredPkg) {
-                // 冷启动微信/支付宝可能要好几秒，给足 12 秒，避免还没进应用就取消
-                if (now - t.startedAt > QR_ENTER_TIMEOUT_MS) finish("没能打开${appLabel}，请点磁贴重试")
+                // 冷启动微信/支付宝可能要好几秒，给足 18 秒，避免还没进应用就取消
+                if (now - t.startedAt > QR_ENTER_TIMEOUT_MS) {
+                    finish("没能打开${appLabel}，请点磁贴重试")
+                    return
+                }
+                if (now - t.startedAt > 2_500L && now - t.lastWaitHintAt >= 4_000L) {
+                    t.lastWaitHintAt = now
+                    hint("正在启动${appLabel}，请稍候…", 3_500L)
+                }
                 return
             }
             if (t.leftPkgSince == 0L) t.leftPkgSince = now
@@ -579,15 +587,21 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                 }
                 return
             }
-            // 找不到当前步骤：记一次诊断，方便从运行日志看当时界面有哪些文案
-            if (t.noStepLoggedPhase != t.phase && now - t.phaseStartedAt > 2_500L) {
-                t.noStepLoggedPhase = t.phase
+            // 找不到当前步骤：每 4 秒记一次诊断，方便从运行日志看当时界面有哪些文案（含加载页到首页的变化）
+            if (now - t.lastNoStepLogAt >= 4_000L) {
+                t.lastNoStepLogAt = now
                 val sample = texts.asSequence().map { it.replace("\n", " ").take(18) }.distinct().take(24).joinToString("|")
                 ElderLog.log(
                     applicationContext, "QR",
                     "未找到阶段${t.phase}候选(${ElderQrUiLogic.stepCandidates(t.key, t.phase).joinToString("/")}) " +
                         "窗口=${roots.size} 文案=[$sample] key=${t.key}",
                 )
+            }
+            // 微信冷启动时可能先停在启动/加载页（只有 progressBar、更多信息 等极少文字），继续等并给老人明确反馈
+            val loadingLike = texts.size <= 4 || texts.any { it.equals("progressBar", ignoreCase = true) }
+            if (loadingLike && now - t.phaseStartedAt > 2_200L && now - t.lastWaitHintAt >= 3_500L) {
+                t.lastWaitHintAt = now
+                hint("${appLabel}正在加载，请稍等…", 3_500L)
             }
         } finally {
             @Suppress("DEPRECATION")
@@ -1369,9 +1383,9 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         /** v0.7.4：参考奶奶的家 500ms 看门狗节奏，缩短微信界面变化后的等待 */
         private const val TICK_MS = 500L
         private const val TIMEOUT_MS = 45_000L
-        private const val QR_TIMEOUT_MS = 30_000L
-        /** v0.12.1：冷启动微信/支付宝的等待时间；期间没进入应用不判成「已离开」 */
-        private const val QR_ENTER_TIMEOUT_MS = 12_000L
+        private const val QR_TIMEOUT_MS = 40_000L
+        /** v0.12.2：冷启动微信/支付宝的等待时间（真机冷启动可到 6~12 秒）；期间没进入应用不判成「已离开」 */
+        private const val QR_ENTER_TIMEOUT_MS = 18_000L
         private const val LEAVE_CANCEL_MS = 4_000L
         private const val PHASE_FIND_CONTACT = 0
         private const val PHASE_MENU = 1
