@@ -164,6 +164,69 @@ object WeChatUiLogic {
         return false
     }
 
+    // ===== v0.7.4：参考开源项目（奶奶的家 / MoreTalk）补充的安全匹配 =====
+
+    /** 微信搜索结果页「联系人」分区标题（优先可点） */
+    val CONTACT_SECTION_TITLES = setOf("联系人", "微信联系人", "contacts")
+
+    /**
+     * 搜索结果页其他分区标题（明确属于这些分区的同名项不自动点，避免把聊天记录里的同名条目当联系人）。
+     * 只纳入微信搜索页常见的分组名，宁缺毋滥：识别不到分组时仍按原有「取最靠上」逻辑。
+     */
+    val OTHER_SECTION_TITLES = setOf(
+        "聊天记录", "群聊", "公众号", "服务号", "小程序", "视频号", "功能", "最常使用",
+        "朋友圈", "文章", "表情", "收藏", "文件", "音乐", "转账", "位置", "游戏", "搜索指定内容",
+    )
+    const val SECTION_CONTACTS = "contacts"
+    const val SECTION_OTHER = "other"
+
+    /** 搜索结果候选（top 为控件顶边像素；section 为所在分区，未知为 null） */
+    data class ContactCandidate(val top: Int, val section: String?)
+
+    /** 去掉分区标题末尾的计数（如「联系人(3)」「聊天记录 12」）后识别分区类型 */
+    fun sectionKindOf(raw: String?): String? {
+        val base = normalizeLabel(raw).replace(Regex("""\d+$"""), "")
+        if (base.isEmpty()) return null
+        val lower = base.lowercase(Locale.ROOT)
+        if (base in CONTACT_SECTION_TITLES || lower in CONTACT_SECTION_TITLES) return SECTION_CONTACTS
+        if (base in OTHER_SECTION_TITLES || lower in OTHER_SECTION_TITLES) return SECTION_OTHER
+        return null
+    }
+
+    /**
+     * 在搜索结果候选中选一个要点的联系人（纯函数）：
+     * 1. 有「联系人」分区的匹配 → 取最靠上的那个（微信搜索结果里联系人区排在聊天记录之上）；
+     * 2. 没有分区信息（老版本/改版识别不到分组）→ 保持原行为，取最靠上的；
+     * 3. 匹配项全部明确落在聊天记录/群聊等非联系人分区 → 返回 null 不点，严格避免拨错人。
+     */
+    fun chooseContactCandidateIndex(candidates: List<ContactCandidate>): Int? {
+        if (candidates.isEmpty()) return null
+        candidates.indices
+            .filter { candidates[it].section == SECTION_CONTACTS }
+            .minByOrNull { candidates[it].top }
+            ?.let { return it }
+        return candidates.indices
+            .filter { candidates[it].section == null }
+            .minByOrNull { candidates[it].top }
+    }
+
+    /** 菜单候选项（label 为菜单文案，rectKey 为屏幕区域字符串） */
+    data class MenuTarget(val label: String, val rectKey: String)
+
+    /**
+     * 排除与上次点击完全相同（同文案且同位置）的菜单项。
+     * 背景（来自奶奶的家状态机）：点开「视频通话」弹出二级选择框后，旧面板里的「视频通话」
+     * 还在原位置，如果按「取最靠上」再点它，会把二级弹层点没；应当只点新出现的那一项。
+     */
+    fun filterFreshMenuTargets(
+        targets: List<MenuTarget>,
+        lastLabel: String?,
+        lastRectKey: String?,
+    ): List<MenuTarget> {
+        if (lastLabel == null || lastRectKey == null) return targets
+        return targets.filterNot { it.label == lastLabel && it.rectKey == lastRectKey }
+    }
+
     /** 文案归一化：忽略空白、圆括号、中点等装饰字符，提升微信/支付宝改版后的文案容错 */
     fun normalizeLabel(raw: String?): String =
         raw?.trim().orEmpty().replace(Regex("""[\s\u3000·•()（）【】\[\]]"""), "")

@@ -1,9 +1,11 @@
 package io.github.yaoiwi.anxinlauncher
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.graphics.Color
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
@@ -67,6 +69,9 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         var backCount: Int = 0
         /** tickMenu 里已点「+」的次数，避免面板动画慢时反复开关 */
         var menuOpenAttempts: Int = 0
+        /** v0.7.4：上次点过的菜单项（文案 + 屏幕区域），用于排除二级弹层出现后旧面板里的同一项 */
+        var lastMenuLabel: String? = null
+        var lastMenuRectKey: String? = null
         /** v0.7.1：刚点开联系人行的时间；聊天页标题识别不利时靠它确认已进入聊天 */
         var clickedContactAt: Long = 0L
         /** v0.7.2：首次拿到微信根节点的时间（冷启动保护，避免把启动页/加载页当成二级页） */
@@ -576,6 +581,8 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                 t.lastSearchQuery = ""
                 t.inputAttempts = 0
                 t.menuOpenAttempts = 1
+                t.lastMenuLabel = null
+                t.lastMenuRectKey = null
                 t.clickedContactAt = 0L
                 hint("已进入「$name」的聊天，正在打开通话菜单", 2_200L)
             }
@@ -639,7 +646,18 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         }
 
         // 4) 会话列表 / 搜索结果 / 通讯录里点目标联系人（同名时取最靠上的那行）
-        val candidate = findContactRow(nodes, name, h)
+        //    v0.7.4：在搜索结果页按分区挑——优先「联系人」分区；同名项只在「聊天记录/群聊」等
+        //    分区里时（联系人里根本没这个人）不点，避免拨错人。
+        val rows = findContactRows(nodes, name, h)
+        val rowPick = pickContactRow(rows, nodes, h, useSections = searchEditable != null)
+        if (rowPick?.blocked == true) {
+            // 刚搜出来可能还在陆续渲染，先等 1.5 秒稳定再判定「只有非联系人分区」
+            if (now - t.lastSearchAt < 1_500L) return
+            if (switchToAlternateName(t, now)) return
+            finish("微信联系人里没找到「$name」（同名只在聊天记录里），请子女核对「管理家人」里的微信备注名")
+            return
+        }
+        val candidate = rowPick?.node
         if (candidate != null) {
             if (now - t.lastClickAt < 1_000L) return
             val rect = boundsOf(candidate)
@@ -820,12 +838,21 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         )
         if (menuLabel != null) {
             if (now - t.lastClickAt < 1_100L) return
-            // 同名项同时存在时（面板项与弹出菜单项），弹出的二级菜单更靠上，优先取靠上的那个
-            val target = nodes.filter { n ->
+            // v0.7.4：候选 = 满足条件的全部同名项，先排除「上一次点过的同一位置」再取最靠上的。
+            // 二级弹层出现后旧面板里的同名项还在原位置，资格被排除；新弹层里的项才会被选中。
+            val all = nodes.filter { n ->
                 WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), listOf(menuLabel)) &&
                     boundsOf(n).let { it.top > h * 0.12 && it.height() in 1..700 && it.width() > 0 } &&
                     hasClickableSelfOrParent(n)
-            }.minByOrNull { boundsOf(it).top }
+            }
+            val freshKeys = WeChatUiLogic.filterFreshMenuTargets(
+                all.map { WeChatUiLogic.MenuTarget(menuLabel, boundsOf(it).toShortString()) },
+                t.lastMenuLabel, t.lastMenuRectKey,
+            ).map { it.label to it.rectKey }.toSet()
+            val target = all.filter { (menuLabel to boundsOf(it).toShortString()) in freshKeys }
+                .minByOrNull { boundsOf(it).top }
+            // 有同名项但全部是上次点过的旧位置：等二级弹层/页面变化，超时则走恢复流程
+            val staleOnly = target == null && all.isNotEmpty()
 
             if (target != null) {
                 val rect = boundsOf(target)
@@ -840,10 +867,12 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                 ElderLog.log(
                     applicationContext, "WX",
                     "点菜单「$menuLabel」${if (clicked) "成功" else "失败"} 第${t.sameClickCount}次 " +
-                        "rect=${rect.toShortString()}",
+                        "rect=${rect.toShortString()} 旧位置已排除=${t.lastMenuRectKey ?: "-"}",
                 )
                 if (clicked) {
                     t.lastClickAt = now
+                    t.lastMenuLabel = menuLabel
+                    t.lastMenuRectKey = rect.toShortString()
                     if (menuLabel == "视频通话" && t.mode.isVoice) {
                         // 语音模式下先点「视频通话」只是展开二级弹层，还没真正拨出；此时不启用呼叫页判定
                         t.openedVideoEntry = true
@@ -854,6 +883,10 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                     }
                     return
                 }
+            } else if (staleOnly && now - t.lastClickAt > 2_600L) {
+                ElderLog.log(applicationContext, "WX", "菜单只有已点过的旧项(label=$menuLabel)，没有新弹层，进入恢复")
+                recoverFromStuck(t, nodes)
+                return
             }
         }
 
@@ -886,6 +919,9 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                 t.menuOpenAttempts++
                 t.lastClickAt = now
                 t.phaseStartedAt = now
+                // 面板重新打开：新面板的菜单位置可以与之前相同，清掉「已点旧位置」标记
+                t.lastMenuLabel = null
+                t.lastMenuRectKey = null
                 hint("正在打开聊天菜单…", 2_000L)
                 return
             }
@@ -931,6 +967,8 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         t.clickedCallEntry = false
         t.inputAttempts = 0
         t.menuOpenAttempts = 0
+        t.lastMenuLabel = null
+        t.lastMenuRectKey = null
         t.clickedContactAt = 0L
         t.phaseStartedAt = SystemClock.uptimeMillis()
         t.lastClickAt = t.phaseStartedAt
@@ -1064,11 +1102,54 @@ class WeChatCallAccessibilityService : AccessibilityService() {
     private fun isEditableNode(n: AccessibilityNodeInfo): Boolean =
         n.isEditable || n.className?.toString()?.contains("EditText") == true
 
-    private fun findContactRow(
+    private data class ContactRowPick(val node: AccessibilityNodeInfo?, val blocked: Boolean)
+
+    /** v0.7.4：在搜索结果页按分区挑选联系人；非搜索页（通讯录/会话列表）保持取最靠上 */
+    private fun pickContactRow(
+        rows: List<AccessibilityNodeInfo>,
+        nodes: List<AccessibilityNodeInfo>,
+        screenH: Int,
+        useSections: Boolean,
+    ): ContactRowPick? {
+        if (rows.isEmpty()) return null
+        if (!useSections) return ContactRowPick(rows.minByOrNull { boundsOf(it).top }, false)
+        val sections = collectSectionMarkers(nodes, screenH)
+        val candidates = rows.map { n ->
+            val top = boundsOf(n).top
+            WeChatUiLogic.ContactCandidate(top, sections.lastOrNull { it.first <= top }?.second) to n
+        }
+        val idx = WeChatUiLogic.chooseContactCandidateIndex(candidates.map { it.first })
+        return if (idx != null) ContactRowPick(candidates[idx].second, false)
+        else ContactRowPick(null, true)
+    }
+
+    /** v0.7.4：搜索页的分区标题（联系人 / 聊天记录 / 群聊…）及其顶边位置，按从上到下排序 */
+    private fun collectSectionMarkers(nodes: List<AccessibilityNodeInfo>, screenH: Int): List<Pair<Int, String>> {
+        val markers = ArrayList<Pair<Int, String>>()
+        for (n in nodes) {
+            if (isEditableNode(n)) continue
+            val rawText = n.text?.toString()
+            val rawDesc = n.contentDescription?.toString()
+            if (rawText.isNullOrBlank() && rawDesc.isNullOrBlank()) continue
+            // 分区标题是短文案，先做廉价的长度预筛
+            if ((rawText?.length ?: 0) > 12 && (rawDesc?.length ?: 0) > 12) continue
+            val b = boundsOf(n)
+            if (b.top < 0 || b.top > screenH * 0.95 || b.height() !in 1..260 || b.width() <= 0) continue
+            // 标题不是可点条目；同名联系人行是可点的，借此区分
+            if (hasClickableSelfOrParent(n)) continue
+            val kind = WeChatUiLogic.sectionKindOf(rawText)
+                ?: WeChatUiLogic.sectionKindOf(rawDesc)
+                ?: continue
+            markers.add(b.top to kind)
+        }
+        return markers.sortedBy { it.first }
+    }
+
+    private fun findContactRows(
         nodes: List<AccessibilityNodeInfo>,
         targetName: String,
         screenH: Int,
-    ): AccessibilityNodeInfo? {
+    ): List<AccessibilityNodeInfo> {
         return nodes.filter { n ->
             !isEditableNode(n) &&
                 (WeChatUiLogic.matchesContactName(n.text?.toString(), targetName) ||
@@ -1077,7 +1158,7 @@ class WeChatCallAccessibilityService : AccessibilityService() {
                     b.height() in 1..400 && b.width() > 0 &&
                         b.top > screenH * 0.09 && b.top < screenH * 0.90
                 } && hasClickableSelfOrParent(n)
-        }.minByOrNull { boundsOf(it).top }
+        }.sortedBy { boundsOf(it).top }
     }
 
     private fun hasClickableSelfOrParent(n: AccessibilityNodeInfo): Boolean =
@@ -1116,7 +1197,32 @@ class WeChatCallAccessibilityService : AccessibilityService() {
             depth++
         }
         if (cur !== node) recycleQuietly(cur)
-        return try { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Throwable) { false }
+        val fallback = try { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Throwable) { false }
+        if (fallback) return true
+        // v0.7.4（参考 MoreTalk）：个别微信控件对 ACTION_CLICK 无响应，改用无障碍手势点击控件中心兜底
+        return tapCenter(boundsOf(node))
+    }
+
+    /**
+     * v0.7.4：手势点击节点中心。只在节点点击明确失败后调用，坐标来自已校验过的控件区域，不使用固定坐标。
+     */
+    private fun tapCenter(rect: Rect): Boolean {
+        if (rect.width() <= 0 || rect.height() <= 0) return false
+        val dm = resources.displayMetrics
+        val x = rect.centerX().coerceIn(1, maxOf(1, dm.widthPixels - 2)).toFloat()
+        val y = rect.centerY().coerceIn(1, maxOf(1, dm.heightPixels - 2)).toFloat()
+        return try {
+            val path = Path().apply {
+                moveTo(x, y)
+                lineTo(x + 1f, y)
+            }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, 60L))
+                .build()
+            val ok = dispatchGesture(gesture, null, null)
+            ElderLog.log(applicationContext, "WX", "节点 ACTION_CLICK 无响应，改手势点击中心($x,$y) ok=$ok")
+            ok
+        } catch (_: Throwable) { false }
     }
 
     private fun boundsOf(n: AccessibilityNodeInfo): Rect {
@@ -1144,8 +1250,9 @@ class WeChatCallAccessibilityService : AccessibilityService() {
         @Volatile var instance: WeChatCallAccessibilityService? = null
             private set
 
-        private const val FIRST_DELAY_MS = 1_300L
-        private const val TICK_MS = 650L
+        private const val FIRST_DELAY_MS = 1_000L
+        /** v0.7.4：参考奶奶的家 500ms 看门狗节奏，缩短微信界面变化后的等待 */
+        private const val TICK_MS = 500L
         private const val TIMEOUT_MS = 45_000L
         private const val QR_TIMEOUT_MS = 25_000L
         private const val LEAVE_CANCEL_MS = 4_000L

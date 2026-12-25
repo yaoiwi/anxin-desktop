@@ -1,6 +1,8 @@
 package io.github.yaoiwi.anxinlauncher
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -76,5 +78,76 @@ class WeChatAutomationLogicTest {
         assertFalse(WeChatUiLogic.isPermissionDialogPackage("io.github.yaoiwi.anxinlauncher"))
         assertFalse(WeChatUiLogic.isPermissionDialogPackage(null))
         assertFalse(WeChatUiLogic.isPermissionDialogPackage(""))
+    }
+
+    @Test
+    fun `v0_7_4_搜索分区标题识别_带计数与未知分组`() {
+        assertEquals(WeChatUiLogic.SECTION_CONTACTS, WeChatUiLogic.sectionKindOf("联系人"))
+        assertEquals(WeChatUiLogic.SECTION_CONTACTS, WeChatUiLogic.sectionKindOf(" 联系人 "))
+        assertEquals(WeChatUiLogic.SECTION_CONTACTS, WeChatUiLogic.sectionKindOf("联系人(3)"))
+        assertEquals(WeChatUiLogic.SECTION_CONTACTS, WeChatUiLogic.sectionKindOf("联系人（12）"))
+        assertEquals(WeChatUiLogic.SECTION_OTHER, WeChatUiLogic.sectionKindOf("聊天记录"))
+        assertEquals(WeChatUiLogic.SECTION_OTHER, WeChatUiLogic.sectionKindOf("聊天记录 8"))
+        assertEquals(WeChatUiLogic.SECTION_OTHER, WeChatUiLogic.sectionKindOf("群聊"))
+        assertEquals(WeChatUiLogic.SECTION_OTHER, WeChatUiLogic.sectionKindOf("公众号"))
+        // 普通联系人名/未知分组不归入任何已知分区，仍走原有「取最靠上」逻辑
+        assertNull(WeChatUiLogic.sectionKindOf("妈妈"))
+        assertNull(WeChatUiLogic.sectionKindOf(""))
+        assertNull(WeChatUiLogic.sectionKindOf(null))
+    }
+
+    @Test
+    fun `v0_7_4_搜索结果优先联系人分区_只在非联系人分区时不点`() {
+        // 联系人分区在聊天记录下面也能认出来
+        val cands = listOf(
+            WeChatUiLogic.ContactCandidate(top = 500, section = WeChatUiLogic.SECTION_OTHER),
+            WeChatUiLogic.ContactCandidate(top = 900, section = WeChatUiLogic.SECTION_CONTACTS),
+        )
+        assertEquals(1, WeChatUiLogic.chooseContactCandidateIndex(cands))
+        // 同属联系人分区取最靠上
+        val two = listOf(
+            WeChatUiLogic.ContactCandidate(top = 900, section = WeChatUiLogic.SECTION_CONTACTS),
+            WeChatUiLogic.ContactCandidate(top = 400, section = WeChatUiLogic.SECTION_CONTACTS),
+        )
+        assertEquals(1, WeChatUiLogic.chooseContactCandidateIndex(two))
+        // 只在聊天记录/群聊等分区：宁可不点，避免拨错人
+        val onlyOther = listOf(
+            WeChatUiLogic.ContactCandidate(top = 400, section = WeChatUiLogic.SECTION_OTHER),
+            WeChatUiLogic.ContactCandidate(top = 700, section = WeChatUiLogic.SECTION_OTHER),
+        )
+        assertNull(WeChatUiLogic.chooseContactCandidateIndex(onlyOther))
+        // 识别不到分区（老版本/改版）：保持原行为取最靠上
+        val unknown = listOf(
+            WeChatUiLogic.ContactCandidate(top = 600, section = null),
+            WeChatUiLogic.ContactCandidate(top = 300, section = null),
+        )
+        assertEquals(1, WeChatUiLogic.chooseContactCandidateIndex(unknown))
+        // 同时有联系人分区与未知候选：优先联系人分区
+        val mixed = listOf(
+            WeChatUiLogic.ContactCandidate(top = 200, section = null),
+            WeChatUiLogic.ContactCandidate(top = 500, section = WeChatUiLogic.SECTION_CONTACTS),
+        )
+        assertEquals(1, WeChatUiLogic.chooseContactCandidateIndex(mixed))
+        assertNull(WeChatUiLogic.chooseContactCandidateIndex(emptyList()))
+    }
+
+    @Test
+    fun `v0_7_4_二级弹层出现后排除已点过的旧菜单项`() {
+        val targets = listOf(
+            WeChatUiLogic.MenuTarget("视频通话", "[700,1500][900,1600]"),
+            WeChatUiLogic.MenuTarget("视频通话", "[200,900][500,1000]"),
+        )
+        // 排除上次点过的旧面板项，只剩二级弹层里的新项
+        val fresh = WeChatUiLogic.filterFreshMenuTargets(
+            targets, "视频通话", "[700,1500][900,1600]",
+        )
+        assertEquals(listOf(WeChatUiLogic.MenuTarget("视频通话", "[200,900][500,1000]")), fresh)
+        // 文案不同（如语音模式找「语音通话」）不过滤
+        assertEquals(2, WeChatUiLogic.filterFreshMenuTargets(targets, "语音通话", "[700,1500][900,1600]").size)
+        // 没有上次点击记录时全部保留
+        assertEquals(2, WeChatUiLogic.filterFreshMenuTargets(targets, null, null).size)
+        // 唯一候选就是上次点过的位置 → 过滤为空（上层据此等待/恢复，不再重复点旧项）
+        val onlyOld = listOf(WeChatUiLogic.MenuTarget("视频通话", "[700,1500][900,1600]"))
+        assertTrue(WeChatUiLogic.filterFreshMenuTargets(onlyOld, "视频通话", "[700,1500][900,1600]").isEmpty())
     }
 }
