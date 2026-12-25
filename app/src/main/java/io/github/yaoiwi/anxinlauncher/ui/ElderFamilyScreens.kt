@@ -176,7 +176,6 @@ internal fun FamilyOverlay(
     wpTiles: Boolean,
     onDial: (String) -> Unit,
     onOpenSos: () -> Unit,
-    onAddContact: () -> Unit,
     onBack: () -> Unit,
 ) {
     Column(
@@ -213,17 +212,16 @@ internal fun FamilyOverlay(
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "点下面「添加联系人」，添加后会显示在这里，点一下就能拨号。\n也可以请子女在「子女设置 → 管理家人」里添加。",
+                        "请子女在「子女设置 → 管理家人」里添加。\n添加后会显示在这里，点一下就能拨号。",
                         fontSize = tierSp(17, fontTier),
                         lineHeight = tierSp(27, fontTier),
                         color = if (wpTiles) ElderWpTiles.onTileMuted else ElderSubInk,
                         textAlign = TextAlign.Center,
                     )
-                    Spacer(Modifier.height(16.dp))
-                    AppButton(text = "添加联系人", onClick = onAddContact)
                 }
             }
         } else {
+            // v0.14.2：防误触，老人家人二级页只显示家人卡片，不再放「添加联系人」入口
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -232,10 +230,6 @@ internal fun FamilyOverlay(
             ) {
                 items(contacts, key = { it.id }) { contact ->
                     FamilyContactCard(contact, fontTier, wpTiles) { onDial(contact.phone) }
-                }
-                // v0.7.9：网格末尾轻量「添加联系人」磁贴，不抢真人卡片的主操作
-                item(key = "__add_contact__") {
-                    AddContactTile(fontTier = fontTier, wpTiles = wpTiles, onClick = onAddContact)
                 }
             }
         }

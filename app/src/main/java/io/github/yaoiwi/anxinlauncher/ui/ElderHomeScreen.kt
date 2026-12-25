@@ -355,7 +355,6 @@ fun ElderHomeScreen(
                         wpTiles = wpTiles,
                         onDial = { startDial(it, prefs.directDial, false) },
                         onOpenSos = openSos,
-                        onAddContact = requestAddContact,
                         onBack = closeOverlay,
                     )
                     HomeOverlay.SOS -> SosOverlay(

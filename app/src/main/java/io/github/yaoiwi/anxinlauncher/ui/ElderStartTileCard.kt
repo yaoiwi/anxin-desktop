@@ -294,7 +294,7 @@ internal fun StartMosaicGrid(
     }
 }
 
-/** v0.14.1：开始屏幕顶部固定时间带——点时间点「报时」，「混排/统一」一键切换磁贴排版 */
+/** v0.14.2：开始屏幕顶部固定时间带——去掉「开始」装饰字样与「报时」小按钮防误触；点大时间仍可语音报时 */
 @Composable
 internal fun StartClockHeader(
     nowMillis: Long,
@@ -311,7 +311,7 @@ internal fun StartClockHeader(
     val dateLine = if (lunarShort.isBlank()) dateStr else "$dateStr · $lunarShort"
 
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = java.text.SimpleDateFormat("HH:mm", locale).format(java.util.Date(nowMillis)),
                 fontSize = 50.sp,
@@ -323,26 +323,14 @@ internal fun StartClockHeader(
                     .weight(1f)
                     .clickableNoRipple(onClick = onSpeakTime),
             )
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "开始",
-                    fontSize = 21.sp,
-                    lineHeight = 25.sp,
-                    fontWeight = FontWeight.Light,
-                    color = ElderSubInk,
-                    modifier = Modifier.padding(end = 2.dp, bottom = 5.dp),
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HeaderSmallButton(
+                    text = if (sizeMixed) "统一" else "混排",
+                    onClick = onToggleSizeMode,
+                    highlight = true,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    HeaderSmallButton(text = "报时", onClick = onSpeakTime)
-                    Spacer(Modifier.width(5.dp))
-                    HeaderSmallButton(
-                        text = if (sizeMixed) "统一" else "混排",
-                        onClick = onToggleSizeMode,
-                        highlight = true,
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    HeaderSmallButton(text = "设置", onClick = onOpenSettings)
-                }
+                Spacer(Modifier.width(6.dp))
+                HeaderSmallButton(text = "设置", onClick = onOpenSettings)
             }
         }
         Text(
@@ -353,7 +341,7 @@ internal fun StartClockHeader(
             color = ElderSubInk,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().clickableNoRipple(onClick = onSpeakTime),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
