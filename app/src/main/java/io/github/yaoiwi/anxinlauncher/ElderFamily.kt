@@ -53,6 +53,15 @@ object ElderFamily {
     fun avatarText(name: String): String =
         name.trim().firstOrNull()?.toString() ?: DEFAULT_NAME.first().toString()
 
+    /**
+     * v0.7.7：头像文件名。每次换照片都带新的时间戳（文件名变化 → 界面重新解码刷新图片）；
+     * 只保留安全字符，避免联系人 id 里的特殊字符进入文件名。
+     */
+    fun avatarFileName(contactId: String, stamp: Long): String {
+        val safe = contactId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(24).ifEmpty { "family" }
+        return "avatar_${safe}_${stamp}.png"
+    }
+
     /** 微信搜索联系人时用的名字：优先微信备注名，空则姓名（纯函数） */
     fun wechatSearchName(c: FamilyContact): String =
         c.wechatName.trim().ifEmpty { c.name.trim() }.ifEmpty { DEFAULT_NAME }
@@ -146,11 +155,19 @@ object FamilyAvatars {
     /** 把系统选择器返回的头像 URI 复制成本地 PNG；失败返回 null（界面用姓名首字兜底） */
     fun importFromUri(context: Context, contactId: String, uri: Uri): String? {
         return try {
-            val src = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return null
-            if (src.width <= 0 || src.height <= 0) return null
+            val cr = context.contentResolver
+            // v0.7.7：先只读尺寸再按 inSampleSize 解码，相册里的大照片（几千万像素）不会把内存撑爆
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_PX) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val src = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+            if (src.width <= 0 || src.height <= 0) { src.recycle(); return null }
             val scaled = scaleDown(src, MAX_PX)
             val dir = File(context.filesDir, DIR).apply { mkdirs() }
-            val name = "avatar_$contactId.png"
+            val name = ElderFamily.avatarFileName(contactId, System.currentTimeMillis())
             File(dir, name).outputStream().use { scaled.compress(Bitmap.CompressFormat.PNG, 100, it) }
             if (scaled !== src) scaled.recycle()
             src.recycle()

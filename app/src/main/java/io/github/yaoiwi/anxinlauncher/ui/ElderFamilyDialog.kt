@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +66,8 @@ fun ElderFamilyDialog(
     var editingWx by remember { mutableStateOf<FamilyContact?>(null) }
     var wxDraft by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    /** v0.7.7：正在等相册选照片的那位家人 */
+    var avatarTarget by remember { mutableStateOf<FamilyContact?>(null) }
 
     LaunchedEffect(contacts) { onCountChanged(contacts.size) }
 
@@ -114,6 +118,36 @@ fun ElderFamilyDialog(
         }
     }
 
+    // v0.7.7：给家人换照片——系统相册/文件选择器只返回选中的那一张，复制成本地 256px 小图，不申请存储权限
+    val avatarPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        val target = avatarTarget
+        avatarTarget = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        val saved = try { FamilyAvatars.importFromUri(context, target.id, uri) } catch (_: Throwable) { null }
+        if (saved == null) {
+            error = "照片没保存上，请换一张图片（或重新拍照）再试"
+        } else {
+            if (target.avatarFile.isNotBlank() && target.avatarFile != saved) {
+                FamilyAvatars.delete(context, target.avatarFile)
+            }
+            contacts = store.save(contacts.map { if (it.id == target.id) it.copy(avatarFile = saved) else it })
+            error = ""
+            Toast.makeText(context, "已换上「${target.name}」的照片", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val pickAvatar: (FamilyContact) -> Unit = { contact ->
+        avatarTarget = contact
+        try {
+            avatarPicker.launch("image/*")
+        } catch (_: Throwable) {
+            avatarTarget = null
+            error = "没有可用的相册或文件选择器"
+        }
+    }
+
     val openPicker: () -> Unit = {
         if (contacts.size >= ElderFamily.MAX_CONTACTS) {
             error = "最多添加 ${ElderFamily.MAX_CONTACTS} 位家人，先移除一位再添加"
@@ -140,7 +174,7 @@ fun ElderFamilyDialog(
             Text("家人（${contacts.size}/${ElderFamily.MAX_CONTACTS}）", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(
-                "只保存你挑选的家人；不读取整本通讯录，也不需要通讯录权限。填上微信备注名后，「微信语音 / 微信视频」卡片就能直接找他。",
+                "只保存你挑选的家人；不读取整本通讯录，也不需要通讯录权限。填上微信备注名后，「微信语音 / 微信视频」卡片就能直接找他。点家人头像或下面的「换照片」可从相册换一张照片（只存在本机）。",
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -164,7 +198,24 @@ fun ElderFamilyDialog(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        FamilyAvatar(contact = contact, size = 46.dp, textSize = 20.sp)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            FamilyAvatar(
+                                contact = contact,
+                                size = 46.dp,
+                                textSize = 20.sp,
+                                modifier = Modifier.clip(CircleShape).clickable { pickAvatar(contact) },
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "换照片",
+                                fontSize = 10.sp,
+                                color = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { pickAvatar(contact) }
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(contact.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

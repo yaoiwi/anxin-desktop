@@ -113,4 +113,15 @@ class ElderFamilyTest {
         assertEquals("发短信", ElderGuard.tileLabel(ElderGuard.ACTION_SMS) { "不该调用" })
         assertEquals("信", ElderGuard.tileBadge(ElderGuard.ACTION_SMS))
     }
+
+    @Test
+    fun `v0_7_7_换头像文件名带时间戳且过滤特殊字符`() {
+        val a = ElderFamily.avatarFileName("m1abc", 1_700_000_000_000L)
+        val b = ElderFamily.avatarFileName("m1abc", 1_700_000_000_001L)
+        assertEquals("avatar_m1abc_1700000000000.png", a)
+        assertTrue(a != b) // 每次换照片文件名不同，界面才会重新解码刷新
+        assertEquals("avatar_family_1.png", ElderFamily.avatarFileName("", 1L))
+        assertEquals("avatar_phone86138_2.png", ElderFamily.avatarFileName("phone:+86 138", 2L))
+        assertTrue(a.endsWith(".png"))
+    }
 }

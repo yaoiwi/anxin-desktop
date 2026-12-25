@@ -431,7 +431,7 @@ fun ElderSettingsScreen(
                     summary = if (familyCount == 0) {
                         "还没有添加。添加后桌面「家人」磁贴、紧急求助页都能直接点；最多 ${ElderFamily.MAX_CONTACTS} 位"
                     } else {
-                        "已添加 $familyCount 位（最多 ${ElderFamily.MAX_CONTACTS} 位）；只保存你挑选的家人，不需要通讯录权限"
+                        "已添加 $familyCount 位（最多 ${ElderFamily.MAX_CONTACTS} 位）；点家人头像可换照片，不需要通讯录权限"
                     },
                     onClick = { showFamily = true },
                 )
