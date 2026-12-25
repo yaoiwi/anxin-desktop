@@ -71,10 +71,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.yaoiwi.anxinlauncher.ElderCallSim
 import io.github.yaoiwi.anxinlauncher.ElderFamily
 import io.github.yaoiwi.anxinlauncher.ElderFamilyStore
 import io.github.yaoiwi.anxinlauncher.ElderGuard
 import io.github.yaoiwi.anxinlauncher.ElderInfoCardStore
+import io.github.yaoiwi.anxinlauncher.ElderLog
 import io.github.yaoiwi.anxinlauncher.ElderLunar
 import io.github.yaoiwi.anxinlauncher.ElderMeds
 import io.github.yaoiwi.anxinlauncher.ElderMedsStore
@@ -138,6 +140,8 @@ private fun launchElderTile(context: Context, key: String) {
             ?: Intent(Intent.ACTION_VIEW).apply { setPackage(key) }
     }
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    // v0.7.3：「打电话」磁贴也沿用系统默认电话卡，避免双卡弹窗
+    if (key == ElderGuard.ACTION_DIAL) ElderCallSim.applyDefaultSim(context, intent)
     val pm = context.packageManager
     val canOpen = try { intent.resolveActivity(pm) != null } catch (_: Exception) { true }
     if (!canOpen) {
@@ -220,6 +224,51 @@ fun ElderHomeScreen(
         onRefreshTiles()
     }
 
+    // v0.7.3：双卡拨号沿用系统默认电话卡。首次在双卡机上拨号时说明并申请一次「读取电话状态」；
+    // 无论允许与否都继续拨号（拒绝时回落到系统原有选卡流程），之后不再重复打扰。
+    var pendingDial by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var pendingDialClosesOverlay by remember { mutableStateOf(false) }
+    val simPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingDial
+        pendingDial = null
+        ElderLog.log(context, "CALLSIM", "电话状态授权结果 granted=$granted；${ElderCallSim.describeForLog(context)}")
+        if (pending != null) {
+            if (!granted) {
+                Toast.makeText(context, "未允许读取电话状态，双卡可能仍会询问用哪张卡", Toast.LENGTH_SHORT).show()
+            }
+            if (pending.first.isEmpty()) {
+                launchElderTile(context, ElderGuard.ACTION_DIAL)
+            } else {
+                val ok = dialPhone(context, pending.first, pending.second)
+                if (ok && pendingDialClosesOverlay) closeOverlay()
+            }
+        }
+        pendingDialClosesOverlay = false
+    }
+    val startDial: (String, Boolean, Boolean) -> Unit = { number, direct, closeAfter ->
+        if (ElderCallSim.mayNeedPermission(context) && !prefs.simPermissionPrompted) {
+            prefs.simPermissionPrompted = true
+            pendingDial = number to direct
+            pendingDialClosesOverlay = closeAfter
+            simPermissionLauncher.launch(android.Manifest.permission.READ_PHONE_STATE)
+        } else {
+            val ok = dialPhone(context, number, direct)
+            if (ok && closeAfter) closeOverlay()
+        }
+    }
+    val openDialer: () -> Unit = {
+        if (ElderCallSim.mayNeedPermission(context) && !prefs.simPermissionPrompted) {
+            prefs.simPermissionPrompted = true
+            pendingDial = "" to prefs.directDial
+            pendingDialClosesOverlay = false
+            simPermissionLauncher.launch(android.Manifest.permission.READ_PHONE_STATE)
+        } else {
+            launchElderTile(context, ElderGuard.ACTION_DIAL)
+        }
+    }
+
     /** v0.6.0 紧急求助入口移到家人页底部：先按需发自动求助短信，再打开求助页 */
     val openSos: () -> Unit = {
         if (prefs.sosAutoSms) {
@@ -251,7 +300,7 @@ fun ElderHomeScreen(
                         contacts = contacts,
                         fontTier = fontTier,
                         wpTiles = wpTiles,
-                        onDial = { dialPhone(context, it) },
+                        onDial = { startDial(it, prefs.directDial, false) },
                         onOpenSos = openSos,
                         onBack = closeOverlay,
                     )
@@ -260,7 +309,7 @@ fun ElderHomeScreen(
                         fontTier = fontTier,
                         wpTiles = wpTiles,
                         // 紧急求助页强制走拨号盘确认，不受「一键直拨」开关影响，避免误触直接呼出 120/110/119
-                        onDial = { dialPhone(context, it, direct = false) },
+                        onDial = { startDial(it, false, false) },
                         infoCard = remember { ElderInfoCardStore(context).load() },
                         onOpenInfoCard = { openOverlay(HomeOverlay.INFO_CARD) },
                         onBack = closeOverlay,
@@ -270,7 +319,7 @@ fun ElderHomeScreen(
                         contacts = contacts,
                         fontTier = fontTier,
                         wpTiles = wpTiles,
-                        onDial = { dialPhone(context, it) },
+                        onDial = { startDial(it, prefs.directDial, false) },
                         onBack = closeOverlay,
                     )
                     HomeOverlay.WX_VOICE, HomeOverlay.WX_VIDEO -> {
@@ -289,7 +338,7 @@ fun ElderHomeScreen(
                         calls = missedCalls,
                         fontTier = fontTier,
                         wpTiles = wpTiles,
-                        onDial = { dialPhone(context, it) },
+                        onDial = { startDial(it, prefs.directDial, false) },
                         onMarkRead = {
                             missedCalls = emptyList()
                             prefs.missedSeenAtMs = System.currentTimeMillis()
@@ -302,7 +351,7 @@ fun ElderHomeScreen(
                         fontTier = fontTier,
                         wpTiles = wpTiles,
                         onDial = { number ->
-                            if (dialPhone(context, number)) closeOverlay()
+                            startDial(number, prefs.directDial, true)
                         },
                         onBack = closeOverlay,
                     )
@@ -319,6 +368,8 @@ fun ElderHomeScreen(
                         onOpenNight = { openOverlay(HomeOverlay.NIGHT) },
                         onOpenMissed = { openOverlay(HomeOverlay.MISSED) },
                         onOpenDialpad = { openOverlay(HomeOverlay.DIALPAD) },
+                        onDial = { startDial(it, prefs.directDial, false) },
+                        onOpenDialer = openDialer,
                         onOpenQrGuide = { key -> qrGuideKey = key },
                         onStartWxPerson = { c, voice ->
                             startWx(c, if (voice) WeChatCallMode.VOICE else WeChatCallMode.VIDEO)
@@ -469,6 +520,8 @@ private fun HomeContent(
     onOpenNight: () -> Unit,
     onOpenMissed: () -> Unit,
     onOpenDialpad: () -> Unit,
+    onDial: (String) -> Unit,
+    onOpenDialer: () -> Unit,
     onOpenQrGuide: (String) -> Unit,
     onStartWxPerson: (FamilyContact, Boolean) -> Unit,
     onEditCard: (String) -> Unit,
@@ -526,7 +579,7 @@ private fun HomeContent(
         val uri = result.data?.data
         val pair = uri?.let { try { readPickedPhoneNumber(context, it) } catch (_: Throwable) { null } }
         if (pair != null) {
-            dialPhone(context, pair.second)
+            onDial(pair.second)
         } else {
             Toast.makeText(context, "没选到电话号码，请重试", Toast.LENGTH_SHORT).show()
         }
@@ -568,10 +621,11 @@ private fun HomeContent(
             }
             key == ElderGuard.ACTION_MISSED -> onOpenMissed()
             key == ElderGuard.ACTION_DIALPAD -> onOpenDialpad()
+            key == ElderGuard.ACTION_DIAL -> onOpenDialer()
             ElderGuard.isQrAction(key) -> {
                 if (!ElderQrLauncher.start(context, key)) onOpenQrGuide(key)
             }
-            ElderGuard.callPersonPhone(key) != null -> dialPhone(context, ElderGuard.callPersonPhone(key)!!)
+            ElderGuard.callPersonPhone(key) != null -> onDial(ElderGuard.callPersonPhone(key)!!)
             ElderGuard.wxPersonTarget(key) != null -> {
                 val wx = ElderGuard.wxPersonTarget(key)!!
                 val c = try {

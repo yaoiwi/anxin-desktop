@@ -66,15 +66,18 @@ internal fun dialPhone(context: Context, rawPhone: String, direct: Boolean = Eld
     }
     if (direct && context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
         try {
-            context.startActivity(
-                Intent(Intent.ACTION_CALL, Uri.fromParts("tel", phone, null))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            val callIntent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", phone, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // v0.7.3：沿用系统默认电话卡，避免双卡每次弹窗选卡
+            io.github.yaoiwi.anxinlauncher.ElderCallSim.applyDefaultSim(context, callIntent)
+            context.startActivity(callIntent)
             return true
         } catch (_: Throwable) { /* 回落拨号盘 */ }
     }
     val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    // v0.7.3：未开启一键直拨时也把系统默认卡带给拨号盘，减少二次选卡
+    io.github.yaoiwi.anxinlauncher.ElderCallSim.applyDefaultSim(context, intent)
     return try {
         context.startActivity(intent)
         true

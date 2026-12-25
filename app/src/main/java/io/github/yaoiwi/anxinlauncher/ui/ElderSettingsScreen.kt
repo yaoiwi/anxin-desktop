@@ -198,11 +198,22 @@ fun ElderSettingsScreen(
     }
 
     val callPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result[android.Manifest.permission.CALL_PHONE] == true
+        val simGranted = result[android.Manifest.permission.READ_PHONE_STATE] == true
         prefs.directDial = granted
         directDial = granted
-        toast(context, if (granted) "已开启一键直拨：点卡片直接呼出电话" else "未授予通话权限，保持「先填好号码、再按拨号键」")
+        prefs.simPermissionPrompted = true
+        permissionVersion++
+        toast(
+            context,
+            when {
+                granted && simGranted -> "已开启一键直拨：双卡沿用系统默认电话卡，不再弹窗选卡"
+                granted -> "已开启一键直拨；未允许读取电话状态，双卡可能仍会弹窗选卡"
+                else -> "未授予通话权限，保持「先填好号码、再按拨号键」"
+            },
+        )
     }
     val callLogPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -530,7 +541,7 @@ fun ElderSettingsScreen(
                         Text("一键直拨电话", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            if (directDial) "已开启：家人页/联系人卡/找联系人直接呼出（紧急求助页仍需按绿色拨号键确认）"
+                            if (directDial) "已开启：家人页/联系人卡/找联系人直接呼出，双卡沿用系统默认电话卡（紧急求助页仍需按绿色拨号键确认）"
                             else "未开启（默认）：自动打开系统拨号盘并填好号码，由老人按绿色拨号键确认",
                             fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                         )
@@ -542,10 +553,27 @@ fun ElderSettingsScreen(
                             directDial = false
                             toast(context, "已关闭一键直拨，恢复先打开拨号盘确认")
                         } else {
-                            callPermissionLauncher.launch(android.Manifest.permission.CALL_PHONE)
+                            callPermissionLauncher.launch(
+                                arrayOf(
+                                    android.Manifest.permission.CALL_PHONE,
+                                    android.Manifest.permission.READ_PHONE_STATE,
+                                )
+                            )
                         }
                     })
                 }
+                SectionDivider()
+                ActionRow(
+                    title = "默认电话卡（双卡不再每次选卡）",
+                    summary = io.github.yaoiwi.anxinlauncher.ElderCallSim.status(context),
+                    onClick = {
+                        if (!io.github.yaoiwi.anxinlauncher.ElderCallSim.hasPhoneState(context)) {
+                            permissionLauncher.launch(arrayOf(android.Manifest.permission.READ_PHONE_STATE))
+                        } else {
+                            toast(context, io.github.yaoiwi.anxinlauncher.ElderCallSim.status(context))
+                        }
+                    },
+                )
                 SectionDivider()
                 ActionRow(
                     title = if (wxHelperOn) "微信通话助手：已开启" else "微信通话助手：未开启",

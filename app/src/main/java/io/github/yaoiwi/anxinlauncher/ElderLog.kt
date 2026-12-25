@@ -14,7 +14,7 @@ import java.util.Locale
  * v0.7.2：本地运行日志（只写到应用私有目录 `files/logs/anxin-log.txt`，不联网、不上传）。
  *
  * 记录内容：
- *  - 日志开头：手机厂商 / 机型 / 品牌 / Android 版本 / ROM 标识 / 屏幕 / 本应用版本 / **微信版本**；
+ *  - 日志开头：手机厂商 / 机型 / 品牌 / Android 版本 / ROM 标识 / 屏幕 / 本应用版本 / **微信版本** / 电话卡与默认卡；
  *  - 无障碍「微信通话助手」在点微信语音 / 视频磁贴后的每一步：根节点、窗口包名、节点数量、
  *    识别到的底部入口与按钮、搜索输入、点击结果、返回、失败原因与异常。
  *
@@ -80,6 +80,7 @@ object ElderLog {
         }
         sb.append(" | 安心桌面=").append(BuildConfig.VERSION_NAME).append('(').append(BuildConfig.VERSION_CODE).append(')')
         sb.append(" | 微信=").append(weChatVersion(app))
+        if (app != null) sb.append(" | 电话卡=").append(ElderCallSim.describeForLog(app))
         return sb.toString()
     }
 

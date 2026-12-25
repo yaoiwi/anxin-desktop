@@ -57,6 +57,8 @@
 
     <!-- 一键直拨权限：普通安装不请求运行时权限；只有子女手动开启「一键直拨」开关时才申请 -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- v0.7.3 双卡拨号沿用系统默认电话卡：仅用于读取系统默认通话卡，不读取通讯录 / 设备识别码 -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- 声明非强制电话硬件：平板/无卡设备仍可安装（直拨失败会自动回落系统拨号盘），同时满足 Lint -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 

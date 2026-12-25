@@ -347,6 +347,11 @@ class ElderPrefs(context: Context) {
         get() = sp.getBoolean("directDial", false)
         set(v) { sp.edit().putBoolean("directDial", v).apply() }
 
+    /** v0.7.3：首次拨号时是否已自动问过「读取电话状态」（用于沿用系统默认电话卡） */
+    var simPermissionPrompted: Boolean
+        get() = sp.getBoolean("simPermissionPrompted", false)
+        set(v) { sp.edit().putBoolean("simPermissionPrompted", v).apply() }
+
     /**
      * v0.4.1：微信来电自动接听（默认关闭，参考银杏 OldLauncher，只认「管理家人」里的
      * 微信备注名/姓名）。开启且微信通话助手（无障碍服务）已连接后，子女打微信语音/视频

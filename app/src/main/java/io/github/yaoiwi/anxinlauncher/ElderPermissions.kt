@@ -31,6 +31,12 @@ object ElderPermissions {
         reason = "点家人卡片直接呼出；不给也能打开系统拨号盘，由老人按绿色键确认",
         permission = Manifest.permission.CALL_PHONE,
     )
+    val DEFAULT_SIM = Item(
+        key = "default_sim",
+        title = "沿用系统默认电话卡",
+        reason = "双卡手机拨号直接使用系统默认卡，不再每次弹窗选卡；只读取电话卡状态，不读通讯录",
+        permission = Manifest.permission.READ_PHONE_STATE,
+    )
     val CALL_LOG = Item(
         key = "call_log",
         title = "未接来电提醒",
@@ -57,7 +63,7 @@ object ElderPermissions {
         permission = Manifest.permission.ACCESS_COARSE_LOCATION,
     )
 
-    val ALL: List<Item> = listOf(CALL, CALL_LOG, NOTIFICATION, SOS_SMS, LOCATION)
+    val ALL: List<Item> = listOf(CALL, DEFAULT_SIM, CALL_LOG, NOTIFICATION, SOS_SMS, LOCATION)
 
     /** 当前系统版本需要/支持的权限项（通知权限仅 Android 13+ 存在） */
     fun itemsFor(sdkInt: Int): List<Item> = ALL.filter { sdkInt >= it.minSdk }
