@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Compose-1.12-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
   <img src="https://img.shields.io/badge/Miuix-0.9.4-FF6B00?style=flat-square" alt="Miuix" />
-  <img src="https://img.shields.io/badge/Release-0.7.0-brightgreen?style=flat-square" alt="Release" />
+  <img src="https://img.shields.io/badge/Release-0.7.1-brightgreen?style=flat-square" alt="Release" />
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License" />
 </p>
 
@@ -40,7 +40,7 @@
 
 ## 📖 使用文档
 
-1. 打开 [Release](https://github.com/yaoiwi/anxin-launcher/releases/latest)，下载 `anxin-launcher-0.7.0-debug-signed.apk` 安装。
+1. 打开 [Release](https://github.com/yaoiwi/anxin-launcher/releases/latest)，下载 `anxin-launcher-0.7.1-debug-signed.apk` 安装。
    - **v0.6.0 起包名改为 `io.github.yaoiwi.anxinlauncher`**（安心桌面英文名 AnxinLauncher）：和旧版 `io.github.appgate.launcher` 是两个独立应用，不会覆盖安装。想保留旧配置，请先在旧版「备份与恢复」导出 JSON，装好新版后导入即可；不保留可直接卸载旧版。
 2. 打开「安心桌面」App（即子女设置），首次进入会显示 6 步向导（**权限 → 默认桌面 → 家人 → 磁贴 → PIN**），可随时跳过；也可手动做：
    - 「桌面 → 设为默认桌面」，按 Home 键即进入长辈桌面；
@@ -68,7 +68,7 @@
 
 ### 进阶用法
 
-- **微信语音 / 视频**：v0.7.0 起在「管理桌面磁贴 → 给家人添加微信卡片」里就能给每位家人各加一张「语音」和「视频」磁贴，点一下一键直达；也可以加通用磁贴点开选人，或在卡片「编辑 → 微信通话对象」里改绑家人。微信没有公开直拨接口，自动化靠前台无障碍代点（打开微信 → 找备注名 → 点「+」→ 点通话），不后台自拨、不碰接听挂断、离开微信 3 秒或超时 30 秒自动取消。
+- **微信语音 / 视频**：v0.7.0 起在「管理桌面磁贴 → 给家人添加微信卡片」里就能给每位家人各加一张「语音」和「视频」磁贴，点一下一键直达；也可以加通用磁贴点开选人，或在卡片「编辑 → 微信通话对象」里改绑家人。v0.7.1 起自动找人流程加固：支持把无障碍节点里的非重要视图一起读出（能识别微信首页的搜索入口与底部导航），长会话列表不再截断；填了微信备注名和不同家人姓名时，备注名搜不到会自动改用姓名再搜一次；全过程在微信顶部用不拦触摸的小状态条显示进度与失败原因（不再依赖容易被系统拦住的后台 Toast）。微信没有公开直拨接口，自动化靠前台无障碍代点（打开微信 → 找备注名 → 点「+」→ 点通话），不后台自拨、不碰接听挂断、离开微信 3 秒或超时 30 秒自动取消。
 - **微信来电自动接听**：仅当屏幕上同时出现「接听」按钮和「管理家人」里的微信备注名/姓名（精确匹配）才会代点一次「接听」；语音/视频来电均可接，非家人来电、呼叫中页面一律不动，也绝不点「挂断 / 拒绝 / 提醒我」。每次接听有 20 秒冷却。
 - **一键直拨**：默认关闭（先填号到拨号盘、老人按绿色键确认）；开启后申请 `CALL_PHONE` 直接呼出。**紧急求助页不受此开关影响**，永远走拨号盘二次确认。
 - **吃药提醒**：用系统级 `setAlarmClock` 精确触发（免特殊权限），重启后自动重排；错过的时间点不补报，只报下一个。当天已服用的药在提醒页显示「已服用 ✓」。
@@ -101,6 +101,7 @@ Release 未配置 `keystore.properties` 或同名环境变量时回落 debug 签
 | 限制 | 说明 |
 | --- | --- |
 | 微信界面可能改版 | 自动点击依赖微信界面文字与按钮描述，不同微信版本 / 定制 ROM 可能需要适配；装好后建议先拿一位家人试拨一次 |
+| 点微信磁贴后停在微信首页或没拨出 | v0.7.1 起微信顶部会显示当前步骤和失败原因（如「微信里没找到「XX」」）。若提示没找到，请在「管理家人」里把该家人的**微信备注名**填成微信里显示的名字（填了备注名仍搜不到会自动改用家人姓名再搜）；若提示需要权限，请先在系统弹窗点「允许」再点一次卡片 |
 | Android 13+ 无障碍受限设置 | 从 zip / 浏览器侧载的包开启「微信通话助手」前，需在系统「应用详情」右上角菜单里先点「允许受限设置」 |
 | 自动接听默认关闭 | 需同时满足：微信通话助手已开启 + 设置里手动打开 + 来电人精确匹配家人备注名；任一不满足都不会代接 |
 | 吃药提醒需要通知权限 | 首次向导第 1 步或添加第一种药时会申请通知权限（API 33+）；拒绝后到点提醒可能不弹，可在「权限管理」或系统设置里再开 |

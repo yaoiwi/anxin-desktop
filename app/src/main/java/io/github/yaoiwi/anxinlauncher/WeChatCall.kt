@@ -33,7 +33,47 @@ object WeChatUiLogic {
 
     val SEARCH_LABELS = listOf("搜索")
     val CONTACTS_TAB_LABELS = listOf("通讯录")
-    val ATTACH_BUTTON_DESCS = setOf("更多功能按钮", "附件按钮", "更多功能", "展开附件", "+")
+    /** 微信主界面底部四个入口（同时出现才会被判定为「在微信主界面」） */
+    val MAIN_TAB_LABELS = setOf("微信", "通讯录", "发现", "我")
+    /** v0.7.1：聊天页底部「+」常见描述，不同微信版本/ROM 文案有差异 */
+    val ATTACH_BUTTON_DESCS = setOf(
+        "更多功能按钮", "附件按钮", "更多功能", "展开附件", "+", "更多", "更多选项", "加号",
+    )
+    /** v0.7.1：搜索无结果时微信界面常见的提示词 */
+    val NO_RESULT_HINTS = listOf("没有找到相关", "未找到相关", "没有找到结果", "无搜索结果", "找不到相关", "搜索不到相关")
+
+    /**
+     * v0.7.1：聊天页顶部标题是否就是目标联系人。
+     * 兼容标题带人数后缀（如「妈妈(2)」「妈妈（2）」）的写法；只做整词匹配，避免把「妈妈群」当成「妈妈」。
+     */
+    fun matchesChatTitle(raw: String?, target: String): Boolean {
+        val t = normalizeLabel(raw)
+        val n = normalizeLabel(target)
+        if (n.isEmpty() || t.isEmpty()) return false
+        if (t == n) return true
+        val noSuffix = raw.orEmpty().trim().replace(Regex("""\s*[（(]\s*\d+\s*[)）]\s*$"""), "")
+        return normalizeLabel(noSuffix) == n
+    }
+
+    /** v0.7.1：搜索结果 / 会话列表里联系人名字是否匹配目标（允许尾部人数后缀） */
+    fun matchesContactName(raw: String?, target: String): Boolean = matchesChatTitle(raw, target)
+
+    /** v0.7.1：是否聊天页右下角的「+」按钮（文本“+”或无障碍描述命中常见写法） */
+    fun isAttachButton(text: String?, desc: String?): Boolean {
+        val t = normalizeLabel(text)
+        val d = normalizeLabel(desc)
+        val plus = normalizeLabel("+")
+        if (t == plus || d == plus) return true
+        return ATTACH_BUTTON_DESCS.any { n -> val k = normalizeLabel(n); k == t || k == d }
+    }
+
+    /** v0.7.1：底部导航栏 tab 文本（归一化后比较，兼容角标或多余空格） */
+    fun mainTabLabelOf(raw: String?): String? = normalizeLabel(raw).takeIf { it in MAIN_TAB_LABELS }
+    fun isMainTabLabel(raw: String?): Boolean = mainTabLabelOf(raw) != null
+
+    /** v0.7.1：界面是否出现「搜索无结果」提示 */
+    fun hasNoResultHint(texts: Collection<String>): Boolean =
+        texts.any { t -> NO_RESULT_HINTS.any { t.contains(it) } }
 
     /**
      * 在菜单可见文案集合里决定下一步要点哪个菜单项（纯函数）：
@@ -179,9 +219,15 @@ object WeChatCallLauncher {
 
     /**
      * 发起微信语音/视频自动点击任务。
+     * [contactName] 优先用微信备注名；[fallbackName] 为没填备注名时的家人姓名（搜不到第一个名字时自动改搜它）。
      * 未开启无障碍时返回 false，由界面弹窗引导开启或退回「只打开微信」。
      */
-    fun startCall(context: Context, contactName: String, mode: WeChatCallMode): Boolean {
+    fun startCall(
+        context: Context,
+        contactName: String,
+        mode: WeChatCallMode,
+        fallbackName: String? = null,
+    ): Boolean {
         val target = contactName.trim()
         if (target.isEmpty()) {
             Toast.makeText(context, "没有找到要拨打的微信名字", Toast.LENGTH_SHORT).show()
@@ -193,8 +239,8 @@ object WeChatCallLauncher {
         }
         val service = WeChatCallAccessibilityService.instance
         if (service != null) {
-            service.startCall(target, mode)
-            Toast.makeText(context, "正在打开与「$target」的微信${mode.label}…", Toast.LENGTH_LONG).show()
+            service.startCall(target, mode, fallbackName)
+            Toast.makeText(context, "正在打开与「$target」的微信${mode.label}…", Toast.LENGTH_SHORT).show()
             return true
         }
         return false

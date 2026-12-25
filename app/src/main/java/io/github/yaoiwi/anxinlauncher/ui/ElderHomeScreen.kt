@@ -229,11 +229,14 @@ fun ElderHomeScreen(
         openOverlay(HomeOverlay.SOS)
     }
 
-    val startWx: (String, WeChatCallMode) -> Unit = { name, mode ->
-        if (WeChatCallLauncher.startCall(context, name, mode)) {
+    // v0.7.1：优先用微信备注名搜；没填或与姓名不一致时，搜不到会自动改用家人姓名再搜一次
+    val startWx: (FamilyContact, WeChatCallMode) -> Unit = { c, mode ->
+        val primary = ElderFamily.wechatSearchName(c)
+        val alt = c.name.trim().takeIf { it.isNotEmpty() && it != primary }
+        if (WeChatCallLauncher.startCall(context, primary, mode, alt)) {
             closeOverlay()
         } else {
-            wxGuide = name to mode
+            wxGuide = primary to mode
         }
     }
 
@@ -277,7 +280,7 @@ fun ElderHomeScreen(
                             mode = mode,
                             fontTier = fontTier,
                             wpTiles = wpTiles,
-                            onPick = { c -> startWx(ElderFamily.wechatSearchName(c), mode) },
+                            onPick = { c -> startWx(c, mode) },
                             onBack = closeOverlay,
                         )
                     }
@@ -318,7 +321,7 @@ fun ElderHomeScreen(
                         onOpenDialpad = { openOverlay(HomeOverlay.DIALPAD) },
                         onOpenQrGuide = { key -> qrGuideKey = key },
                         onStartWxPerson = { c, voice ->
-                            startWx(ElderFamily.wechatSearchName(c), if (voice) WeChatCallMode.VOICE else WeChatCallMode.VIDEO)
+                            startWx(c, if (voice) WeChatCallMode.VOICE else WeChatCallMode.VIDEO)
                         },
                         onEditCard = { key -> cardEditKey = key },
                         onRefreshTiles = onRefreshTiles,
