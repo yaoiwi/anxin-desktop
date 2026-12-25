@@ -54,6 +54,8 @@ data class Config(
     // 存的是磁贴 key：普通应用为包名，内置动作为 ElderGuard 的 @action/* 标识。
     // 位置顺序即桌面展示顺序（固定不变，避免老人找不到入口）。
     var elderTiles: MutableList<String> = ElderGuard.DEFAULT_TILES.toMutableList(),
+    /** v0.3.0：磁贴 key -> 自定义显示名（首页长按卡片或磁贴管理里改名写入） */
+    var elderTileLabels: MutableMap<String, String> = mutableMapOf(),
 
     // —— 统计 ——
     var blockCount: Int = 0,
@@ -88,6 +90,7 @@ data class Config(
         put("managedApps", JSONObject().apply { managedApps.forEach { (k, v) -> put(k, v) } })
         put("managedAppLabels", JSONObject().apply { managedAppLabels.forEach { (k, v) -> put(k, v) } })
         put("elderTiles", JSONArray(elderTiles))
+        put("elderTileLabels", JSONObject().apply { elderTileLabels.forEach { (k, v) -> put(k, v) } })
         put("blockCount", blockCount)
         put("blockCountDate", blockCountDate)
         put("heartbeatAt", heartbeatAt)
@@ -565,6 +568,16 @@ data class Config(
                     if (k.isNotEmpty() && k !in list) list.add(k)
                 }
                 c.elderTiles = if (list.isEmpty()) ElderGuard.DEFAULT_TILES.toMutableList() else list
+            }
+            o.optJSONObject("elderTileLabels")?.let { obj ->
+                val map = mutableMapOf<String, String>()
+                obj.keys().forEach { key ->
+                    if (key.isNotBlank()) {
+                        val label = ElderGuard.sanitizeTileLabel(obj.optString(key, ""))
+                        if (label.isNotEmpty()) map[key] = label
+                    }
+                }
+                c.elderTileLabels = map
             }
             // 老配置里的 activeScene 已废弃：忽略即可，不影响其余字段读取
             // 今日拦截：读计数及其归属日期，跨天归零（日期不匹配也顺手写回今天）

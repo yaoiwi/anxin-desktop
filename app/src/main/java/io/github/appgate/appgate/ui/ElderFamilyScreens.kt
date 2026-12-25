@@ -45,18 +45,33 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import io.github.appgate.appgate.ElderFamily
+import io.github.appgate.appgate.ElderPrefs
 import io.github.appgate.appgate.FamilyAvatars
 import io.github.appgate.appgate.FamilyContact
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 拨号：只跳系统拨号盘（ACTION_DIAL），不申请 CALL_PHONE，老人按一下绿色拨号键即可拨出 */
-internal fun dialPhone(context: Context, rawPhone: String): Boolean {
+/**
+ * 拨号：
+ *  - 默认（[direct] = false，读取 ElderPrefs.directDial 默认值）跳系统拨号盘（ACTION_DIAL），老人按一下绿色拨号键即可拨出；
+ *  - 只有子女在设置里开启「一键直拨」并已授予 CALL_PHONE 时才走 ACTION_CALL 直接呼出；
+ *  - 直接呼出失败（权限被撤/厂商限制）自动回落系统拨号盘，保证电话一定能打。
+ */
+internal fun dialPhone(context: Context, rawPhone: String, direct: Boolean = ElderPrefs(context).directDial): Boolean {
     val phone = ElderFamily.normalizePhone(rawPhone)
     if (!ElderFamily.isValidPhone(phone)) {
         Toast.makeText(context, "号码不对，请联系子女检查", Toast.LENGTH_SHORT).show()
         return false
+    }
+    if (direct && context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        try {
+            context.startActivity(
+                Intent(Intent.ACTION_CALL, Uri.fromParts("tel", phone, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return true
+        } catch (_: Throwable) { /* 回落拨号盘 */ }
     }
     val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -144,7 +159,7 @@ internal fun BigActionButton(
 }
 
 /**
- * 家人页（长辈桌面内全屏浮层）：大头像 + 姓名 + 号码，点整张卡片直接进拨号盘。
+ * 家人页（长辈桌面内全屏浮层）：大头像 + 姓名 + 号码，点整张卡片即拨号（默认进拨号盘，开启一键直拨后直接呼出）。
  * 参考乐龄桌面 / BaldPhone 的「亲情联系人」：只放最常打的几个人，不做搜索、不做列表层级。
  */
 @Composable
@@ -163,7 +178,7 @@ internal fun FamilyOverlay(
         Text("家人", fontSize = tierSp(32, fontTier), fontWeight = FontWeight.Bold, color = ElderInk)
         Spacer(Modifier.height(4.dp))
         Text(
-            if (contacts.isEmpty()) "还没有添加家人" else "点一下卡片，自动打开拨号界面",
+            if (contacts.isEmpty()) "还没有添加家人" else "点一下卡片，即可拨打这位家人",
             fontSize = tierSp(16, fontTier),
             color = ElderSubInk,
         )

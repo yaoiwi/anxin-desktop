@@ -22,6 +22,8 @@ data class FamilyContact(
     val name: String,
     val phone: String,
     val avatarFile: String = "",
+    /** 微信里的备注名/昵称（选填；打微信语音视频时优先用它找人，不填则用姓名） */
+    val wechatName: String = "",
 )
 
 object ElderFamily {
@@ -51,6 +53,10 @@ object ElderFamily {
     fun avatarText(name: String): String =
         name.trim().firstOrNull()?.toString() ?: DEFAULT_NAME.first().toString()
 
+    /** 微信搜索联系人时用的名字：优先微信备注名，空则姓名（纯函数） */
+    fun wechatSearchName(c: FamilyContact): String =
+        c.wechatName.trim().ifEmpty { c.name.trim() }.ifEmpty { DEFAULT_NAME }
+
     /**
      * 清洗联系人列表（纯函数）：
      *  - 姓名去空白，空则用「家人」；
@@ -65,7 +71,7 @@ object ElderFamily {
             if (!isValidPhone(phone) || out.containsKey(phone)) continue
             val name = c.name.trim().ifEmpty { DEFAULT_NAME }.take(12)
             val id = c.id.trim().ifEmpty { "phone:$phone" }
-            out[phone] = c.copy(id = id, name = name, phone = phone)
+            out[phone] = c.copy(id = id, name = name, phone = phone, wechatName = c.wechatName.take(32))
             if (out.size >= max) break
         }
         return out.values.toList()
@@ -84,6 +90,7 @@ object ElderFamily {
                     .put("name", c.name)
                     .put("phone", c.phone)
                     .put("avatarFile", c.avatarFile)
+                    .put("wechatName", c.wechatName)
             )
         }
         return arr.toString()
@@ -102,6 +109,7 @@ object ElderFamily {
                         name = o.optString("name", ""),
                         phone = o.optString("phone", ""),
                         avatarFile = o.optString("avatarFile", ""),
+                        wechatName = o.optString("wechatName", ""),
                     )
                 )
             }
@@ -207,6 +215,27 @@ fun readPickedContact(context: Context, uri: Uri): FamilyContact? {
     }.orEmpty()
     val label = name.trim().ifEmpty { phone }
     return FamilyContact(id = id, name = label, phone = phone, avatarFile = avatar)
+}
+
+/**
+ * 只读选择器返回的那一条「姓名 + 号码」（不导入头像文件，适合临时选人拨号/生成拨号卡）。
+ * 不申请 READ_CONTACTS，不遍历通讯录。
+ */
+fun readPickedPhoneNumber(context: Context, uri: Uri): Pair<String, String>? {
+    val row = try {
+        queryContactRow(
+            context.contentResolver,
+            uri,
+            arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ),
+        )
+    } catch (_: Exception) { null } ?: return null
+    val phone = ElderFamily.normalizePhone(row.getOrNull(1) ?: "")
+    if (!ElderFamily.isValidPhone(phone)) return null
+    val name = row.getOrNull(0)?.trim()?.take(12)?.ifEmpty { phone } ?: phone
+    return name to phone
 }
 
 /** 读取选择器返回的单行联系人数据，并确保 Cursor 一定关闭；列不存在时由调用方回落 */

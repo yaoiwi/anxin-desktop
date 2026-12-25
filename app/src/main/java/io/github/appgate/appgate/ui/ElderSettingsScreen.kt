@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,14 +39,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.appgate.appgate.BuildConfig
-import io.github.appgate.appgate.Config
 import io.github.appgate.appgate.ElderFamily
 import io.github.appgate.appgate.ElderFamilyStore
 import io.github.appgate.appgate.ElderGuard
 import io.github.appgate.appgate.ElderHomeActivity
 import io.github.appgate.appgate.ElderPrefs
+import io.github.appgate.appgate.ElderTileStore
+import io.github.appgate.appgate.WeChatCallLauncher
 import top.yukonga.miuix.kmp.basic.Text
-import java.io.File
 
 // 设置页配色跟随 ElderTheme 的语义色板，深色模式下与长辈桌面保持同一套色阶。
 private val SettingsBg: Color
@@ -67,19 +68,8 @@ private val SettingsHintBg: Color
 private val SettingsSegmentOff: Color
     @Composable @ReadOnlyComposable get() = elderColors.segmentOff
 
-private fun loadTiles(context: Context): List<String> = try {
-    val f = File(context.filesDir, "config.json")
-    if (f.exists()) Config.fromJson(f.readText()).elderTiles else ElderGuard.DEFAULT_TILES
-} catch (_: Exception) { ElderGuard.DEFAULT_TILES }
-
-private fun persistTiles(context: Context, tiles: List<String>) {
-    try {
-        val f = File(context.filesDir, "config.json")
-        val cfg = if (f.exists()) Config.fromJson(f.readText()) else Config()
-        cfg.elderTiles = tiles.toMutableList()
-        f.writeText(cfg.toJson().toString())
-    } catch (_: Exception) { /* 写入失败不阻塞界面，下次保存再试 */ }
-}
+private fun loadTileSnapshot(context: Context): ElderTileStore.Snapshot =
+    try { ElderTileStore(context).load() } catch (_: Exception) { ElderTileStore.Snapshot(ElderGuard.DEFAULT_TILES, emptyMap()) }
 
 private fun toast(context: Context, msg: String) {
     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -119,7 +109,30 @@ fun ElderSettingsScreen(
     var pinEnabled by remember { mutableStateOf(prefs.pinEnabled && prefs.hasPin) }
     var showPinEdit by remember { mutableStateOf(false) }
     var showTiles by remember { mutableStateOf(false) }
-    var tiles by remember { mutableStateOf(loadTiles(context)) }
+    val initialSnap = remember { loadTileSnapshot(context) }
+    var tiles by remember { mutableStateOf(initialSnap.tiles) }
+    var tileLabels by remember { mutableStateOf(initialSnap.labels) }
+    var directDial by remember { mutableStateOf(prefs.directDial) }
+    var wxHelperOn by remember { mutableStateOf(WeChatCallLauncher.isAccessibilityConnected(context)) }
+    val lifecycleOwner = context as? androidx.lifecycle.LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                wxHelperOn = WeChatCallLauncher.isAccessibilityConnected(context)
+                directDial = prefs.directDial && context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
+
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        prefs.directDial = granted
+        directDial = granted
+        toast(context, if (granted) "已开启一键直拨：点卡片直接呼出电话" else "未授予通话权限，保持「先填好号码、再按拨号键」")
+    }
     val familyStore = remember { ElderFamilyStore(context) }
     var familyCount by remember { mutableStateOf(familyStore.load().size) }
     var fontTier by remember { mutableStateOf(prefs.fontTier) }
@@ -142,7 +155,7 @@ fun ElderSettingsScreen(
         Text("安心桌面 · 子女设置", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = SettingsInk)
         Spacer(Modifier.height(4.dp))
         Text(
-            "独立长辈桌面：无 root 可用，不联网，不申请通讯录、通话、定位等敏感权限。",
+            "独立长辈桌面：无 root 可用，不联网；选人走系统选择器免通讯录权限，一键直拨需手动开启并授权。",
             fontSize = 14.sp, color = SettingsSubInk,
         )
         Spacer(Modifier.height(14.dp))
@@ -206,7 +219,7 @@ fun ElderSettingsScreen(
             Column {
                 ActionRow(
                     title = "管理桌面磁贴",
-                    summary = "当前 ${tiles.size} 个（最多 ${ElderGuard.MAX_TILES} 个），位置固定，可调顺序",
+                    summary = "当前 ${tiles.size} 个（最多 ${ElderGuard.MAX_TILES} 个），可改名、删除、调顺序；首页长按卡片也能直接编辑",
                     onClick = { showTiles = true },
                 )
             }
@@ -227,6 +240,60 @@ fun ElderSettingsScreen(
                     },
                     onClick = { showFamily = true },
                 )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        // —— 通话与微信（v0.3.0） ——
+        Text("通话与微信", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+        Spacer(Modifier.height(6.dp))
+        AppCard {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("一键直拨电话", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            if (directDial) "已开启：家人页/联系人卡/找联系人直接呼出（紧急求助页仍需按绿色拨号键确认）"
+                            else "未开启（默认）：自动打开系统拨号盘并填好号码，由老人按绿色拨号键确认",
+                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                        )
+                    }
+                    Spacer(Modifier.padding(start = 8.dp))
+                    AppButton(text = if (directDial) "关闭" else "开启", onClick = {
+                        if (directDial) {
+                            prefs.directDial = false
+                            directDial = false
+                            toast(context, "已关闭一键直拨，恢复先打开拨号盘确认")
+                        } else {
+                            callPermissionLauncher.launch(android.Manifest.permission.CALL_PHONE)
+                        }
+                    })
+                }
+                SectionDivider()
+                ActionRow(
+                    title = if (wxHelperOn) "微信通话助手：已开启" else "微信通话助手：未开启",
+                    summary = if (wxHelperOn) {
+                        "点「微信语音 / 微信视频」卡片即可自动打开微信找人并拨出"
+                    } else {
+                        "微信语音/视频需要这个无障碍服务代点按钮；不开启时点卡片也能只打开微信手动拨"
+                    },
+                    onClick = {
+                        wxHelperOn = WeChatCallLauncher.isAccessibilityConnected(context)
+                        WeChatCallLauncher.openAccessibilitySettings(context)
+                    },
+                )
+                if (wxHelperOn) {
+                    SectionDivider()
+                    ActionRow(
+                        title = "关闭微信通话助手",
+                        summary = "跳到系统无障碍设置，将「安心桌面 · 微信通话助手」开关关闭即可",
+                        onClick = { WeChatCallLauncher.openAccessibilitySettings(context) },
+                    )
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -386,7 +453,7 @@ fun ElderSettingsScreen(
         Spacer(Modifier.height(18.dp))
 
         Text(
-            "安心桌面 v${BuildConfig.VERSION_NAME} · GPL-3.0 开源 · 纯本地运行，不联网、不申请通讯录与通话权限",
+            "安心桌面 v${BuildConfig.VERSION_NAME} · GPL-3.0 开源 · 纯本地运行，不联网、免通讯录权限",
             fontSize = 12.sp, color = SettingsSubInk,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -404,10 +471,13 @@ fun ElderSettingsScreen(
     if (showTiles) {
         ElderTilesDialog(
             initialTiles = tiles,
-            onSave = { newTiles ->
-                persistTiles(context, newTiles)
-                tiles = newTiles
-                toast(context, "磁贴已保存，回到长辈桌面即生效")
+            initialLabels = tileLabels,
+            onSave = { newTiles, newLabels ->
+                val saved = try { ElderTileStore(context).save(newTiles, newLabels) }
+                catch (_: Throwable) { ElderTileStore.Snapshot(newTiles, newLabels) }
+                tiles = saved.tiles
+                tileLabels = saved.labels
+                toast(context, "卡片已保存，回到长辈桌面即生效")
             },
             onDismiss = { showTiles = false },
         )

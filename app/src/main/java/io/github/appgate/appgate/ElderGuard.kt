@@ -19,6 +19,15 @@ object ElderGuard {
     const val ACTION_SMS = "@action/sms"
     const val ACTION_CAMERA = "@action/camera"
     const val ACTION_FAMILY = "@action/family"
+    /** v0.3.0：打开系统通讯录选人后拨号（不读整本通讯录），以及微信语音/视频入口 */
+    const val ACTION_CONTACT_PICK = "@action/contact_pick"
+    const val ACTION_WX_VOICE = "@action/wx_voice"
+    const val ACTION_WX_VIDEO = "@action/wx_video"
+
+    /** 绑定到具体人的卡片 key 前缀（参数化内置动作，键里只存号码或家人 id，姓名放标签覆盖表） */
+    private const val PREFIX_CALL_PERSON = "@action/call_person/"
+    private const val PREFIX_WX_VOICE_PERSON = "@action/wx_voice_person/"
+    private const val PREFIX_WX_VIDEO_PERSON = "@action/wx_video_person/"
 
     /** 桌面磁贴数量上限：6~12 个，保证 2 列大磁贴布局不挤成多屏 */
     const val MAX_TILES = 12
@@ -46,7 +55,12 @@ object ElderGuard {
         ACTION_SMS -> "发短信"
         ACTION_CAMERA -> "拍照"
         ACTION_FAMILY -> "家人"
-        else -> labelResolver(key).ifBlank { key }
+        ACTION_CONTACT_PICK -> "找联系人"
+        ACTION_WX_VOICE -> "微信语音"
+        ACTION_WX_VIDEO -> "微信视频"
+        else -> callPersonPhone(key)
+            ?: wxPersonTarget(key)?.let { if (it.first) "微信语音" else "微信视频" }
+            ?: labelResolver(key).ifBlank { key }
     }
 
     /** 内置动作圆角徽标里的单字（与文字标签同时出现，不靠颜色单独传意） */
@@ -55,11 +69,103 @@ object ElderGuard {
         ACTION_SMS -> "信"
         ACTION_CAMERA -> "拍"
         ACTION_FAMILY -> "家"
-        else -> "·"
+        ACTION_CONTACT_PICK -> "联"
+        ACTION_WX_VOICE -> "语"
+        ACTION_WX_VIDEO -> "视"
+        else -> when {
+            callPersonPhone(key) != null -> "拨"
+            wxPersonTarget(key) != null -> if (wxPersonTarget(key)?.first == true) "语" else "视"
+            else -> "·"
+        }
     }
 
-    /** 可加入磁贴的内置动作（顺序即磁贴管理里的展示顺序；家人页始终可用） */
-    val ACTION_KEYS: List<String> = listOf(ACTION_DIAL, ACTION_SMS, ACTION_CAMERA, ACTION_FAMILY)
+    /** 可在「添加磁贴」里直接挑选的内置动作（参数化的指定人卡片通过选择联系人/家人单独生成） */
+    val ACTION_KEYS: List<String> = listOf(
+        ACTION_DIAL,
+        ACTION_CONTACT_PICK,
+        ACTION_WX_VOICE,
+        ACTION_WX_VIDEO,
+        ACTION_SMS,
+        ACTION_CAMERA,
+        ACTION_FAMILY,
+    )
+
+    // —— v0.3.0 参数化卡片与排序/改名纯函数 ——
+
+    /** 指定电话号码的快捷拨号卡 key；号码非法时返回 null */
+    fun callPersonKey(phone: String): String? {
+        val p = ElderFamily.normalizePhone(phone)
+        return if (ElderFamily.isValidPhone(p)) PREFIX_CALL_PERSON + p else null
+    }
+
+    fun callPersonPhone(key: String): String? {
+        if (!key.startsWith(PREFIX_CALL_PERSON)) return null
+        val p = key.removePrefix(PREFIX_CALL_PERSON)
+        return if (ElderFamily.isValidPhone(p)) p else null
+    }
+
+    /** 绑定某位家人的微信语音（voice=true）或视频（voice=false）卡片 key */
+    fun wxPersonKey(voice: Boolean, contactId: String): String? {
+        val id = contactId.trim()
+        if (id.isEmpty()) return null
+        return (if (voice) PREFIX_WX_VOICE_PERSON else PREFIX_WX_VIDEO_PERSON) + id
+    }
+
+    /** 解析个人微信卡：返回 (是否语音, 家人 contactId)；非个人微信卡返回 null */
+    fun wxPersonTarget(key: String): Pair<Boolean, String>? = when {
+        key.startsWith(PREFIX_WX_VOICE_PERSON) ->
+            key.removePrefix(PREFIX_WX_VOICE_PERSON).trim().takeIf { it.isNotEmpty() }?.let { true to it }
+        key.startsWith(PREFIX_WX_VIDEO_PERSON) ->
+            key.removePrefix(PREFIX_WX_VIDEO_PERSON).trim().takeIf { it.isNotEmpty() }?.let { false to it }
+        else -> null
+    }
+
+    fun isParameterizedAction(key: String): Boolean =
+        callPersonPhone(key) != null || wxPersonTarget(key) != null
+
+    fun isWeChatKey(key: String): Boolean =
+        key == ACTION_WX_VOICE || key == ACTION_WX_VIDEO || wxPersonTarget(key) != null
+
+    /** 卡片标签最多 12 个字，避免在 2 列大磁贴里挤爆 */
+    fun sanitizeTileLabel(raw: String): String = raw.trim().take(12)
+
+    /** 自定义名称优先，空则回落默认名 */
+    fun effectiveTileLabel(key: String, customLabels: Map<String, String>, defaultLabel: (String) -> String): String =
+        customLabels[key]?.trim()?.takeIf { it.isNotEmpty() } ?: defaultLabel(key)
+
+    /** 保存/清除某个 key 的自定义名称（纯函数）；传空字符串表示恢复默认名称 */
+    fun updateTileLabel(labels: Map<String, String>, key: String, rawLabel: String): Map<String, String> {
+        val clean = sanitizeTileLabel(rawLabel)
+        val next = labels.toMutableMap()
+        if (clean.isEmpty()) next.remove(key) else next[key] = clean
+        return next
+    }
+
+    /** 前移（delta=-1）或后移（delta=+1），越界钳制；找不到 key 原样返回（纯函数） */
+    fun moveTile(tiles: List<String>, key: String, delta: Int): List<String> {
+        val idx = tiles.indexOf(key)
+        if (idx < 0) return tiles
+        val target = (idx + delta).coerceIn(0, tiles.size - 1)
+        if (target == idx) return tiles
+        val m = tiles.toMutableList()
+        val item = m.removeAt(idx)
+        m.add(target, item)
+        return m
+    }
+
+    fun removeTile(tiles: List<String>, key: String): List<String> = tiles.filterNot { it == key }
+
+    /**
+     * 原位替换某张卡片指向的 key（改名/换应用/绑定家人时用，位置不动）：
+     * 若新 key 已存在于其他卡片，为避免重复 key 冲突，只移除被替换的旧卡片。
+     */
+    fun replaceTile(tiles: List<String>, oldKey: String, newKey: String): List<String> {
+        val k = newKey.trim()
+        val idx = tiles.indexOf(oldKey)
+        if (k.isEmpty() || idx < 0) return tiles
+        if (tiles.filterNot { it == oldKey }.contains(k)) return tiles.filterNot { it == oldKey }
+        return tiles.map { if (it == oldKey) k else it }
+    }
 
     /**
      * 过滤并规范化磁贴列表（纯函数便于单测）：
@@ -78,7 +184,7 @@ object ElderGuard {
         for (item in raw) {
             val k = item.trim()
             if (k.isEmpty() || out.contains(k)) continue
-            val ok = if (isActionKey(k)) k in availableActions else k in installedPkgs
+            val ok = if (isActionKey(k)) (k in availableActions || isParameterizedAction(k)) else k in installedPkgs
             if (ok) {
                 out.add(k)
                 if (out.size >= max) break
@@ -193,6 +299,11 @@ class ElderPrefs(context: Context) {
     var darkMode: Boolean
         get() = sp.getBoolean("elderDarkMode", false)
         set(v) { sp.edit().putBoolean("elderDarkMode", v).apply() }
+
+    /** 一键直拨：默认 false（打开系统拨号盘并预填号码，老人再按绿色拨号键）；true 时请求 CALL_PHONE 后直接呼出 */
+    var directDial: Boolean
+        get() = sp.getBoolean("directDial", false)
+        set(v) { sp.edit().putBoolean("directDial", v).apply() }
 
     val hasPin: Boolean get() = sp.getString("pinHash", "").orEmpty().isNotEmpty()
 

@@ -60,6 +60,9 @@ fun ElderFamilyDialog(
     var contacts by remember { mutableStateOf(store.load()) }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var wechatName by remember { mutableStateOf("") }
+    var editingWx by remember { mutableStateOf<FamilyContact?>(null) }
+    var wxDraft by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
 
     LaunchedEffect(contacts) { onCountChanged(contacts.size) }
@@ -87,6 +90,7 @@ fun ElderFamilyDialog(
                 contacts = saved
                 name = ""
                 phone = ""
+                wechatName = ""
                 error = ""
                 Toast.makeText(context, "已添加家人：${clean.name}", Toast.LENGTH_SHORT).show()
             }
@@ -136,7 +140,7 @@ fun ElderFamilyDialog(
             Text("家人（${contacts.size}/${ElderFamily.MAX_CONTACTS}）", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(
-                "只保存你挑选的家人；不读取整本通讯录，也不需要通讯录权限。添加后，长辈桌面的「家人」磁贴和紧急求助页都能直接点。",
+                "只保存你挑选的家人；不读取整本通讯录，也不需要通讯录权限。填上微信备注名后，「微信语音 / 微信视频」卡片就能直接找他。",
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -165,7 +169,17 @@ fun ElderFamilyDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(contact.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             Text(contact.phone, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            Text(
+                                if (contact.wechatName.isBlank()) "微信名：默认用「${contact.name}」" else "微信名：${contact.wechatName}",
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.primary,
+                            )
                         }
+                        AppButton(text = "微信名", onClick = {
+                            editingWx = contact
+                            wxDraft = contact.wechatName
+                        })
+                        Spacer(Modifier.width(4.dp))
                         AppButton(text = "移除", onClick = {
                             FamilyAvatars.delete(context, contact.avatarFile)
                             contacts = store.save(contacts.filterNot { it.id == contact.id })
@@ -197,6 +211,13 @@ fun ElderFamilyDialog(
                         label = "手机或座机号码",
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(8.dp))
+                    TextField(
+                        value = wechatName,
+                        onValueChange = { wechatName = it.take(32) },
+                        label = "微信备注名（选填，打微信电话用）",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     if (error.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
                         Text(error, fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
@@ -212,6 +233,7 @@ fun ElderFamilyDialog(
                                         id = "m" + System.currentTimeMillis().toString(36),
                                         name = name,
                                         phone = phone,
+                                        wechatName = wechatName,
                                     )
                                 )
                             },
@@ -223,6 +245,44 @@ fun ElderFamilyDialog(
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 AppButton(text = "完成", onClick = onDismiss)
+            }
+        }
+    }
+
+    val editing = editingWx
+    if (editing != null) {
+        Dialog(onDismissRequest = { editingWx = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(0.86f).clip(RoundedCornerShape(24.dp))
+                    .background(MiuixTheme.colorScheme.surface).padding(20.dp),
+            ) {
+                Text("设置「${editing.name}」的微信名", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "填对方在微信里的备注名或昵称（和你微信通讯录里显示的一致最好找）。留空则默认用姓名「${editing.name}」。",
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(12.dp))
+                TextField(
+                    value = wxDraft,
+                    onValueChange = { wxDraft = it.take(32) },
+                    label = "微信备注名或昵称",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    AppButton(text = "取消", onClick = { editingWx = null })
+                    Spacer(Modifier.width(8.dp))
+                    AppButton(text = "保存", onClick = {
+                        val clean = wxDraft.take(32)
+                        contacts = store.save(contacts.map {
+                            if (it.id == editing.id) it.copy(wechatName = clean) else it
+                        })
+                        editingWx = null
+                    })
+                }
             }
         }
     }

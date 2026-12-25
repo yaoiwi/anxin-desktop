@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">安心桌面</string>
+    <string name="wechat_accessibility_label">安心桌面 · 微信通话助手</string>
+    <string name="wechat_accessibility_desc">仅在你或长辈主动点击桌面上的「微信语音 / 微信视频」卡片后，自动打开微信、找到指定联系人并点选语音或视频通话。不会自动接听电话，不会在后台自行拨号，也不会读取或上传聊天内容。微信未安装或改版导致找不到按钮时会自动停止并留在当前页面。</string>
 </resources>

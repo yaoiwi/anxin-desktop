@@ -3,7 +3,8 @@
 
     <!--
       v0.2.0 起不再申请 QUERY_ALL_PACKAGES：
-      Android 11+ 用 <queries> 精确声明「需要看见」的应用/动作即可，不拿全量应用清单，也不申请通讯录、通话、网络权限。
+      Android 11+ 用 <queries> 精确声明「需要看见」的应用/动作即可，不拿全量应用清单；
+      不申请通讯录与网络权限；CALL_PHONE 仅用于子女可选开启的「一键直拨」，运行时按需请求。
     -->
     <queries>
         <!-- 磁贴可选应用：有启动入口的应用 -->
@@ -30,7 +31,24 @@
         <intent>
             <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
         </intent>
+        <!-- v0.3.0 一键直拨（仅当用户在设置里开启「一键直拨」并授予通话权限后使用） -->
+        <intent>
+            <action android:name="android.intent.action.CALL" />
+            <data android:scheme="tel" />
+        </intent>
+        <!-- v0.3.0 从通讯录挑一位号码拨号（系统选择器免 READ_CONTACTS） -->
+        <intent>
+            <action android:name="android.intent.action.PICK" />
+            <data android:scheme="content" android:mimeType="vnd.android.cursor.item/phone" />
+        </intent>
+        <!-- v0.3.0 微信语音/视频：检查微信是否安装与拉起微信 -->
+        <package android:name="com.tencent.mm" />
     </queries>
+
+    <!-- 一键直拨权限：普通安装不请求运行时权限；只有子女手动开启「一键直拨」开关时才申请 -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- 声明非强制电话硬件：平板/无卡设备仍可安装（直拨失败会自动回落系统拨号盘），同时满足 Lint -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -61,5 +79,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 可选的微信语音/视频自动点击服务：默认关闭，需用户在系统无障碍设置里手动开启 -->
+        <service
+            android:name=".WeChatCallAccessibilityService"
+            android:exported="true"
+            android:label="@string/wechat_accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/elder_wechat_accessibility" />
+        </service>
     </application>
 </manifest>

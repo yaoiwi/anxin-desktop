@@ -1,0 +1,349 @@
+package io.github.appgate.appgate.ui
+
+import android.content.Context
+import android.content.Intent
+import android.provider.MediaStore
+import android.net.Uri
+import android.provider.ContactsContract
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.appgate.appgate.ElderFamilyStore
+import io.github.appgate.appgate.ElderGuard
+import io.github.appgate.appgate.LaunchableApp
+import io.github.appgate.appgate.WeChatCallLauncher
+import io.github.appgate.appgate.queryLaunchableApps
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+internal fun canResolveIntent(context: Context, intent: Intent): Boolean =
+    try { intent.resolveActivity(context.packageManager) != null } catch (_: Exception) { false }
+
+/** 当前系统能打开的内置动作集合（与桌面过滤、候选列表共用同一判定） */
+internal fun availableElderActions(context: Context): Set<String> {
+    val wxInstalled = WeChatCallLauncher.isWeChatInstalled(context)
+    return setOfNotNull(
+        if (canResolveIntent(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))) ElderGuard.ACTION_DIAL else null,
+        if (canResolveIntent(context, Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))) ElderGuard.ACTION_CONTACT_PICK else null,
+        if (wxInstalled) ElderGuard.ACTION_WX_VOICE else null,
+        if (wxInstalled) ElderGuard.ACTION_WX_VIDEO else null,
+        if (canResolveIntent(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))) ElderGuard.ACTION_SMS else null,
+        if (canResolveIntent(context, Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) ElderGuard.ACTION_CAMERA else null,
+        ElderGuard.ACTION_FAMILY,
+    )
+}
+
+/** 卡片完整默认名称：自定义标签覆盖在外层处理，这里处理参数化个人卡与家人姓名 */
+internal fun elderCardDefaultLabel(context: Context, key: String): String {
+    val wx = ElderGuard.wxPersonTarget(key)
+    if (wx != null) {
+        val contact = try {
+            ElderFamilyStore(context).load().firstOrNull { it.id == wx.second }
+        } catch (_: Throwable) { null }
+        val suffix = if (wx.first) "语音" else "视频"
+        return if (contact != null) (contact.name + suffix).take(12) else "微信$suffix"
+    }
+    return elderTileLabel(context, key)
+}
+
+internal fun elderCardLabel(context: Context, key: String, labels: Map<String, String>): String =
+    ElderGuard.effectiveTileLabel(key, labels) { elderCardDefaultLabel(context, it) }
+
+/**
+ * 单张卡片编辑弹窗（首页长按卡片与子女设置磁贴管理共用）。
+ * 父组件每次从当前列表重算 label / positionIndex 传入，因此移动、改名、替换后弹窗里显示的位置和名字立即刷新。
+ */
+@Composable
+internal fun ElderCardEditDialog(
+    tileKey: String,
+    label: String,
+    positionIndex: Int,
+    totalCount: Int,
+    labels: Map<String, String>,
+    onRenameLabel: (String) -> Unit,
+    onEditPersonPhone: (newPhone: String) -> String?,
+    onBindWxPerson: (contactId: String?) -> Unit,
+    onReplaceKey: (String) -> Unit,
+    onMove: (Int) -> Unit,
+    onDelete: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var mode by remember { mutableStateOf(0) } // 0 主菜单 1 改名/改号 2 更换目标
+    var draftLabel by remember { mutableStateOf("") }
+    var draftPhone by remember { mutableStateOf("") }
+    var draftQuery by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var apps by remember { mutableStateOf<List<LaunchableApp>>(emptyList()) }
+    var loadingApps by remember { mutableStateOf(false) }
+    val family = remember(tileKey) { try { ElderFamilyStore(context).load() } catch (_: Throwable) { emptyList() } }
+    val isCallPerson = ElderGuard.callPersonPhone(tileKey) != null
+    val isWxTile = ElderGuard.isWeChatKey(tileKey)
+
+    LaunchedEffect(mode) {
+        if (mode == 2 && apps.isEmpty()) {
+            loadingApps = true
+            apps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { queryLaunchableApps(context) }
+            loadingApps = false
+        }
+    }
+
+    val actionSet = remember { availableElderActions(context) }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 680.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(MiuixTheme.colorScheme.surface)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+        ) {
+            Text(label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (positionIndex >= 0) "第 ${positionIndex + 1} / $totalCount 张 · 从左到右、从上到下排列" else "编辑这张卡片",
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(12.dp))
+
+            when (mode) {
+                0 -> LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            AppButton(
+                                text = if (isCallPerson) "改名称 / 号码" else "修改名称",
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    draftLabel = label
+                                    draftPhone = ElderGuard.callPersonPhone(tileKey).orEmpty()
+                                    error = ""
+                                    mode = 1
+                                },
+                            )
+                            AppButton(
+                                text = "更换应用/功能",
+                                modifier = Modifier.weight(1f),
+                                onClick = { draftQuery = ""; mode = 2 },
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            AppButton(
+                                text = "前移一位",
+                                modifier = Modifier.weight(1f),
+                                enabled = positionIndex > 0,
+                                onClick = { onMove(-1) },
+                            )
+                            AppButton(
+                                text = "后移一位",
+                                modifier = Modifier.weight(1f),
+                                enabled = positionIndex >= 0 && positionIndex < totalCount - 1,
+                                onClick = { onMove(1) },
+                            )
+                        }
+                    }
+
+                    if (isWxTile) {
+                        item {
+                            Spacer(Modifier.height(14.dp))
+                            Text("微信通话对象", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "选「每次点开选人」则点卡片后让老人挑家人头像；选某位家人则一键直达给他打微信电话。",
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        val boundTarget = ElderGuard.wxPersonTarget(tileKey)
+                        item {
+                            WxChoiceRow(
+                                title = "每次点开后选人",
+                                selected = boundTarget == null,
+                                onClick = { onBindWxPerson(null) },
+                            )
+                        }
+                        items(family, key = { "wxbind_" + it.id }) { c ->
+                            val voice = ElderGuard.wxPersonTarget(tileKey)?.first
+                                ?: (tileKey == ElderGuard.ACTION_WX_VIDEO).not()
+                            WxChoiceRow(
+                                title = "${c.name}（${c.wechatName.trim().ifEmpty { c.name }}）",
+                                selected = boundTarget?.let { it.first == voice && it.second == c.id } == true,
+                                onClick = { onBindWxPerson(c.id) },
+                            )
+                        }
+                    }
+
+                    if (onDelete != null) {
+                        item {
+                            Spacer(Modifier.height(14.dp))
+                            if (!confirmDelete) {
+                                AppButton(text = "从首页删除这张卡片", onClick = { confirmDelete = true })
+                            } else {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(MiuixTheme.colorScheme.surfaceVariant)
+                                        .padding(12.dp),
+                                ) {
+                                    Text(
+                                        "确定删除「$label」吗？以后还可在「子女设置 → 管理桌面磁贴」加回来。",
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp,
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        AppButton(text = "确定删除", onClick = { onDelete(); onDismiss() })
+                                        AppButton(text = "再想想", onClick = { confirmDelete = false })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                1 -> Column {
+                    TextField(
+                        value = draftLabel,
+                        onValueChange = { draftLabel = it.take(12) },
+                        label = "卡片名称（最多 12 字，留空恢复默认）",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (isCallPerson) {
+                        Spacer(Modifier.height(10.dp))
+                        TextField(
+                            value = draftPhone,
+                            onValueChange = { draftPhone = it.take(24) },
+                            label = "电话号码",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (error.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(error, fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        AppButton(text = "返回", onClick = { mode = 0 })
+                        Spacer(Modifier.width(8.dp))
+                        AppButton(text = "保存", onClick = {
+                            if (isCallPerson && draftPhone.trim() != ElderGuard.callPersonPhone(tileKey)) {
+                                val err = onEditPersonPhone(draftPhone)
+                                if (err != null) {
+                                    error = err
+                                    return@AppButton
+                                }
+                            }
+                            onRenameLabel(draftLabel)
+                            mode = 0
+                        })
+                    }
+                }
+
+                2 -> Column(modifier = Modifier.weight(1f, fill = false)) {
+                    TextField(
+                        value = draftQuery,
+                        onValueChange = { draftQuery = it },
+                        label = "搜索应用名、包名或功能（如微信语音）",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (loadingApps) {
+                        Text("正在加载应用…", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }
+                    val q = draftQuery.trim().lowercase()
+                    val actionCandidates = ElderGuard.ACTION_KEYS
+                        .filter { it in actionSet && it != tileKey }
+                        .filter { q.isEmpty() || elderCardLabel(context, it, labels).lowercase().contains(q) }
+                    val appCandidates = apps.filter { it.packageName != tileKey && it.packageName !in actionCandidates }
+                        .filter { q.isEmpty() || it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+                        .take(80)
+                    LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                        items(actionCandidates + appCandidates.map { it.packageName }, key = { "rep_" + it }) { key ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(elderCardLabel(context, key, labels), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        if (ElderGuard.isActionKey(key)) "内置快捷功能" else key,
+                                        fontSize = 11.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
+                                AppButton(text = "换成这个", onClick = {
+                                    onReplaceKey(key)
+                                    mode = 0
+                                })
+                            }
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        AppButton(text = "返回", onClick = { mode = 0 })
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                AppButton(text = "完成", onClick = onDismiss)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WxChoiceRow(title: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) MiuixTheme.colorScheme.primaryContainer else MiuixTheme.colorScheme.surfaceVariant)
+            .clickable(enabled = !selected, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            Text(
+                (if (selected) "✓ " else "") + title,
+                fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
+    }
+}
