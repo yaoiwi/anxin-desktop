@@ -121,9 +121,9 @@ object ElderBackup {
         } catch (_: Throwable) { null }
     }
 
-    /** 磁贴 key 清洗：去空白、去重、封顶；空列表回落默认（避免导入坏文件桌面空白） */
+    /** 磁贴 key 清洗：去空白、去重、不设数量上限；空列表回落默认（避免导入坏文件桌面空白） */
     fun sanitizeTiles(tiles: List<String>): List<String> =
         tiles.map { it.trim() }.filter { it.isNotEmpty() }
-            .distinct().take(ElderGuard.MAX_TILES)
+            .distinct()
             .ifEmpty { ElderGuard.DEFAULT_TILES }
 }

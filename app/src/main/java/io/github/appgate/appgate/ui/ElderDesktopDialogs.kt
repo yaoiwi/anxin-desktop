@@ -118,7 +118,6 @@ fun ElderTilesDialog(
     var colors by remember { mutableStateOf(initialColors) }
     var editingKey by remember { mutableStateOf<String?>(null) }
     var hint by remember { mutableStateOf("") }
-    val canAddMore = selected.size < ElderGuard.MAX_TILES
 
     LaunchedEffect(Unit) {
         apps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { querySelectableApps(context) }
@@ -130,7 +129,6 @@ fun ElderTilesDialog(
     val addTile: (String, String?) -> Unit = { key, customName ->
         when {
             key in selected -> hint = "「${labelOf(key)}」已经在桌面上了"
-            selected.size >= ElderGuard.MAX_TILES -> hint = "已达 ${ElderGuard.MAX_TILES} 张上限，先删除不需要的卡片"
             else -> {
                 selected = selected + key
                 if (!customName.isNullOrBlank()) labels = ElderGuard.updateTileLabel(labels, key, customName)
@@ -160,7 +158,7 @@ fun ElderTilesDialog(
             modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 700.dp).clip(RoundedCornerShape(24.dp))
                 .background(MiuixTheme.colorScheme.surface).padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
-            Text("桌面卡片（${selected.size}/${ElderGuard.MAX_TILES}）", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("桌面卡片（${selected.size} 张）", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(
                 "顺序就是桌面从左到右、从上到下的顺序。点「编辑」可改名、换应用、绑定微信家人；长按首页卡片也能直接编辑。至少保留 1 张。",
@@ -210,8 +208,7 @@ fun ElderTilesDialog(
                     Text("挑一位通讯录联系人，生成一张写着 TA 名字的专属拨号卡，老人点一下就拨给 TA。", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     Spacer(Modifier.height(6.dp))
                     AppButton(
-                        text = if (canAddMore) "从通讯录挑一位生成卡片" else "已满 12 张",
-                        enabled = canAddMore,
+                        text = "从通讯录挑一位生成卡片",
                         onClick = {
                             try {
                                 pickPersonCard.launch(android.content.Intent(android.content.Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
@@ -232,12 +229,6 @@ fun ElderTilesDialog(
                 val appCandidates = apps.filter { it.packageName !in selected }
                     .filter { q.isEmpty() || it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
                     .take(100)
-                if (!canAddMore) {
-                    item {
-                        Text("已达 ${ElderGuard.MAX_TILES} 张上限，先删除不需要的再添加。",
-                            fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                }
                 items(actionCandidates + appCandidates.map { it.packageName }, key = { "cand_$it" }) { key ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -258,7 +249,7 @@ fun ElderTilesDialog(
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         }
-                        AppButton(text = "添加", enabled = canAddMore, onClick = { addTile(key, null) })
+                        AppButton(text = "添加", onClick = { addTile(key, null) })
                     }
                 }
             }

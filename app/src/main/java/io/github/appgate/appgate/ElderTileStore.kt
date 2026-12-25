@@ -33,7 +33,7 @@ class ElderTileStore(context: Context) {
     /** 保存顺序、标签与自定义配色 */
     fun save(tiles: List<String>, labels: Map<String, String>, colors: Map<String, Int>): Snapshot {
         val cleanTiles = tiles.map { it.trim() }.filter { it.isNotEmpty() }
-            .distinct().take(ElderGuard.MAX_TILES)
+            .distinct()
             .ifEmpty { listOf(ElderGuard.ACTION_DIAL) }
         val cleanLabels = labels.entries
             .filter { it.key in cleanTiles }

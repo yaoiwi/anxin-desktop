@@ -353,7 +353,7 @@ fun ElderSettingsScreen(
             Column {
                 ActionRow(
                     title = "管理桌面磁贴",
-                    summary = "当前 ${tiles.size} 个（最多 ${ElderGuard.MAX_TILES} 个），可改名、删除、调顺序；首页长按卡片也能直接编辑",
+                    summary = "当前 ${tiles.size} 张，可不限数量添加、改名、删除、调顺序；桌面可上下滑动，首页长按卡片也能直接编辑",
                     onClick = { showTiles = true },
                 )
             }

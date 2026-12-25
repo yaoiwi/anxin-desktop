@@ -43,9 +43,6 @@ object ElderGuard {
     private const val PREFIX_WX_VOICE_PERSON = "@action/wx_voice_person/"
     private const val PREFIX_WX_VIDEO_PERSON = "@action/wx_video_person/"
 
-    /** 桌面磁贴数量上限：6~12 个，保证 2 列大磁贴布局不挤成多屏 */
-    const val MAX_TILES = 12
-
     /**
      * 预置磁贴顺序（位置固定，不随使用情况重排——老人靠肌肉记忆找位置）。
      * 默认 5 个：电话、微信、家人、支付宝、相机；装机后按实际可用性过滤。
@@ -221,13 +218,13 @@ object ElderGuard {
      *  - 去空白、去重、保持首次出现的顺序（位置固定）；
      *  - 内置动作仅保留系统里确实能打开的（availableActions）；
      *  - 普通包名仅保留已安装（installedPkgs）且非内置动作标识；
-     *  - 截取前 [max] 个，超出的忽略。
+     *  - v0.5.2 起默认不设数量上限，桌面网格可上下滚动；[max] 仅用于显式截断的场景。
      */
     fun normalizeTiles(
         raw: List<String>,
         installedPkgs: Set<String>,
         availableActions: Set<String>,
-        max: Int = MAX_TILES,
+        max: Int = Int.MAX_VALUE,
     ): List<String> {
         val out = LinkedHashSet<String>()
         for (item in raw) {

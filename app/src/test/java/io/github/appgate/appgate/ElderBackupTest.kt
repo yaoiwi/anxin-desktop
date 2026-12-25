@@ -88,7 +88,7 @@ class ElderBackupTest {
     @Test
     fun `备份_导入清洗_非法号码被丢弃_标签截断_磁贴去重封顶`() {
         val data = ElderBackup.BackupData(
-            tiles = List(30) { "pkg$it" } + "pkg0", // 31 项重复，封顶 12
+            tiles = List(30) { "pkg$it" } + "pkg0", // 31 项重复，去重后 30 张，不封顶
             labels = mapOf("pkg0" to "  这是一个特别特别特别特别特别长的名字  "),
             infoCard = ElderInfoCard(),
             family = listOf(
@@ -100,7 +100,7 @@ class ElderBackupTest {
         )
         val parsed = ElderBackup.parse(ElderBackup.build(data, "2026-12-25").toString())
         assertTrue(parsed != null)
-        assertEquals(ElderGuard.MAX_TILES, parsed!!.tiles.size)
+        assertEquals(30, parsed!!.tiles.size)
         assertTrue(parsed.tiles.toSet().size == parsed.tiles.size)
         assertEquals(12, parsed.labels["pkg0"]?.length)
         assertEquals(1, parsed.family.size)
