@@ -1,8 +1,15 @@
-# 安心桌面（长辈桌面）· 独立源码 0.2.1
+# 安心桌面（长辈桌面）· 独立源码 0.2.2
 
 从 AppGate / 安心守护主仓库拆出的 **launcher** 分支源码，独立包名 `io.github.appgate.launcher`，可与防护版「安心守护」同时安装、互不依赖。
 
 > **一句话定位**：接管手机桌面，只给长辈看 6~12 个固定位置的大磁贴；无 root、无 Xposed、无网络依赖，纯本地运行。
+
+## 0.2.2 新增：深色模式
+
+- **入口**：子女设置 → 长辈界面 → 界面颜色，选择「浅色 / 深色」，默认浅色；写入 `ElderPrefs.darkMode`，回到桌面（或下次进入设置 / PIN 页）立即生效。
+- **覆盖范围**：长辈桌面、家人页、紧急求助页、子女设置页、PIN 验证页和设置弹窗统一跟随；状态栏 / 导航栏图标同步切换为浅色或深色。
+- **配色质量**：`ElderStyle.kt` 统一维护浅色 / 深色两套语义色板，页面不再写死颜色；深色正文与卡片对比度 10:1 以上，强调色、危险色 5:1 以上，并由单元测试锁定。
+- **边界**：只改安心桌面自身的配色，不改系统主题，也不跟随系统自动切换；不提供纯黑 OLED 省电模式。
 
 ## 0.2.1 变更
 
@@ -26,6 +33,10 @@
 - **内置动作磁贴**：打电话、发短信、拍照、家人（设备不支持的前三项自动过滤；「家人」不依赖通讯录权限）。
 - **子女设置页**：管理磁贴（最多 12 个，「上移」调序，不拖拽）、管理家人、字号、设为默认桌面、返回系统桌面、PIN 保护。
 - **安全出口、不会锁死**：底部常驻「紧急求助」与「家人」；首屏不放退出按钮。需要切回系统桌面时，在「子女设置 → 桌面 → 返回系统桌面」操作，或从系统「默认应用 → 桌面」切换。PIN 只挡子女设置页，不挡家人页、求助页和拨号。
+
+### 升级注意（0.2.1 → 0.2.2）
+
+- 老用户升级后仍是浅色；需要深色时进「子女设置 → 长辈界面 → 界面颜色」切换。
 
 ### 升级注意（0.2.0 → 0.2.1）
 
@@ -60,7 +71,7 @@ sdk.dir=/你的/Android/Sdk
 ```
 
 ```bash
-./gradlew test              # 16 项纯逻辑单测（PIN / PBKDF2 / 锁定 / 磁贴 / 家人 / 配置迁移）
+./gradlew test              # 18 项纯逻辑单测（PIN / PBKDF2 / 锁定 / 磁贴 / 家人 / 深浅色对比度 / 配置迁移）
 ./gradlew assembleRelease   # 产物：app/build/outputs/apk/release/app-release.apk
 ```
 
@@ -82,20 +93,21 @@ app/src/main/java/io/github/appgate/appgate/
     ├── ElderFamilyDialog.kt      子女设置 → 管理家人（通讯录选择器 + 手动输入）
     ├── ElderSettingsScreen.kt    子女设置页（磁贴 / 家人 / 字号 / PIN）
     ├── ElderDesktopDialogs.kt    PIN 设置、磁贴管理弹窗
-    ├── ElderStyle.kt             长辈界面配色、字号档位、尺寸换算
-    ├── ElderWindow.kt            edge-to-edge 与系统栏图标样式
+    ├── ElderStyle.kt             浅色 / 深色语义色板、字号档位、尺寸换算
+    ├── ElderWindow.kt            ElderTheme、edge-to-edge 与系统栏图标样式
     ├── PinGate.kt                PIN 数字键盘门禁
     ├── AppIcon.kt                应用图标加载与缓存
     └── Skin.kt                   界面主题辅助
 app/src/test/java/.../
 ├── ElderDesktopTest.kt       8 项：PIN / 锁定 / 磁贴 / 配置迁移
-└── ElderFamilyTest.kt        8 项：电话规范化 / 清洗去重 / 序列化 / PBKDF2 向量 / 家人磁贴
+├── ElderFamilyTest.kt        8 项：电话规范化 / 清洗去重 / 序列化 / PBKDF2 向量 / 家人磁贴
+└── ElderThemeTest.kt         2 项：浅色 / 深色关键配色对比度与明暗关系
 app/src/main/res/                         图标（绿底盾牌）、字符串、主题
 LICENSE                                    GPL-3.0 全文
-releases/anxin-desktop-0.2.1-debug-signed.apk   预构建 APK（debug 签名，功能验证用）
+releases/anxin-desktop-0.2.2-debug-signed.apk   预构建 APK（debug 签名，功能验证用）
 ```
 
-> 版本管理：仓库以 0.1.0 原始源码为基线提交（`v0.1.0`），之后每次版本独立提交并打标签（`v0.2.0`、`v0.2.1`）。`local.properties`、构建缓存和 `*.apk` 按 `.gitignore` 不入库；`releases/` 下的 APK 可用 `./gradlew assembleRelease` 重新生成。
+> 版本管理：仓库以 0.1.0 原始源码为基线提交（`v0.1.0`），之后每次版本独立提交并打标签（`v0.2.0`、`v0.2.1`、`v0.2.2`）。`local.properties`、构建缓存和 `*.apk` 按 `.gitignore` 不入库；`releases/` 下的 APK 可用 `./gradlew assembleRelease` 重新生成。
 
 ## 已知边界与下一步
 
@@ -104,6 +116,7 @@ releases/anxin-desktop-0.2.1-debug-signed.apk   预构建 APK（debug 签名，�
 - 一键直拨（`CALL_PHONE`）未做：当前统一走系统拨号盘，少一次权限，多一次确认。
 - 真机兼容性重点：不同厂商通讯录选择器返回的列可能不同，代码已做无头像 URI 的回落；若某机型选人失败，可用手动输入兜底。
 - 小屏（约 360×640dp 的老机型）配「特大」字号时，6 个磁贴可能需要在磁贴区上下滑动；底部「紧急求助 / 家人」始终固定可见。
+- 深色模式只提供手动切换（浅色 / 深色），暂不跟随系统；如需要可再扩展为「跟随系统」。
 - 挖孔屏建议在真机上同时检查竖屏与横屏：竖屏的时钟位于状态栏下方，横屏时屏幕左右切口也会通过 `safeDrawingPadding` 避让。
 
 ## 参考的开源项目

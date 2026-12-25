@@ -64,9 +64,6 @@ import io.github.appgate.appgate.FamilyContact
 import io.github.appgate.appgate.queryLaunchableApps
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -154,6 +151,7 @@ internal fun returnToOriginalLauncher(context: Context) {
 fun ElderHomeScreen(
     configuredTiles: List<String>,
     fontTier: Int,
+    darkMode: Boolean,
     refreshTick: Int,
     onRefreshTiles: () -> Unit,
 ) {
@@ -174,7 +172,7 @@ fun ElderHomeScreen(
     // 长辈页打开时，系统返回键先回到桌面，不直接把桌面退到后台
     BackHandler(enabled = overlay != HomeOverlay.NONE) { closeOverlay() }
 
-    MiuixTheme(controller = remember { ThemeController(colorSchemeMode = ColorSchemeMode.Light) }) {
+    ElderTheme(dark = darkMode) {
         Box(modifier = Modifier.fillMaxSize().background(ElderBg)) {
             // 内容统一避开状态栏、挖孔、手势条；外层背景仍铺满全屏
             Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -383,7 +381,7 @@ private fun SosHoldButton(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(ElderDanger)
+            .background(ElderDangerFill)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     pressed = true
@@ -460,7 +458,7 @@ private fun ElderTileCard(
     ) {
         if (ElderGuard.isActionKey(tileKey)) {
             Box(
-                modifier = Modifier.size(iconSize).clip(CircleShape).background(ElderAccent),
+                modifier = Modifier.size(iconSize).clip(CircleShape).background(ElderAccentFill),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

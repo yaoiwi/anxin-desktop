@@ -17,18 +17,20 @@ import java.io.File
 class ElderHomeActivity : ComponentActivity() {
     private val tiles = mutableStateOf<List<String>>(ElderGuard.DEFAULT_TILES)
     private val fontTier = mutableStateOf(0)
+    private val darkMode = mutableStateOf(false)
 
     /** 每次回到桌面自增，让界面重新查询可启动应用（刚装的应用/刚改的磁贴无需重启桌面） */
     private val refreshTick = mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableElderEdgeToEdge()
+        enableElderEdgeToEdge(ElderPrefs(this).darkMode)
         reload()
         setContent {
             ElderHomeScreen(
                 configuredTiles = tiles.value,
                 fontTier = fontTier.value,
+                darkMode = darkMode.value,
                 refreshTick = refreshTick.value,
                 onRefreshTiles = { reload() },
             )
@@ -46,7 +48,9 @@ class ElderHomeActivity : ComponentActivity() {
             val f = File(filesDir, "config.json")
             if (f.exists()) Config.fromJson(f.readText()).elderTiles else ElderGuard.DEFAULT_TILES
         } catch (_: Exception) { ElderGuard.DEFAULT_TILES }
-        fontTier.value = ElderPrefs(this).fontTier
+        val prefs = ElderPrefs(this)
+        fontTier.value = prefs.fontTier
+        darkMode.value = prefs.darkMode
         refreshTick.value += 1
     }
 }

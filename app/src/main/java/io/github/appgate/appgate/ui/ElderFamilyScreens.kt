@@ -92,7 +92,7 @@ internal fun FamilyAvatar(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (bmp == null) elderAvatarColor(contact.name) else Color(0xFFE9ECF1)),
+            .background(if (bmp == null) elderAvatarColor(contact.name) else ElderSegmentOff),
         contentAlignment = Alignment.Center,
     ) {
         if (bmp != null) {
@@ -120,7 +120,7 @@ internal fun BigActionButton(
     text: String,
     fontTier: Int,
     modifier: Modifier = Modifier,
-    background: Color = ElderAccent,
+    background: Color = ElderAccentFill,
     contentColor: Color = ElderOnAccent,
     onClick: () -> Unit,
 ) {

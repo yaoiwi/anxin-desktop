@@ -1,22 +1,106 @@
 package io.github.appgate.appgate.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** 长辈界面统一配色：白底近黑字、高对比；颜色只作辅助，所有状态都同时有文字说明 */
-internal val ElderBg = Color(0xFFF4F5F7)
-internal val ElderCard = Color(0xFFFFFFFF)
-internal val ElderInk = Color(0xFF111111)
-internal val ElderSubInk = Color(0xFF2B2F36)
-internal val ElderAccent = Color(0xFF1565C0)
-internal val ElderOnAccent = Color(0xFFFFFFFF)
-internal val ElderDanger = Color(0xFFC62828)
-internal val ElderOnDanger = Color(0xFFFFFFFF)
-internal val ElderHairline = Color(0xFFE6E8EC)
-internal val ElderHintBg = Color(0xFFE8F1FB)
+/**
+ * 长辈界面配色语义。浅色与深色共用同一组语义 key，页面里不再直接写死色值。
+ *
+ * `accent` 用于深色底上的文字/图标（需要较亮），`accentFill` 用于按钮、选中块等填充底色
+ * （需要配白字仍有足够对比度）；`danger` / `dangerFill` 同理。
+ * 深色模式对正文与卡片保持 10:1 以上对比度，对强调色保持 5:1 以上。
+ */
+@Immutable
+internal data class ElderPalette(
+    val bg: Color,
+    val card: Color,
+    val ink: Color,
+    val subInk: Color,
+    val accent: Color,
+    val accentFill: Color,
+    val onAccent: Color,
+    val danger: Color,
+    val dangerFill: Color,
+    val onDanger: Color,
+    val hairline: Color,
+    val hintBg: Color,
+    val segmentOff: Color,
+    val muted: Color,
+)
+
+internal val LightElderPalette = ElderPalette(
+    bg = Color(0xFFF4F5F7),
+    card = Color(0xFFFFFFFF),
+    ink = Color(0xFF111111),
+    subInk = Color(0xFF2B2F36),
+    accent = Color(0xFF1565C0),
+    accentFill = Color(0xFF1565C0),
+    onAccent = Color(0xFFFFFFFF),
+    danger = Color(0xFFC62828),
+    dangerFill = Color(0xFFC62828),
+    onDanger = Color(0xFFFFFFFF),
+    hairline = Color(0xFFE6E8EC),
+    hintBg = Color(0xFFE8F1FB),
+    segmentOff = Color(0xFFE9ECF1),
+    muted = Color(0xFF9AA0A6),
+)
+
+internal val DarkElderPalette = ElderPalette(
+    bg = Color(0xFF111315),
+    card = Color(0xFF1C2026),
+    ink = Color(0xFFF3F5F8),
+    subInk = Color(0xFFC9D1DC),
+    accent = Color(0xFF8FB8FF),
+    accentFill = Color(0xFF2563EB),
+    onAccent = Color(0xFFFFFFFF),
+    danger = Color(0xFFFF8F8F),
+    dangerFill = Color(0xFFC62828),
+    onDanger = Color(0xFFFFFFFF),
+    hairline = Color(0xFF2B313A),
+    hintBg = Color(0xFF16283C),
+    segmentOff = Color(0xFF2A3039),
+    muted = Color(0xFF5A6370),
+)
+
+internal val LocalElderPalette = staticCompositionLocalOf { LightElderPalette }
+
+internal val elderColors: ElderPalette
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalElderPalette.current
+
+// 兼容页面里按语义直接引用的简写；全部随 LocalElderPalette 切换，不在页面里写死颜色。
+internal val ElderBg: Color
+    @Composable @ReadOnlyComposable get() = elderColors.bg
+internal val ElderCard: Color
+    @Composable @ReadOnlyComposable get() = elderColors.card
+internal val ElderInk: Color
+    @Composable @ReadOnlyComposable get() = elderColors.ink
+internal val ElderSubInk: Color
+    @Composable @ReadOnlyComposable get() = elderColors.subInk
+internal val ElderAccent: Color
+    @Composable @ReadOnlyComposable get() = elderColors.accent
+internal val ElderAccentFill: Color
+    @Composable @ReadOnlyComposable get() = elderColors.accentFill
+internal val ElderOnAccent: Color
+    @Composable @ReadOnlyComposable get() = elderColors.onAccent
+internal val ElderDanger: Color
+    @Composable @ReadOnlyComposable get() = elderColors.danger
+internal val ElderDangerFill: Color
+    @Composable @ReadOnlyComposable get() = elderColors.dangerFill
+internal val ElderOnDanger: Color
+    @Composable @ReadOnlyComposable get() = elderColors.onDanger
+internal val ElderSegmentOff: Color
+    @Composable @ReadOnlyComposable get() = elderColors.segmentOff
+internal val ElderMuted: Color
+    @Composable @ReadOnlyComposable get() = elderColors.muted
 
 /**
  * 长辈桌面字号档位：0 标准 / 1 大 / 2 特大。

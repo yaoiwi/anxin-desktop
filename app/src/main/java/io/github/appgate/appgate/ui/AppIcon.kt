@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -44,7 +43,7 @@ fun AppIcon(
             modifier = modifier
                 .size(size)
                 .clip(RoundedCornerShape(7.dp))
-                .background(Color(0xFFE0E0E0)),
+                .background(ElderSegmentOff),
         )
     }
 }

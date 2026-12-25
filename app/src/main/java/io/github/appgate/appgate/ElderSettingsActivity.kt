@@ -5,8 +5,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.appgate.appgate.ui.ElderSettingsScreen
+import io.github.appgate.appgate.ui.ElderTheme
 import io.github.appgate.appgate.ui.PinGate
 import io.github.appgate.appgate.ui.enableElderEdgeToEdge
 
@@ -18,11 +23,21 @@ import io.github.appgate.appgate.ui.enableElderEdgeToEdge
 class ElderSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableElderEdgeToEdge()
+        enableElderEdgeToEdge(ElderPrefs(this).darkMode)
         setContent {
-            PinGate {
-                Box(Modifier.fillMaxSize()) {
-                    ElderSettingsScreen()
+            val prefs = remember { ElderPrefs(this) }
+            var darkMode by remember { mutableStateOf(prefs.darkMode) }
+            ElderTheme(dark = darkMode) {
+                PinGate {
+                    Box(Modifier.fillMaxSize()) {
+                        ElderSettingsScreen(
+                            darkMode = darkMode,
+                            onDarkModeChange = {
+                                prefs.darkMode = it
+                                darkMode = it
+                            },
+                        )
+                    }
                 }
             }
         }

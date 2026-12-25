@@ -189,6 +189,11 @@ class ElderPrefs(context: Context) {
         get() = sp.getInt("elderFontTier", 0).coerceIn(0, 2)
         set(v) { sp.edit().putInt("elderFontTier", v.coerceIn(0, 2)).apply() }
 
+    /** 深色模式：true 时桌面、家人页、求助页、子女设置与 PIN 页一并切换；默认关闭，避免老人一装上就是暗底 */
+    var darkMode: Boolean
+        get() = sp.getBoolean("elderDarkMode", false)
+        set(v) { sp.edit().putBoolean("elderDarkMode", v).apply() }
+
     val hasPin: Boolean get() = sp.getString("pinHash", "").orEmpty().isNotEmpty()
 
     fun savePin(pin: String) {
