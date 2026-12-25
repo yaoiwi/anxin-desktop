@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 屋顶 + 爱心：安心桌面的图形标识——「家」里有「心」，中央 66dp 安全区内 -->
+<!-- 黄昏亮灯的小屋（对称构图），中央 66dp 安全区内 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- 厚屋顶（带出檐） -->
-    <path android:fillColor="#FFFFFF" android:pathData="M54,31 L83,58.5 L73.5,58.5 L54,40.5 L34.5,58.5 L25,58.5 Z" />
-    <!-- 爱心（屋檐下的心） -->
-    <path android:fillColor="#FF7043" android:pathData="M54,80 C46.5,73.5 42,69 42,63.5 C42,59.5 45,56.5 49,56.5 C51.2,56.5 53,57.6 54,59.3 C55,57.6 56.8,56.5 59,56.5 C63,56.5 66,59.5 66,63.5 C66,69 61.5,73.5 54,80 Z" />
+    <!-- 月亮 -->
+    <path android:fillColor="#FFE9A8" android:pathData="M33,32 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+    <!-- 房身 -->
+    <path android:fillColor="#4A2E52" android:pathData="M33,58 h42 v28 h-42 Z" />
+    <!-- 实心屋顶（带出檐） -->
+    <path android:fillColor="#4A2E52" android:pathData="M54,30 L84,62 L24,62 Z" />
+    <!-- 两扇对称暖窗 -->
+    <path android:fillColor="#FFC94D" android:pathData="M37.5,64 h9 v10 h-9 Z M61.5,64 h9 v10 h-9 Z" />
+    <!-- 居中的门 -->
+    <path android:fillColor="#FFB020" android:pathData="M48,68 h12 v18 h-12 Z" />
 </vector>
