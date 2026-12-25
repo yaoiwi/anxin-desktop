@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 守护青绿底 -->
+<!-- 暖橙渐变底 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
@@ -7,8 +7,8 @@
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:startColor="#12917F"
-                android:endColor="#0B6455"
+                android:startColor="#FF8A5C"
+                android:endColor="#F4511E"
                 android:startX="0" android:startY="0"
                 android:endX="0" android:endY="108"
                 android:type="linear" />

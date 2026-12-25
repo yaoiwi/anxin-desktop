@@ -1,17 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 伞下老人：一伞护一人，伞面上一颗心 -->
+<!-- 精修搀扶同行：子女（右，更高）握住老人（左，稍矮）手腕，拐杖点在前方 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- 伞面 -->
-    <path android:fillColor="#FFFFFF" android:pathData="M19.5,52 A38,38 0 0 1 96,52 Z" />
-    <!-- 伞面上的心 -->
-    <path android:fillColor="#FF7043" android:pathData="M57.6,41.8 C54.7,39.2 52.6,37.4 52.6,35.1 C52.6,33.4 54,32 55.8,32 C56.7,32 57.3,32.5 57.6,33.2 C57.9,32.5 58.5,32 59.4,32 C61.2,32 62.6,33.4 62.6,35.1 C62.6,37.4 60.5,39.2 57.6,41.8 Z" />
-    <!-- 伞柄 -->
-    <path android:pathData="M57.6,52 L57.6,80.6 Q57.6,86.4 63.4,86.4" android:strokeColor="#FFFFFF" android:strokeWidth="3.5" android:strokeLineCap="round" />
-    <!-- 老人 -->
-    <path android:fillColor="#FFFFFF" android:pathData="M42,63.4 m-8,0 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
-    <path android:fillColor="#FFFFFF" android:pathData="M42,71 C36,73 33,79 33,85 L33,91 Q33,94 37,94 L47,94 Q50,94 50,91 L50,85 C50,79 47,73 42,71 Z" />
-    <!-- 拐杖 -->
-    <path android:pathData="M50,76 L45,95" android:strokeColor="#FFE9D1" android:strokeWidth="3.5" android:strokeLineCap="round" />
+    <group
+        android:scaleX="0.21094"
+        android:scaleY="0.21094"
+        android:translateX="1.1"
+        android:translateY="-2.7">
+        <!-- 老人头部 -->
+        <path android:fillColor="#FFFFFF" android:pathData="M170,210 m-36,0 a36,36 0 1,0 72,0 a36,36 0 1,0 -72,0" />
+        <!-- 老人身体 -->
+        <path android:fillColor="#FFFFFF" android:pathData="M170,248 C146,258 134,286 134,320 L134,398 Q134,412 150,412 L192,412 Q206,412 206,398 L206,326 C206,292 196,258 170,248 Z" />
+        <!-- 老人前臂 -->
+        <path android:pathData="M198,280 Q228,300 232,326" android:strokeColor="#FFFFFF" android:strokeWidth="22" android:strokeLineCap="round" />
+        <!-- 相握的手 -->
+        <path android:fillColor="#FFFFFF" android:pathData="M234,328 m-13,0 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0" />
+        <!-- 子女头部 -->
+        <path android:fillColor="#FFFFFF" android:pathData="M352,160 m-36,0 a36,36 0 1,0 72,0 a36,36 0 1,0 -72,0" />
+        <!-- 子女身体 -->
+        <path android:fillColor="#FFFFFF" android:pathData="M352,200 C332,212 320,244 320,285 L320,398 Q320,412 336,412 L372,412 Q386,412 386,398 L386,290 C386,250 376,214 352,200 Z" />
+        <!-- 子女俯身握腕的手臂 -->
+        <path android:pathData="M330,240 Q282,272 240,322" android:strokeColor="#FFFFFF" android:strokeWidth="22" android:strokeLineCap="round" />
+        <!-- 老人持杖的手臂 -->
+        <path android:pathData="M148,282 Q134,318 130,348" android:strokeColor="#FFFFFF" android:strokeWidth="20" android:strokeLineCap="round" />
+        <!-- 拐杖 -->
+        <path android:pathData="M130,342 L116,412" android:strokeColor="#FFE9D1" android:strokeWidth="17" android:strokeLineCap="round" />
+    </group>
 </vector>
