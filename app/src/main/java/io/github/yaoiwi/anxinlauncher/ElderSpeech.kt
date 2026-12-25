@@ -151,6 +151,15 @@ object ElderSpeech {
         try { old?.stop(); old?.shutdown() } catch (_: Throwable) {}
     }
 
+    /** 停止当前播报（提醒全屏页关闭时调用，避免关掉页面还在读） */
+    fun stop() {
+        mainHandler.post {
+            pendingText = null
+            pendingFailure = null
+            try { tts?.stop() } catch (_: Throwable) {}
+        }
+    }
+
     /** 释放引擎（桌面 Activity 销毁时调用，避免引擎常驻） */
     fun shutdown() {
         mainHandler.removeCallbacksAndMessages(null)

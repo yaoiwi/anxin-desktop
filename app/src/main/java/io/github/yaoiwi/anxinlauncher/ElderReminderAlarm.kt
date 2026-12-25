@@ -175,6 +175,8 @@ class ElderReminderAlarmReceiver : BroadcastReceiver() {
         val list = try { ElderRemindersStore(app).load() } catch (_: Throwable) { emptyList() }
         val prefs = try { ElderPrefs(app) } catch (_: Throwable) { null }
         val repeatOn = prefs?.repeatUnconfirmed ?: true
+        val quietOn = prefs?.quietHours ?: true
+        val morningAt = ElderQuietHours.deferToMorning(now, quietOn)
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(now))
         val store = ElderFollowStore(app)
         if (intent.action == ElderReminderAlarm.ACTION_FOLLOW) {
@@ -187,6 +189,9 @@ class ElderReminderAlarmReceiver : BroadcastReceiver() {
             if (pending.isEmpty() || due.isEmpty()) {
                 store.clear(key)
                 ElderReminderAlarm.cancelFollowUp(app)
+            } else if (morningAt > now) {
+                // v0.12.0 夜间勿扰：不响铃，推迟到早上 7:00（不计入重复次数）
+                ElderReminderAlarm.scheduleFollowUp(app, pending, morningAt, key)
             } else {
                 val attempts = store.bump(key)
                 notifyFullScreen(app, due, pending, key, followUp = true)
@@ -203,9 +208,14 @@ class ElderReminderAlarmReceiver : BroadcastReceiver() {
                 val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now))
                 val key = ElderFollowUp.reminderKey(today, time)
                 store.start(key)
-                notifyFullScreen(app, due, ids, key, followUp = false)
-                if (repeatOn && ElderFollowUp.shouldRepeat(1)) {
-                    ElderReminderAlarm.scheduleFollowUp(app, ids, ElderFollowUp.nextFireAt(now), key)
+                if (morningAt > now) {
+                    // v0.12.0 夜间勿扰：夜里到点的日程推迟到早上 7:00 提醒
+                    ElderReminderAlarm.scheduleFollowUp(app, ids, morningAt, key)
+                } else {
+                    notifyFullScreen(app, due, ids, key, followUp = false)
+                    if (repeatOn && ElderFollowUp.shouldRepeat(1)) {
+                        ElderReminderAlarm.scheduleFollowUp(app, ids, ElderFollowUp.nextFireAt(now), key)
+                    }
                 }
             }
         }
@@ -268,6 +278,13 @@ class ElderReminderAlarmActivity : ComponentActivity() {
         val followKey = intent.getStringExtra(ElderReminderAlarm.EXTRA_KEY).orEmpty()
         val due = if (ids.isNotEmpty()) list.filter { it.id in ids } else ElderReminderAlarm.dueAt(list, now)
         val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now))
+        val followUp = intent.getBooleanExtra(ElderReminderAlarm.EXTRA_FOLLOW, false)
+        // v0.12.0：日程提醒到点语音播报
+        try {
+            if (ElderPrefs(this).speakReminders) {
+                ElderSpeech.speak(this, ElderReminderSpeech.generalText(due.map { it.title }, followUp))
+            }
+        } catch (_: Throwable) {}
         setContent {
             val context = LocalContext.current
             DisposableEffect(Unit) {
@@ -349,5 +366,10 @@ class ElderReminderAlarmActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        try { ElderSpeech.stop() } catch (_: Throwable) {}
+        super.onDestroy()
     }
 }

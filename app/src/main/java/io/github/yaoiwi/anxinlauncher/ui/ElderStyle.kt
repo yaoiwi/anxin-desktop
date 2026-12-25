@@ -241,6 +241,7 @@ internal fun elderTileSkin(key: String, colorOverride: Int? = null): ElderTileSk
     key == ElderGuard.ACTION_FAMILY -> ElderTileSkin(Color(0xFFD84315), Color.White)   // 家人：橙红
     key == ElderGuard.ACTION_TORCH -> ElderTileSkin(Color(0xFFF9A825), Color(0xFF3E2C00)) // 手电筒：黄
     key == ElderGuard.ACTION_NIGHT -> ElderTileSkin(Color(0xFF6A1B9A), Color.White)    // 夜灯：紫
+    key == ElderGuard.ACTION_BRIGHTNESS -> ElderTileSkin(Color(0xFFF9A825), Color(0xFF3E2C00)) // 亮度：黄
     key == ElderGuard.ACTION_INFO -> ElderTileSkin(Color(0xFF00838F), Color.White)     // 信息卡：青
     key == ElderGuard.ACTION_CAMERA -> ElderTileSkin(Color(0xFF546E7A), Color.White)   // 拍照：蓝灰
     key == ElderGuard.ACTION_MISSED -> ElderTileSkin(Color(0xFFC62828), Color.White)   // 未接来电：红

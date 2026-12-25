@@ -70,6 +70,13 @@ class ElderMedReminderActivity : ComponentActivity() {
         val dueNames = ElderMedAlarmReceiver.dueMedNames(meds, System.currentTimeMillis()).toSet()
         val dueMeds = if (ids.isNotEmpty()) meds.filter { it.id in ids } else meds.filter { it.name in dueNames }
         val dateKey = java.time.LocalDate.now().toString()
+        val followUp = intent.getBooleanExtra(ElderMedAlarm.EXTRA_FOLLOW, false)
+        // v0.12.0：提醒到点语音播报，老人不用戴眼镜看屏幕
+        try {
+            if (ElderPrefs(this).speakReminders) {
+                ElderSpeech.speak(this, ElderReminderSpeech.medText(dueMeds.map { it.name }, followUp))
+            }
+        } catch (_: Throwable) {}
 
         setContent {
             MedReminderContent(
@@ -91,6 +98,11 @@ class ElderMedReminderActivity : ComponentActivity() {
                 },
             )
         }
+    }
+
+    override fun onDestroy() {
+        try { ElderSpeech.stop() } catch (_: Throwable) {}
+        super.onDestroy()
     }
 }
 

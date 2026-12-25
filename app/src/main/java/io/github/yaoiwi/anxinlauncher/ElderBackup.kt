@@ -16,8 +16,8 @@ import org.json.JSONObject
  */
 object ElderBackup {
     const val BACKUP_TYPE = "anxin-elder-backup"
-    /** v5（0.11.0）起深色模式支持「跟随系统」；旧备份缺字段回落旧布尔值，仍可导入 */
-    const val BACKUP_VERSION = 5
+    /** v6（0.12.0）新增提醒语音 / 夜间勿扰 / 挂断回桌面；旧备份缺字段回落默认值 */
+    const val BACKUP_VERSION = 6
     /** 单张头像 base64 上限（与 FamilyAvatars.MAX_B64_CHARS 对齐，纯逻辑层防坏备份） */
     const val MAX_AVATAR_B64_CHARS = 940_000
 
@@ -32,6 +32,10 @@ object ElderBackup {
         val homeStyle: Int = 1,
         /** v0.5.0：SOS 自动短信开关（权限需在新设备上重新授予） */
         val sosAutoSms: Boolean = false,
+        /** v0.12.0：提醒语音播报 / 夜间勿扰 / 挂断电话自动回桌面 */
+        val speakReminders: Boolean = true,
+        val quietHours: Boolean = true,
+        val returnHomeAfterCall: Boolean = true,
     )
 
     data class BackupData(
@@ -72,7 +76,10 @@ object ElderBackup {
                     .put("directDial", data.prefs.directDial)
                     .put("wxAutoAnswer", data.prefs.wxAutoAnswer)
                     .put("homeStyle", data.prefs.homeStyle)
-                    .put("sosAutoSms", data.prefs.sosAutoSms),
+                    .put("sosAutoSms", data.prefs.sosAutoSms)
+                    .put("speakReminders", data.prefs.speakReminders)
+                    .put("quietHours", data.prefs.quietHours)
+                    .put("returnHomeAfterCall", data.prefs.returnHomeAfterCall),
             )
             .put("tiles", JSONArray(sanitizeTiles(data.tiles)))
             .put("tileLabels", labelsObj)
@@ -116,6 +123,9 @@ object ElderBackup {
                 wxAutoAnswer = prefsObj.optBoolean("wxAutoAnswer", false),
                 homeStyle = prefsObj.optInt("homeStyle", 1).coerceIn(0, 2),
                 sosAutoSms = prefsObj.optBoolean("sosAutoSms", false),
+                speakReminders = prefsObj.optBoolean("speakReminders", true),
+                quietHours = prefsObj.optBoolean("quietHours", true),
+                returnHomeAfterCall = prefsObj.optBoolean("returnHomeAfterCall", true),
             )
             val tiles = sanitizeTiles(
                 (0 until o.optJSONArray("tiles")?.length().let { len -> len ?: 0 })

@@ -80,11 +80,41 @@ class ElderCallerAnnounceReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
-        if (state != TelephonyManager.EXTRA_STATE_RINGING) {
-            lastNumber = ""
+        // v0.12.0：从安心桌面拨出的系统电话挂断后自动回桌面（其他状态正常处理播报）
+        if (state == TelephonyManager.EXTRA_STATE_OFFHOOK) {
+            lastCallState = state
+            val app = context.applicationContext
+            // 拨号后 10 分钟内接通，才算「从桌面拨出的电话」；无论是否算都清掉拨号标记，避免过期误判
+            lastCallFromLauncher = ElderCallReturn.isLauncherCall(
+                ElderCallReturn.dialAtMs(app), System.currentTimeMillis(), ElderCallReturn.enabled(app)
+            )
+            ElderCallReturn.clear(app)
             return
         }
+        if (state == TelephonyManager.EXTRA_STATE_IDLE) {
+            lastCallState = state
+            lastNumber = ""
+            if (lastCallFromLauncher) {
+                lastCallFromLauncher = false
+                val app = context.applicationContext
+                try {
+                    val pending = goAsync()
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        try {
+                            val ok = ElderCallReturn.returnHome(app)
+                            ElderLog.log(app, "CALL", if (ok) "通话结束，已自动回到安心桌面" else "通话结束，自动回桌面被系统拦截")
+                        } catch (_: Throwable) {}
+                        try { pending.finish() } catch (_: Throwable) {}
+                    }, 700L)
+                } catch (_: Throwable) {}
+            }
+            return
+        }
+        if (state != TelephonyManager.EXTRA_STATE_RINGING) return
+        lastCallState = state
+        lastCallFromLauncher = false // 有新来电，之前的标记作废
         val app = context.applicationContext
+        ElderCallReturn.clear(app)
         val prefs = try { ElderPrefs(app) } catch (_: Throwable) { return }
         // v0.11.1：家人播报和陌生提醒任一开启都需要读取来电号码
         if (!prefs.announceCaller && !prefs.warnStranger) return
@@ -135,5 +165,7 @@ class ElderCallerAnnounceReceiver : BroadcastReceiver() {
     private companion object {
         @Volatile private var lastNumber: String = ""
         @Volatile private var lastAt: Long = 0L
+        @Volatile private var lastCallState: String = ""
+        @Volatile private var lastCallFromLauncher: Boolean = false
     }
 }

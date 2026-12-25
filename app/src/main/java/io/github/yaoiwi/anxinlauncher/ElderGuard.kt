@@ -38,6 +38,8 @@ object ElderGuard {
     const val ACTION_TORCH = "@action/torch"
     /** v0.4.1：夜灯——全屏柔光，晚上起夜照明，不刺眼 */
     const val ACTION_NIGHT = "@action/night"
+    /** v0.12.0：屏幕亮度快捷调档（25% / 50% / 75% / 100% 循环，需「修改系统设置」权限） */
+    const val ACTION_BRIGHTNESS = "@action/brightness"
     /** v0.5.0：未接来电提醒、大字拨号盘（v0.7.0 起移除语音交互） */
     const val ACTION_MISSED = "@action/missed_calls"
     const val ACTION_DIALPAD = "@action/dialpad"
@@ -80,6 +82,7 @@ object ElderGuard {
         ACTION_INFO -> "信息卡"
         ACTION_TORCH -> "手电筒"
         ACTION_NIGHT -> "夜灯"
+        ACTION_BRIGHTNESS -> "屏幕亮度"
         ACTION_MISSED -> "未接来电"
         ACTION_DIALPAD -> "大字拨号"
         ACTION_WX_RECEIVE_QR -> "微信收款码"
@@ -102,6 +105,7 @@ object ElderGuard {
         ACTION_INFO -> "急"
         ACTION_TORCH -> "灯"
         ACTION_NIGHT -> "夜"
+        ACTION_BRIGHTNESS -> "亮"
         ACTION_MISSED -> "未"
         ACTION_DIALPAD -> "号"
         ACTION_WX_RECEIVE_QR -> "收"
@@ -123,6 +127,7 @@ object ElderGuard {
         ACTION_INFO,
         ACTION_TORCH,
         ACTION_NIGHT,
+        ACTION_BRIGHTNESS,
         ACTION_SMS,
         ACTION_CAMERA,
         ACTION_FAMILY,
@@ -506,6 +511,31 @@ class ElderPrefs(context: Context) {
     var repeatUnconfirmed: Boolean
         get() = sp.getBoolean("repeatUnconfirmed", true)
         set(v) { sp.edit { putBoolean("repeatUnconfirmed", v) } }
+
+    /** v0.12.0：提醒全屏页弹出时语音播报药名 / 日程（默认开启） */
+    var speakReminders: Boolean
+        get() = sp.getBoolean("speakReminders", true)
+        set(v) { sp.edit { putBoolean("speakReminders", v) } }
+
+    /** v0.12.0：夜间勿扰——22:00–07:00 的吃药 / 日程提醒推迟到早上 7:00（默认开启；紧急求助不受影响） */
+    var quietHours: Boolean
+        get() = sp.getBoolean("quietHours", true)
+        set(v) { sp.edit { putBoolean("quietHours", v) } }
+
+    /** v0.12.0：从安心桌面拨出的系统电话挂断后自动回到桌面（默认开启） */
+    var returnHomeAfterCall: Boolean
+        get() = sp.getBoolean("returnHomeAfterCall", true)
+        set(v) { sp.edit { putBoolean("returnHomeAfterCall", v) } }
+
+    /** v0.12.0：最近一次从安心桌面发起拨号的时间（用于挂断后 15 分钟内自动回桌面） */
+    var callFromHomeAtMs: Long
+        get() = sp.getLong("callFromHomeAtMs", 0L)
+        set(v) { sp.edit { putLong("callFromHomeAtMs", v) } }
+
+    /** v0.12.0：短信报平安 / 找手机（默认关闭，需先授予通知使用权与短信权限） */
+    var remoteSms: Boolean
+        get() = sp.getBoolean("remoteSms", false)
+        set(v) { sp.edit { putBoolean("remoteSms", v) } }
 
     val hasPin: Boolean get() = sp.getString("pinHash", "").orEmpty().isNotEmpty()
 

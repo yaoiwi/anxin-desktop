@@ -4,9 +4,12 @@ import androidx.core.net.toUri
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.content.pm.PackageManager
 import android.provider.MediaStore
 import android.net.Uri
@@ -44,6 +47,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -74,10 +78,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.yaoiwi.anxinlauncher.ElderBackupHint
+import io.github.yaoiwi.anxinlauncher.ElderBattery
+import io.github.yaoiwi.anxinlauncher.ElderBatteryWatch
+import io.github.yaoiwi.anxinlauncher.ElderBrightness
 import io.github.yaoiwi.anxinlauncher.ElderCallSim
 import io.github.yaoiwi.anxinlauncher.ElderFamily
 import io.github.yaoiwi.anxinlauncher.ElderFamilyStore
 import io.github.yaoiwi.anxinlauncher.ElderGuard
+import io.github.yaoiwi.anxinlauncher.ElderHomeWarnings
 import io.github.yaoiwi.anxinlauncher.ElderInfoCardStore
 import io.github.yaoiwi.anxinlauncher.ElderKeepAlive
 import io.github.yaoiwi.anxinlauncher.ElderLog
@@ -158,7 +166,11 @@ private fun launchElderTile(context: Context, key: String) {
     }
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     // v0.7.3：「打电话」磁贴也沿用系统默认电话卡，避免双卡弹窗
-    if (key == ElderGuard.ACTION_DIAL) ElderCallSim.applyDefaultSim(context, intent)
+    if (key == ElderGuard.ACTION_DIAL) {
+        ElderCallSim.applyDefaultSim(context, intent)
+        // v0.12.0：从桌面打开拨号盘也记一次，挂断后自动回桌面
+        io.github.yaoiwi.anxinlauncher.ElderCallReturn.markLaunchedFromHome(context)
+    }
     val pm = context.packageManager
     val canOpen = try { intent.resolveActivity(pm) != null } catch (_: Exception) { true }
     if (!canOpen) {
@@ -321,6 +333,10 @@ fun ElderHomeScreen(
 
     // 长辈页打开时，系统返回键先回到桌面，不直接把桌面退到后台
     BackHandler(enabled = overlay != HomeOverlay.NONE) { closeOverlay() }
+    // v0.12.0：已经在桌面时按返回键只提示，不退出（参考银杏 OldLauncher）
+    BackHandler(enabled = overlay == HomeOverlay.NONE) {
+        Toast.makeText(context, "已经是桌面了", Toast.LENGTH_SHORT).show()
+    }
 
     ElderTheme(dark = darkMode) {
         Box(modifier = Modifier.fillMaxSize().background(ElderBg)) {
@@ -668,6 +684,43 @@ private fun HomeContent(
     val medsAll = remember(refreshTick) { ElderMedsStore(context).load() }
     val remindersAll = remember(refreshTick) { ElderRemindersStore(context).load() }
     val prefs = remember { ElderPrefs(context) }
+    // v0.12.0：首页低电量提醒（≤20% 红条 + 语音播报一次，≤10% 再提醒一次）
+    var batteryLevel by remember { mutableStateOf(-1) }
+    var batteryCharging by remember { mutableStateOf(false) }
+    var batteryTier by remember { mutableStateOf(0) }
+    DisposableEffect(Unit) {
+        val app = context.applicationContext
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                if (intent == null) return
+                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                val pct = if (level >= 0 && scale > 0) level * 100 / scale else -1
+                val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+                batteryLevel = pct
+                batteryCharging = charging
+                batteryTier = ElderBattery.tier(pct, charging)
+                val announceTier = ElderBatteryWatch.onReading(pct, charging)
+                if (announceTier > 0 && pct >= 0) {
+                    ElderSpeech.speak(app, ElderBattery.speechText(pct, announceTier))
+                }
+            }
+        }
+        try {
+            ContextCompat.registerReceiver(
+                app, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } catch (_: Throwable) {}
+        onDispose {
+            try { app.unregisterReceiver(receiver) } catch (_: Throwable) {}
+        }
+    }
+    // v0.12.0：异常才出现的问题提示条（保活没做好时才显示）
+    val setupIssues = remember(refreshTick, now / 60_000) {
+        try { ElderHomeWarnings.issues(ElderKeepAlive.status(context)) } catch (_: Throwable) { emptyList() }
+    }
     // v0.8.0：错过提醒当天补提示 & 微信通话助手掉线提示（仅在桌面有微信相关卡片时提示）
     var stateTick by remember { mutableStateOf(0) }
     var showMissedDialog by remember { mutableStateOf(false) }
@@ -759,6 +812,22 @@ private fun HomeContent(
             key == ElderGuard.ACTION_CONTACT_PICK -> openContactPicker()
             key == ElderGuard.ACTION_INFO -> onOpenInfoCard()
             key == ElderGuard.ACTION_NIGHT -> onOpenNight()
+            key == ElderGuard.ACTION_BRIGHTNESS -> {
+                // v0.12.0：屏幕亮度按 25% / 50% / 75% / 100% 循环，需「修改系统设置」权限
+                if (!ElderBrightness.canWrite(context)) {
+                    Toast.makeText(context, "请允许「修改系统设置」，再点一次亮度卡片", Toast.LENGTH_LONG).show()
+                    ElderBrightness.openSettings(context)
+                } else {
+                    val next = ElderBrightness.toggle(context)
+                    if (next == null) {
+                        Toast.makeText(context, "调用亮度失败，请到系统设置里调亮度", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val text = ElderBrightness.label(next)
+                        Toast.makeText(context, "亮度已调到 $text", Toast.LENGTH_SHORT).show()
+                        ElderSpeech.speak(context, "亮度 $text")
+                    }
+                }
+            }
             key == ElderGuard.ACTION_TORCH -> {
                 // 手电筒：点一下开、再点一下关；setTorchMode 免 CAMERA 权限
                 when (ElderTorch.toggle(context)) {
@@ -901,6 +970,47 @@ private fun HomeContent(
                     color = if (wpStyle) ElderWpTiles.onTile else ElderAccent,
                     maxLines = 1,
                 )
+            }
+            // v0.12.0 低电量提醒：电量不足时在桌面顶部显示红条（平时不出现）
+            if (batteryTier > 0) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(if (wpStyle) 0.dp else 14.dp))
+                        .background(ElderDanger.copy(alpha = 0.14f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        ElderBattery.bannerText(batteryLevel, batteryCharging),
+                        fontSize = tierSp(15, fontTier),
+                        fontWeight = FontWeight.Bold,
+                        color = ElderDanger,
+                    )
+                }
+            }
+            // v0.12.0 异常才出现的问题提示条：保活有项没做好时才显示，点一下直达保活检查
+            if (setupIssues.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(if (wpStyle) 0.dp else 14.dp))
+                        .background(ElderDanger.copy(alpha = 0.10f))
+                        .clickable(onClickLabel = "去处理没设置好的项") {
+                            openSettingsPanel(context, ElderGuard.PANEL_KEEPALIVE)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        ElderHomeWarnings.banner(setupIssues),
+                        fontSize = tierSp(15, fontTier),
+                        fontWeight = FontWeight.SemiBold,
+                        color = ElderDanger,
+                    )
+                }
             }
             // v0.8.0：微信通话助手被系统回收时，回到桌面给一条温和提示，点一下去系统无障碍重新开启
             if (wxHelperDown) {

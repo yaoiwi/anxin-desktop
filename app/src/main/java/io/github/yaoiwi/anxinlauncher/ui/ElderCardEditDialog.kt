@@ -61,6 +61,7 @@ internal fun availableElderActions(context: Context): Set<String> {
         if (wxInstalled) ElderGuard.ACTION_WX_CALL else null,
         ElderGuard.ACTION_INFO,
         ElderGuard.ACTION_NIGHT,
+        ElderGuard.ACTION_BRIGHTNESS,
         if (ElderTorch.hasFlash(context)) ElderGuard.ACTION_TORCH else null,
         if (canResolveIntent(context, Intent(Intent.ACTION_SENDTO, "smsto:".toUri()))) ElderGuard.ACTION_SMS else null,
         if (canResolveIntent(context, Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) ElderGuard.ACTION_CAMERA else null,

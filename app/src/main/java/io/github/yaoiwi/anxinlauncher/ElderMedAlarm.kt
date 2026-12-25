@@ -157,6 +157,8 @@ class ElderMedAlarmReceiver : BroadcastReceiver() {
         val store = ElderFollowStore(app)
         val prefs = try { ElderPrefs(app) } catch (_: Throwable) { null }
         val repeatOn = prefs?.repeatUnconfirmed ?: true
+        val quietOn = prefs?.quietHours ?: true
+        val morningAt = ElderQuietHours.deferToMorning(now, quietOn)
         val isFollow = intent.action == ElderMedAlarm.ACTION_FOLLOW
         if (isFollow) {
             val ids = intent.getStringArrayListExtra(ElderMedAlarm.EXTRA_IDS)?.toList().orEmpty()
@@ -167,6 +169,9 @@ class ElderMedAlarmReceiver : BroadcastReceiver() {
             if (pending.isEmpty() || dueMeds.isEmpty()) {
                 store.clear(key)
                 ElderMedAlarm.cancelFollowUp(app)
+            } else if (morningAt > now) {
+                // v0.12.0 夜间勿扰：不响铃，推迟到早上 7:00（不计入重复次数）
+                ElderMedAlarm.scheduleFollowUp(app, pending, morningAt, key)
             } else {
                 val attempts = store.bump(key)
                 notifyFullScreen(app, dueMeds.map { it.name }, pending, key, followUp = true)
@@ -183,9 +188,14 @@ class ElderMedAlarmReceiver : BroadcastReceiver() {
                 val ids = dueMeds.map { it.id }.distinct()
                 val key = ElderFollowUp.medKey(today, dueMeds.firstOrNull()?.time ?: "")
                 store.start(key)
-                notifyFullScreen(app, due, ids, key, followUp = false)
-                if (repeatOn && ElderFollowUp.shouldRepeat(1)) {
-                    ElderMedAlarm.scheduleFollowUp(app, ids, ElderFollowUp.nextFireAt(now), key)
+                if (morningAt > now) {
+                    // v0.12.0 夜间勿扰：夜里到点的药推迟到早上 7:00 提醒
+                    ElderMedAlarm.scheduleFollowUp(app, ids, morningAt, key)
+                } else {
+                    notifyFullScreen(app, due, ids, key, followUp = false)
+                    if (repeatOn && ElderFollowUp.shouldRepeat(1)) {
+                        ElderMedAlarm.scheduleFollowUp(app, ids, ElderFollowUp.nextFireAt(now), key)
+                    }
                 }
             }
         }

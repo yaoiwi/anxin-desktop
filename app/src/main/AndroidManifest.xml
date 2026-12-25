@@ -76,6 +76,10 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- v0.10.0 保活：在设置页 / 首次向导中弹出系统「忽略电池优化」确认框；用户可拒绝，不影响功能 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- v0.12.0 屏幕亮度快捷调档磁贴：仅点亮度磁贴时修改系统亮度（需用户在系统页手动允许「修改系统设置」） -->
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <!--
       v0.5.0 按需申请运行时权限（默认全部关闭，仅子女显式开启对应功能时才请求）：
@@ -174,6 +178,29 @@
                 <action android:name="android.intent.action.PHONE_STATE" />
             </intent-filter>
         </receiver>
+        <!-- v0.12.0 短信「报平安 / 找手机」：通过通知使用权读取系统默认短信应用的短信通知；
+             默认关闭，需子女在设置里开启并到系统「通知使用权」里授权。 -->
+        <service
+            android:name=".ElderRemoteSmsService"
+            android:exported="true"
+            android:label="@string/remote_sms_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- v0.12.0 找手机全屏响铃页（锁屏也会亮屏，不导出，只能由本 App 的通知/短信触发拉起） -->
+        <activity
+            android:name=".ElderFindPhoneActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.AnxinLauncher"
+            android:turnScreenOn="true"
+            tools:ignore="UnusedAttribute" />
+
         <!-- v0.9.0 日志导出：把运行日志写成文本文件分享给家属排查（只在应用缓存目录） -->
         <provider
             android:name="androidx.core.content.FileProvider"

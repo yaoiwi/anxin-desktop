@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,8 +28,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.yaoiwi.anxinlauncher.ElderDialSpeech
 import io.github.yaoiwi.anxinlauncher.ElderFamily
 import io.github.yaoiwi.anxinlauncher.ElderFamilyStore
+import io.github.yaoiwi.anxinlauncher.ElderSpeech
 import io.github.yaoiwi.anxinlauncher.MissedCall
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -139,7 +142,10 @@ internal fun DialPadOverlay(
     onBack: () -> Unit,
 ) {
     var number by remember { mutableStateOf("") }
+    val context = LocalContext.current
     BackHandler { onBack() }
+    // 离开拨号盘时停止报号，避免退到桌面还在读数字
+    DisposableEffect(Unit) { onDispose { ElderSpeech.stop() } }
     val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#")
     Column(
         modifier = Modifier.fillMaxSize().background(ElderBg).padding(horizontal = 16.dp, vertical = 14.dp),
@@ -173,7 +179,13 @@ internal fun DialPadOverlay(
                             modifier = Modifier.weight(1f).fillMaxSize()
                                 .clip(RoundedCornerShape(if (wpTiles) 0.dp else 20.dp))
                                 .background(if (wpTiles) ElderWpTiles.dial else ElderCard)
-                                .clickable { if (number.length < 20) number += k },
+                                // v0.12.0：按一下数字读一下，看不清屏幕也能核对号码
+                                .clickable {
+                                    if (number.length < 20) {
+                                        number += k
+                                        ElderSpeech.speak(context, ElderDialSpeech.keyText(k))
+                                    }
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(

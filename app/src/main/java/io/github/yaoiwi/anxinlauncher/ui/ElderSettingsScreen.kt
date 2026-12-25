@@ -62,6 +62,7 @@ import io.github.yaoiwi.anxinlauncher.ElderQrLauncher
 import io.github.yaoiwi.anxinlauncher.ElderReminder
 import io.github.yaoiwi.anxinlauncher.ElderReminderAlarm
 import io.github.yaoiwi.anxinlauncher.ElderRemindersStore
+import io.github.yaoiwi.anxinlauncher.ElderRemoteSms
 import io.github.yaoiwi.anxinlauncher.ElderSosSms
 import io.github.yaoiwi.anxinlauncher.ElderSpeech
 import io.github.yaoiwi.anxinlauncher.FamilyAvatars
@@ -184,6 +185,13 @@ fun ElderSettingsScreen(
     var showHealthCheck by remember { mutableStateOf(false) }
     var healthReport by remember { mutableStateOf<ElderHealthCheck.Report?>(null) }
     var repeatUnconfirmed by remember { mutableStateOf(prefs.repeatUnconfirmed) }
+    // v0.12.0：提醒语音 / 夜间勿扰 / 挂断回桌面 / 短信报平安
+    var speakReminders by remember { mutableStateOf(prefs.speakReminders) }
+    var quietHours by remember { mutableStateOf(prefs.quietHours) }
+    var returnHomeAfterCall by remember { mutableStateOf(prefs.returnHomeAfterCall) }
+    var remoteSms by remember { mutableStateOf(prefs.remoteSms) }
+    var notificationAccess by remember { mutableStateOf(ElderRemoteSms.hasNotificationAccess(context)) }
+    var showRemoteSms by remember { mutableStateOf(false) }
     var lastBackupAt by remember { mutableStateOf(prefs.lastBackupAtMs) }
     var showExitPin by remember { mutableStateOf(false) }
     var pinHintSaved by remember { mutableStateOf(prefs.pinHint) }
@@ -229,6 +237,12 @@ fun ElderSettingsScreen(
         mutableStateOf(context.checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED)
     }
+    val remoteSmsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        smsGranted = granted
+        toast(context, if (granted) "已允许发送短信，可回复家人「报平安」" else "未允许发送短信，报平安无法回复")
+    }
     val lifecycleOwner = context as? androidx.lifecycle.LifecycleOwner
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -250,6 +264,11 @@ fun ElderSettingsScreen(
                 announceCaller = prefs.announceCaller
                 warnStranger = prefs.warnStranger
                 repeatUnconfirmed = prefs.repeatUnconfirmed
+                speakReminders = prefs.speakReminders
+                quietHours = prefs.quietHours
+                returnHomeAfterCall = prefs.returnHomeAfterCall
+                remoteSms = prefs.remoteSms
+                notificationAccess = ElderRemoteSms.hasNotificationAccess(context)
                 lastBackupAt = prefs.lastBackupAtMs
                 pinHintSaved = prefs.pinHint
                 keepAliveStatus = ElderKeepAlive.status(context)
@@ -416,6 +435,9 @@ fun ElderSettingsScreen(
                     wxAutoAnswer = prefs.wxAutoAnswer,
                     homeStyle = homeStyle,
                     sosAutoSms = prefs.sosAutoSms,
+                    speakReminders = prefs.speakReminders,
+                    quietHours = prefs.quietHours,
+                    returnHomeAfterCall = prefs.returnHomeAfterCall,
                 ),
             )
             val now = System.currentTimeMillis()
@@ -726,6 +748,51 @@ fun ElderSettingsScreen(
                     })
                 }
                 SectionDivider()
+                // v0.12.0：提醒到点语音播报（吃药 / 日程共用）
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("提醒到点语音播报", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            if (speakReminders) "已开启：吃药 / 日程提醒弹出时朗读「该吃药了，请服用：降压药」或「日程提醒：复诊」"
+                            else "未开启：提醒只显示全屏大字，不朗读",
+                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                        )
+                    }
+                    Spacer(Modifier.padding(start = 8.dp))
+                    AppButton(text = if (speakReminders) "关闭" else "开启", onClick = {
+                        val next = !speakReminders
+                        prefs.speakReminders = next
+                        speakReminders = next
+                        toast(context, if (next) "已开启提醒语音播报" else "已关闭提醒语音播报")
+                    })
+                }
+                SectionDivider()
+                // v0.12.0：夜间勿扰（22:00–07:00 推迟到早上 7:00）
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("夜间勿扰（22:00–07:00）", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            io.github.yaoiwi.anxinlauncher.ElderQuietHours.summary(quietHours),
+                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                        )
+                    }
+                    Spacer(Modifier.padding(start = 8.dp))
+                    AppButton(text = if (quietHours) "关闭" else "开启", onClick = {
+                        val next = !quietHours
+                        prefs.quietHours = next
+                        quietHours = next
+                        toast(context, if (next) "已开启夜间勿扰：夜里提醒推迟到早上 7:00" else "已关闭夜间勿扰：夜里提醒照常响铃")
+                    })
+                }
+                SectionDivider()
                 ActionRow(
                     title = "语音引擎与报时（点一下报时 / 整点自动报时）",
                     summary = ElderSpeech.diagnose(context) +
@@ -873,6 +940,29 @@ fun ElderSettingsScreen(
                     })
                 }
                 SectionDivider()
+                // v0.12.0：挂断电话自动回桌面（仅从安心桌面拨出的系统电话）
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("挂断电话自动回桌面", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            if (returnHomeAfterCall) "已开启：从安心桌面拨出的电话挂断后自动回到桌面，老人不用再找返回键；自己离开的不抢回"
+                            else "未开启：挂断后停在拨号应用，需要老人自己回到桌面",
+                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                        )
+                    }
+                    Spacer(Modifier.padding(start = 8.dp))
+                    AppButton(text = if (returnHomeAfterCall) "关闭" else "开启", onClick = {
+                        val next = !returnHomeAfterCall
+                        prefs.returnHomeAfterCall = next
+                        returnHomeAfterCall = next
+                        toast(context, if (next) "已开启：挂断电话后自动回桌面" else "已关闭：挂断电话后不自动回桌面")
+                    })
+                }
+                SectionDivider()
                 val wxVersionText = remember(wxHelperOn) { WeChatCallLauncher.weChatVersion(context) }
                 val wxLastSuccessText = remember(wxLastSuccessAt) {
                     if (wxLastSuccessAt > 0L) SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(wxLastSuccessAt))
@@ -943,6 +1033,30 @@ fun ElderSettingsScreen(
                         onClick = { WeChatCallLauncher.openAccessibilitySettings(context) },
                     )
                 }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        // —— 远程看护（v0.12.0：短信报平安 / 找手机） ——
+        Text("远程看护", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+        Spacer(Modifier.height(6.dp))
+        AppCard {
+            Column {
+                ActionRow(
+                    title = if (remoteSms) "短信报平安 / 找手机：已开启" else "短信报平安 / 找手机：未开启",
+                    summary = when {
+                        remoteSms && smsGranted && notificationAccess ->
+                            "家人发「报平安」自动回复电量、吃药确认与住址；发「找手机」响铃亮屏。只认家人号码"
+                        remoteSms ->
+                            "已打开，但还缺${if (!smsGranted) "短信权限" else ""}${if (!smsGranted && !notificationAccess) "和" else ""}${if (!notificationAccess) "通知使用权" else ""}，点这里补齐"
+                        else ->
+                            "家人发短信「报平安」自动回复电量、吃药情况与住址；发「找手机」响铃。需短信权限与通知使用权，默认关闭"
+                    },
+                    onClick = {
+                        notificationAccess = ElderRemoteSms.hasNotificationAccess(context)
+                        showRemoteSms = true
+                    },
+                )
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -1390,6 +1504,33 @@ fun ElderSettingsScreen(
             },
         )
     }
+    if (showRemoteSms) {
+        ElderRemoteSmsDialog(
+            enabled = remoteSms,
+            smsGranted = smsGranted,
+            notificationAccess = notificationAccess,
+            onRequestSms = { remoteSmsPermissionLauncher.launch(android.Manifest.permission.SEND_SMS) },
+            onOpenNotificationAccess = {
+                if (!ElderRemoteSms.openNotificationAccessSettings(context)) {
+                    toast(context, "打不开通知使用权页面，请到系统设置 → 通知 → 通知使用权里开启")
+                }
+            },
+            onEnable = {
+                prefs.remoteSms = true
+                remoteSms = true
+                toast(context, "已开启短信报平安 / 找手机，可让家人发一条「报平安」试一下")
+            },
+            onDisable = {
+                prefs.remoteSms = false
+                remoteSms = false
+                toast(context, "已关闭短信报平安 / 找手机")
+            },
+            onDismiss = {
+                showRemoteSms = false
+                notificationAccess = ElderRemoteSms.hasNotificationAccess(context)
+            },
+        )
+    }
     pendingImport?.let { data ->
         Dialog(onDismissRequest = { pendingImport = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Column(
@@ -1452,6 +1593,12 @@ fun ElderSettingsScreen(
                             directDial = data.prefs.directDial && context.checkSelfPermission(
                                 android.Manifest.permission.CALL_PHONE
                             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                            prefs.speakReminders = data.prefs.speakReminders
+                            speakReminders = data.prefs.speakReminders
+                            prefs.quietHours = data.prefs.quietHours
+                            quietHours = data.prefs.quietHours
+                            prefs.returnHomeAfterCall = data.prefs.returnHomeAfterCall
+                            returnHomeAfterCall = data.prefs.returnHomeAfterCall
                             if (data.prefs.darkModeMode != prefs.darkThemeMode) onDarkModeChange(data.prefs.darkModeMode)
                             toast(context, "已恢复备份：${saved.tiles.size} 张卡片、${data.family.size} 位家人")
                         } catch (_: Throwable) {

@@ -65,6 +65,8 @@ internal fun dialPhone(context: Context, rawPhone: String, direct: Boolean = Eld
         Toast.makeText(context, "号码不对，请联系子女检查", Toast.LENGTH_SHORT).show()
         return false
     }
+    // v0.12.0：记录从安心桌面发起拨号，挂断后 15 分钟内自动回桌面
+    io.github.yaoiwi.anxinlauncher.ElderCallReturn.markLaunchedFromHome(context)
     if (direct && context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
         try {
             val callIntent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", phone, null))
