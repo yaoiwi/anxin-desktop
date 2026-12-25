@@ -533,10 +533,39 @@ class ElderPrefs(context: Context) {
         get() = sp.getBoolean("quietHours", true)
         set(v) { sp.edit { putBoolean("quietHours", v) } }
 
-    /** v0.12.0：从安心桌面拨出的系统电话挂断后自动回到桌面（默认开启） */
+    /** v0.15.0：挂断电话 / 微信通话自动回到桌面（默认开启；用户主动切去别的 App 不拽回） */
     var returnHomeAfterCall: Boolean
         get() = sp.getBoolean("returnHomeAfterCall", true)
         set(v) { sp.edit { putBoolean("returnHomeAfterCall", v) } }
+
+    // —— v0.15.0：免 Key 天气（Open-Meteo）——只存子女选定的城市与天气缓存，不存定位信息 ——
+    var weatherEnabled: Boolean
+        get() = sp.getBoolean("weatherEnabled", false)
+        set(v) { sp.edit { putBoolean("weatherEnabled", v) } }
+
+    var weatherCityCode: Int
+        get() = sp.getInt("weatherCityCode", 0)
+        set(v) { sp.edit { putInt("weatherCityCode", v) } }
+
+    var weatherCityName: String
+        get() = sp.getString("weatherCityName", "") ?: ""
+        set(v) { sp.edit { putString("weatherCityName", v) } }
+
+    var weatherCityLat: Double
+        get() = sp.getString("weatherCityLat", "0")?.toDoubleOrNull() ?: 0.0
+        set(v) { sp.edit { putString("weatherCityLat", v.toString()) } }
+
+    var weatherCityLon: Double
+        get() = sp.getString("weatherCityLon", "0")?.toDoubleOrNull() ?: 0.0
+        set(v) { sp.edit { putString("weatherCityLon", v.toString()) } }
+
+    var weatherCacheJson: String
+        get() = sp.getString("weatherCacheJson", "") ?: ""
+        set(v) { sp.edit { putString("weatherCacheJson", v) } }
+
+    var weatherLastStatus: String
+        get() = sp.getString("weatherLastStatus", "") ?: ""
+        set(v) { sp.edit { putString("weatherLastStatus", v) } }
 
     /** v0.12.0：最近一次从安心桌面发起拨号的时间（用于挂断后 15 分钟内自动回桌面） */
     var callFromHomeAtMs: Long

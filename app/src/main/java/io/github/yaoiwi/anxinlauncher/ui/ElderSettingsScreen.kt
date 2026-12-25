@@ -186,7 +186,9 @@ fun ElderSettingsScreen(
     // v0.11.1：陌生来电语音提醒 + 一键体检（报告在点击时重新计算）
     var warnStranger by remember { mutableStateOf(prefs.warnStranger) }
     var showHealthCheck by remember { mutableStateOf(false) }
-    var healthReport by remember { mutableStateOf<ElderHealthCheck.Report?>(null) }
+    var familyChecklist by remember { mutableStateOf<io.github.yaoiwi.anxinlauncher.FamilyChecklist?>(null) }
+    var showWeatherSettings by remember { mutableStateOf(false) }
+    var weatherTick by remember { mutableStateOf(0) }
     var repeatUnconfirmed by remember { mutableStateOf(prefs.repeatUnconfirmed) }
     // v0.12.0：提醒语音 / 夜间勿扰 / 挂断回桌面 / 短信报平安
     var speakReminders by remember { mutableStateOf(prefs.speakReminders) }
@@ -459,6 +461,11 @@ fun ElderSettingsScreen(
                     tileSizeMode = prefs.tileSizeMode,
                     liveTileRotate = prefs.liveTileRotate,
                     tileSpanOverrides = prefs.tileSpanOverrides(),
+                    weatherEnabled = prefs.weatherEnabled,
+                    weatherCityCode = prefs.weatherCityCode,
+                    weatherCityName = prefs.weatherCityName,
+                    weatherCityLat = prefs.weatherCityLat,
+                    weatherCityLon = prefs.weatherCityLon,
                 ),
             )
             val now = System.currentTimeMillis()
@@ -509,26 +516,49 @@ fun ElderSettingsScreen(
         }
     }
 
-    // v0.11.1：一键体检——点击时按当前状态重新计算
-    fun openHealthCheck() {
-        healthReport = ElderHealthCheck.build(
-            ElderHealthCheck.Input(
-                permissionGranted = permissionItems.count {
-                    context.checkSelfPermission(it.permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                },
-                permissionTotal = permissionItems.size,
-                keepAlive = ElderKeepAlive.status(context),
-                accessibilityOn = try { WeChatCallLauncher.isAccessibilityConnected(context) } catch (_: Throwable) { false },
-                wechatInstalled = WeChatCallLauncher.isWeChatInstalled(context),
-                wechatVersion = WeChatCallLauncher.weChatVersion(context),
-                lastBackupAtMs = prefs.lastBackupAtMs,
-                hasBackupData = familyCount > 0 || medsCount > 0 || remindersCount > 0 ||
-                    !io.github.yaoiwi.anxinlauncher.ElderInfoCards.isEmpty(infoCard),
-                pinEnabled = prefs.pinEnabled && prefs.hasPin,
-                wizardDone = prefs.setupWizardDone,
-                nowMs = System.currentTimeMillis(),
-            )
+    @android.annotation.SuppressLint("UseKtx") // 显式 Uri.parse 清晰直观，此处无需引入额外扩展解析差异
+    fun buildCurrentChecklist(): io.github.yaoiwi.anxinlauncher.FamilyChecklist {
+        val canDial = try {
+            android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:10086"))
+                .resolveActivity(context.packageManager) != null
+        } catch (_: Throwable) { true }
+        val baseInput = ElderHealthCheck.Input(
+        permissionGranted = permissionItems.count {
+            context.checkSelfPermission(it.permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        },
+        permissionTotal = permissionItems.size,
+        keepAlive = ElderKeepAlive.status(context),
+        accessibilityOn = try { WeChatCallLauncher.isAccessibilityConnected(context) } catch (_: Throwable) { false },
+        wechatInstalled = WeChatCallLauncher.isWeChatInstalled(context),
+        wechatVersion = WeChatCallLauncher.weChatVersion(context),
+        lastBackupAtMs = prefs.lastBackupAtMs,
+        hasBackupData = familyCount > 0 || medsCount > 0 || remindersCount > 0 ||
+            !io.github.yaoiwi.anxinlauncher.ElderInfoCards.isEmpty(infoCard),
+        pinEnabled = prefs.pinEnabled && prefs.hasPin,
+            wizardDone = prefs.setupWizardDone,
+            nowMs = System.currentTimeMillis(),
         )
+        return io.github.yaoiwi.anxinlauncher.buildFamilyChecklist(
+            baseInput,
+            contactCount = try { ElderFamilyStore(context).load().size } catch (_: Throwable) { familyCount },
+            canOpenDialer = canDial,
+        )
+    }
+
+    fun weatherSummaryLine(): String {
+        // 订阅 weatherTick 使设置/弹窗改完立即刷新本行文案
+        val tick = weatherTick
+        val _unused = tick
+        if (!prefs.weatherEnabled) return "未开启（默认关闭）。点这里选城市并测试联网；免 Key，不读定位，不可点不播报"
+        val city = prefs.weatherCityName.ifBlank { "未选城市" }
+        val cached = try { io.github.yaoiwi.anxinlauncher.ElderWeather.cachedReading(context) } catch (_: Throwable) { null }
+        val w = if (cached != null) "当前 ${io.github.yaoiwi.anxinlauncher.ElderWeatherLogic.primaryLine(cached)}（${io.github.yaoiwi.anxinlauncher.ElderWeatherLogic.rangeLine(cached)}）" else "等待首次刷新"
+        return "已开启：$city · $w（点这里换城市 / 立即刷新测试）"
+    }
+
+    // v0.15.0：家属配置清单——必要 2 项 + 建议项，只列缺项，已完成折叠
+    fun openHealthCheck() {
+        familyChecklist = buildCurrentChecklist()
         showHealthCheck = true
     }
 
@@ -651,9 +681,10 @@ fun ElderSettingsScreen(
                 Column {
                     var shown = false
                     if (search.rowVisible(K.HEALTH, allCommon)) {
+                        val preview = buildCurrentChecklist()
                         ActionRow(
-                            title = "一键体检",
-                            summary = "权限、保活、无障碍、微信、备份、PIN 一次看清；未就绪的项可直接点去处理",
+                            title = "家属配置清单",
+                            summary = preview.summaryLine + "（必要：联系人与打电话；已完成项自动收起）",
                             onClick = { openHealthCheck() },
                         )
                         shown = true
@@ -1178,8 +1209,10 @@ fun ElderSettingsScreen(
                                 Text("挂断电话自动回桌面", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
                                 Spacer(Modifier.height(3.dp))
                                 Text(
-                                    if (returnHomeAfterCall) "已开启：从安心桌面拨出的电话挂断后自动回到桌面，老人不用再找返回键；自己离开的不抢回"
-                                    else "未开启：挂断后停在拨号应用，需要老人自己回到桌面",
+                                    if (returnHomeAfterCall) {
+                                        val wxNote = if (wxHelperOn) "电话和本桌面发起的微信语音/视频挂断后" else "系统电话挂断后（微信通话回桌面还需开启下方微信通话助手）"
+                                        "已开启：从桌面拨出的${wxNote}自动回到桌面；若挂断前主动切去别的应用，不强行拉回"
+                                    } else "未开启：挂断后停在原应用，需要老人自己回到桌面",
                                     fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                                 )
                             }
@@ -1513,6 +1546,19 @@ fun ElderSettingsScreen(
 
                         shownLook = true
                     }
+                    if (search.rowVisible(K.WEATHER, allLook)) {
+                        if (shownLook) {
+                            Spacer(Modifier.height(14.dp))
+                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SettingsDivider))
+                            Spacer(Modifier.height(14.dp))
+                        }
+                        ActionRow(
+                            title = "天气（显示在大时间旁）",
+                            summary = weatherSummaryLine(),
+                            onClick = { showWeatherSettings = true },
+                        )
+                        shownLook = true
+                    }
             }
             }
             Spacer(Modifier.height(14.dp))
@@ -1733,21 +1779,22 @@ fun ElderSettingsScreen(
             onDismiss = { showReminders = false },
         )
     }
-    // v0.11.1：一键体检弹窗（未就绪项可点按钮直接去对应设置）
+    // v0.15.0：家属配置清单弹窗（只列缺项，已完成折叠）
     if (showHealthCheck) {
-        healthReport?.let { report ->
-            ElderHealthCheckDialog(
-                report = report,
+        familyChecklist?.let { checklist ->
+            ElderFamilyChecklistDialog(
+                checklist = checklist,
                 onAction = { key ->
                     showHealthCheck = false
                     when (key) {
-                        "permissions" -> showPermissionGuide = true
+                        "contacts" -> showFamily = true
+                        "dial", "permissions" -> showPermissionGuide = true
+                        "defaultHome" -> openDefaultHomeSettings(context, roleLauncher)
                         "keepalive" -> {
                             keepAliveStatus = ElderKeepAlive.status(context)
                             showKeepAlive = true
                         }
                         "accessibility" -> WeChatCallLauncher.openAccessibilitySettings(context)
-                        "wechat" -> toast(context, "还没有安装微信，请先让子女安装微信")
                         "backup" -> {
                             exportPassword = null
                             val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())
@@ -1758,9 +1805,19 @@ fun ElderSettingsScreen(
                         else -> {}
                     }
                 },
-                onDismiss = { showHealthCheck = false },
+                onDismiss = {
+                    showHealthCheck = false
+                    keepAliveStatus = ElderKeepAlive.status(context)
+                    weatherTick = weatherTick + 1
+                },
             )
         }
+    }
+    if (showWeatherSettings) {
+        ElderWeatherSettingsDialog(
+            onChanged = { weatherTick = weatherTick + 1 },
+            onDismiss = { showWeatherSettings = false; weatherTick = weatherTick + 1 },
+        )
     }
     if (showKeepAlive) {
         ElderKeepAliveDialog(
@@ -1968,6 +2025,12 @@ fun ElderSettingsScreen(
                             tileSizeMode = prefs.tileSizeMode
                             prefs.liveTileRotate = data.prefs.liveTileRotate
                             liveTileRotate = prefs.liveTileRotate
+                            prefs.weatherEnabled = data.prefs.weatherEnabled
+                            prefs.weatherCityCode = data.prefs.weatherCityCode
+                            prefs.weatherCityName = data.prefs.weatherCityName
+                            prefs.weatherCityLat = data.prefs.weatherCityLat
+                            prefs.weatherCityLon = data.prefs.weatherCityLon
+                            weatherTick = weatherTick + 1
                             data.prefs.tileSpanOverrides.forEach { (k, v) -> prefs.setTileSpanOverride(k, v) }
                             if (data.prefs.darkModeMode != prefs.darkThemeMode) onDarkModeChange(data.prefs.darkModeMode)
                             toast(context, "已恢复备份：${saved.tiles.size} 张卡片、${data.family.size} 位家人")

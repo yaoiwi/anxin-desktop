@@ -130,6 +130,78 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         try { hintView?.visibility = View.GONE } catch (_: Throwable) {}
     }
 
+    // —— v0.15.0：微信主动通话挂断后回桌面（只追踪本桌面发起且进入过呼叫页的通话；用户主动切走不拽回） ——
+    private val wxReturnTracker = ElderCallReturn.WxCallReturnTracker()
+    @Volatile private var lastNonImeForegroundPkg: String? = null
+    @Volatile private var lastFgPkgSampleAt: Long = 0L
+
+    /** 给系统电话挂断回桌面做防拽回判断：返回最近采样到的非输入法前台包名（未开启无障碍时返回 null） */
+    fun recentForegroundPackage(): String? = lastNonImeForegroundPkg
+
+    private val wxReturnWatcher = object : Runnable {
+        override fun run() {
+            if (!wxReturnTracker.active) return
+            try {
+                val fg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
+                val neutral = fg == null || isImePackage(fg) || ElderCallReturn.isNeutralSystemOrPhonePkg(fg)
+                var inCall = false
+                if (fg == WeChatCallLauncher.PKG) {
+                    val roots = try { findWeChatRoots() } catch (_: Throwable) { null }
+                    if (!roots.isNullOrEmpty()) {
+                        val texts = ArrayList<String>(128)
+                        for (r in roots) {
+                            val nodes = ArrayList<AccessibilityNodeInfo>(128)
+                            try {
+                                collectNodes(r, nodes, 0)
+                                for (n in nodes) {
+                                    n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts.add(it) }
+                                    n.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts.add(it) }
+                                }
+                            } catch (_: Throwable) {
+                            } finally {
+                                @Suppress("DEPRECATION")
+                                nodes.forEach { n -> try { n.recycle() } catch (_: Throwable) {} }
+                            }
+                        }
+                        inCall = WeChatUiLogic.isInCall(texts)
+                    }
+                }
+                val enabled = try { ElderPrefs(applicationContext).returnHomeAfterCall } catch (_: Throwable) { true }
+                when (
+                    wxReturnTracker.step(
+                        nowMs = System.currentTimeMillis(),
+                        foregroundPkg = fg,
+                        ownPkg = packageName,
+                        wechatPkg = WeChatCallLauncher.PKG,
+                        inCall = inCall,
+                        isNeutralWindow = neutral,
+                        enabled = enabled,
+                    )
+                ) {
+                    ElderCallReturn.WxCallReturnTracker.Action.KEEP_WATCHING -> {
+                        handler.postDelayed(this, WX_RETURN_TICK_MS)
+                    }
+                    ElderCallReturn.WxCallReturnTracker.Action.RETURN_HOME -> {
+                        val ok = ElderCallReturn.returnHome(applicationContext)
+                        ElderLog.log(applicationContext, "WX", if (ok) "微信通话结束，已自动回到安心桌面" else "微信通话结束，自动回桌面被系统拦截")
+                    }
+                    ElderCallReturn.WxCallReturnTracker.Action.STOP_TRACKING -> {
+                        ElderLog.log(applicationContext, "WX", "微信通话观察结束（未触发自动回桌面：用户主动切走/回到桌面/开关关闭）")
+                    }
+                }
+            } catch (_: Throwable) {
+                if (wxReturnTracker.active) handler.postDelayed(this, WX_RETURN_TICK_MS)
+            }
+        }
+    }
+
+    private fun startWxReturnWatch() {
+        wxReturnTracker.markEnteredCall()
+        handler.removeCallbacks(wxReturnWatcher)
+        handler.postDelayed(wxReturnWatcher, WX_RETURN_TICK_MS)
+        ElderLog.log(applicationContext, "WX", "已进入本桌面发起的微信呼叫页，开始观察挂断回桌面")
+    }
+
     // —— v0.4.1 来电自动接听（默认关闭；设置里开启后由这里常驻观察微信前台界面） ——
     @Volatile private var autoAnswerEnabled: Boolean = false
     @Volatile private var lastAnswerAt: Long = 0L
@@ -247,6 +319,8 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         // 服务被系统回收时同步停掉来电观察；下次连接 onServiceConnected 会按设置重开
         autoAnswerEnabled = false
         handler.removeCallbacks(watcher)
+        handler.removeCallbacks(wxReturnWatcher)
+        wxReturnTracker.reset()
         handler.removeCallbacks(hideHintRunnable)
         try {
             hintView?.let { v -> hintWm?.removeView(v) }
@@ -262,7 +336,16 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // 步骤推进由 Handler 定时器驱动，避免窗口动画期间的事件风暴触发连点
+        // 步骤推进由 Handler 定时器驱动，避免窗口动画期间的事件风暴触发连点；
+        // 仅节流记录非输入法前台包名（供系统电话挂断时判断「用户是否主动切去别的 App」），不读内容。
+        val now = SystemClock.uptimeMillis()
+        if (now - lastFgPkgSampleAt >= 400L) {
+            lastFgPkgSampleAt = now
+            try {
+                val pkg = rootInActiveWindow?.packageName?.toString()
+                if (!pkg.isNullOrBlank() && !isImePackage(pkg)) lastNonImeForegroundPkg = pkg
+            } catch (_: Throwable) {}
+        }
     }
 
     fun startCall(name: String, mode: WeChatCallMode, fallbackName: String? = null) {
@@ -1144,6 +1227,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         val h = resources.displayMetrics.heightPixels
         // 通话已建立/呼叫中：立即停手，把挂断/接听完全留给老人
         if (t.clickedCallEntry && WeChatUiLogic.isInCall(texts)) {
+            try { startWxReturnWatch() } catch (_: Throwable) {}
             // v0.8.0：记录最近一次成功进入拨出页的时间（设置页状态与自检展示用）
             try { ElderPrefs(applicationContext).wxLastSuccessAtMs = System.currentTimeMillis() } catch (_: Throwable) {}
             finish(
@@ -1391,6 +1475,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         private const val PHASE_MENU = 1
         /** 来电观察节奏：800ms 一次足够跟上微信来电弹窗 */
         private const val WATCHER_TICK_MS = 800L
+        private const val WX_RETURN_TICK_MS = 1_000L
         /** v0.8.0：自检只读检测的轮询间隔与总超时（等微信冷启动完成） */
         private const val PROBE_FIRST_DELAY_MS = 1_200L
         private const val PROBE_TICK_MS = 500L

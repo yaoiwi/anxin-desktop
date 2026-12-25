@@ -186,7 +186,7 @@ class ElderV12LogicTest {
 
     @Test
     fun `备份v6_带新偏好且旧备份回落默认值`() {
-        assertEquals(8, ElderBackup.BACKUP_VERSION)
+        assertEquals(9, ElderBackup.BACKUP_VERSION)
         val data = ElderBackup.BackupData(
             tiles = listOf(ElderGuard.ACTION_DIAL),
             labels = emptyMap(),

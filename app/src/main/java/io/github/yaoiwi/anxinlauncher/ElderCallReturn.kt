@@ -4,15 +4,37 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * v0.12.0：通话结束自动回桌面（参考银杏 OldLauncher「通话结束返回首页」）。
- *
- * 只处理从安心桌面拨出的系统电话：点家人头像 / 拨号盘 / 家人页拨号时记录时间，
- * 挂断（OFFHOOK → IDLE）后 15 分钟内自动把安心桌面拉到前台；用户自己离开的不抢回，
- * 可在「通话与微信 → 挂断电话自动回桌面」关闭。微信通话不在此范围（不监听微信界面）。
+ * 通话结束自动回桌面（v0.12.0 系统电话起，v0.15.0 扩展微信主动通话与防拽回）：
+ * - 系统电话：只处理从安心桌面拨出且接通（OFFHOOK）的电话，挂断（IDLE）后自动回桌面；
+ * - 微信语音/视频：只处理从安心桌面发起并已进入呼叫页的通话，挂断后回到聊天页持续数秒才拉回；
+ * - 防拽回：如果老人/子女在挂断前主动切去了别的第三方 App，绝不强行拉回；
+ * - 可在「通话与微信 → 挂断电话自动回桌面」统一开关。
  */
 object ElderCallReturn {
     /** 从桌面发起拨号到电话接通（OFFHOOK）之间允许的最大间隔 */
     const val DIAL_LINK_MS = 10 * 60_000L
+
+    /** 连续自动回桌面最小间隔，防止连拉 */
+    const val AUTO_RETURN_COOLDOWN_MS = 15_000L
+
+    /**
+     * v0.15.0：挂断电话准备拉回桌面前，根据当前前台包名判断是否应拉回。
+     * - 前台未知 / 仍在本桌面 / 在电话、拨号盘或系统界面 → 拉回；
+     * - 前台是其他第三方 App（用户挂断前主动切走了）→ 不拉回（防拽回）。
+     */
+    fun shouldPullHomeForCallEnd(foregroundPkg: String?, ownPkg: String): Boolean {
+        if (foregroundPkg.isNullOrBlank()) return true
+        if (foregroundPkg == ownPkg) return true
+        if (isNeutralSystemOrPhonePkg(foregroundPkg)) return true
+        return false
+    }
+
+    internal fun isNeutralSystemOrPhonePkg(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        if (p == "android" || p == "com.android.systemui" || p.endsWith(".systemui")) return true
+        if ("incallui" in p || "dialer" in p || "permissioncontroller" in p || "packageinstaller" in p) return true
+        return WeChatUiLogic.isPermissionDialogPackage(p)
+    }
 
     /**
      * 纯函数：这次 OFFHOOK 是否算「从安心桌面拨出的电话」。
@@ -49,5 +71,73 @@ object ElderCallReturn {
             )
             true
         } catch (_: Throwable) { false }
+    }
+
+    /**
+     * v0.15.0：微信主动通话「挂断自动回桌面」状态机（纯逻辑，JVM 单测覆盖）。
+     * 只追踪由本桌面发起且确实进入过呼叫页的通话；自动接听的来电不进入此追踪。
+     */
+    class WxCallReturnTracker(
+        val confirmMissingTicks: Int = 3,
+    ) {
+        @Volatile var active: Boolean = false
+            private set
+        private var missingTicks: Int = 0
+        private var lastReturnAtMs: Long = -AUTO_RETURN_COOLDOWN_MS
+
+        enum class Action { KEEP_WATCHING, RETURN_HOME, STOP_TRACKING }
+
+        fun reset() {
+            active = false
+            missingTicks = 0
+        }
+
+        /** 无障碍在自动化中确认进入微信呼叫页时调用（只此时打标，确保是本桌面发起的呼叫） */
+        fun markEnteredCall() {
+            active = true
+            missingTicks = 0
+        }
+
+        fun step(
+            nowMs: Long,
+            foregroundPkg: String?,
+            ownPkg: String,
+            wechatPkg: String = "com.tencent.mm",
+            inCall: Boolean,
+            isNeutralWindow: Boolean,
+            enabled: Boolean,
+        ): Action {
+            if (!enabled || !active) {
+                active = false
+                return Action.STOP_TRACKING
+            }
+            if (isNeutralWindow || foregroundPkg.isNullOrBlank()) return Action.KEEP_WATCHING
+
+            if (foregroundPkg == wechatPkg) {
+                if (inCall) {
+                    missingTicks = 0
+                    return Action.KEEP_WATCHING
+                }
+                missingTicks += 1
+                if (missingTicks >= confirmMissingTicks) {
+                    active = false
+                    if (nowMs - lastReturnAtMs >= AUTO_RETURN_COOLDOWN_MS) {
+                        lastReturnAtMs = nowMs
+                        return Action.RETURN_HOME
+                    }
+                    return Action.STOP_TRACKING
+                }
+                return Action.KEEP_WATCHING
+            }
+
+            if (foregroundPkg == ownPkg) {
+                active = false
+                return Action.STOP_TRACKING
+            }
+
+            // 其余情况：用户主动切去了其他第三方 App —— 不强行拽回，直接结束追踪
+            active = false
+            return Action.STOP_TRACKING
+        }
     }
 }

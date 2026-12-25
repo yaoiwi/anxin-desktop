@@ -182,7 +182,7 @@ class ElderV140LogicTest {
 
     @Test
     fun backupV8_roundtripAndLegacyDefaults() {
-        assertEquals(8, ElderBackup.BACKUP_VERSION)
+        assertEquals(9, ElderBackup.BACKUP_VERSION)
         val base = ElderBackupTestBase.sampleData()
         val data = base.copy(
             prefs = base.prefs.copy(tileSizeMode = 1, liveTileRotate = false, tileSpanOverrides = mapOf(ElderGuard.ACTION_DIAL to 3)),

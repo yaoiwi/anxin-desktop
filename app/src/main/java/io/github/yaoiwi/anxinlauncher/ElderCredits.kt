@@ -19,6 +19,12 @@ object ElderCredits {
     /** v0.7.8：直接使用的开源库与构建 / 测试工具 */
     val libraries: List<ElderCredit> = listOf(
         ElderCredit(
+            name = "Open-Meteo（天气数据）",
+            license = "CC BY 4.0（非商业免费）",
+            url = "https://open-meteo.com/",
+            note = "桌面天气数据接口：按子女选定的城市中心经纬度查询实况与高低温，免 Key，不上传个人信息",
+        ),
+        ElderCredit(
             name = "Miuix",
             license = "Apache-2.0",
             url = "https://github.com/compose-miuix-ui/miuix",

@@ -110,23 +110,34 @@ fun PinGate(content: @Composable () -> Unit) {
         )
         Spacer(Modifier.height(24.dp))
 
-        // PIN 圆点回显 + 字数提示（颜色只作辅助，错误另有明确文字提示）
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            repeat(ElderGuard.PIN_MAX_LEN) { i ->
+        // v0.15.0：防旁人窥屏推算密码长度——不画固定数量空槽，也不显示「已输入 X 位 / 4~8 位」文字；
+        // 未输入时只留一条固定宽度的短横线作输入区提示，输入时按实际按键逐个出现实心圆点。
+        Box(
+            modifier = Modifier.height(22.dp).fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (input.isEmpty()) {
                 Box(
                     modifier = Modifier
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(if (i < input.length) p.accentFill else p.segmentOff),
+                        .width(48.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(p.segmentOff),
                 )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    repeat(input.length) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(p.accentFill),
+                        )
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "已输入 ${input.length} 位（${ElderGuard.PIN_MIN_LEN}~${ElderGuard.PIN_MAX_LEN} 位数字）",
-            fontSize = 16.sp, color = p.subInk,
-        )
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(28.dp))
 
         // 数字键盘：3 列，按钮高 68dp
         val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "清空", "0", "删除")
@@ -279,14 +290,26 @@ internal fun ElderPinVerifyDialog(
                 color = if (isLocked || hint.startsWith("密码不对")) p.danger else p.subInk,
             )
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                repeat(ElderGuard.PIN_MAX_LEN) { i ->
+            Box(modifier = Modifier.height(18.dp), contentAlignment = Alignment.Center) {
+                if (input.isEmpty()) {
                     Box(
                         modifier = Modifier
-                            .size(15.dp)
-                            .clip(CircleShape)
-                            .background(if (i < input.length) p.accentFill else p.segmentOff),
+                            .width(40.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(p.segmentOff),
                     )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        repeat(input.length) {
+                            Box(
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clip(CircleShape)
+                                    .background(p.accentFill),
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))

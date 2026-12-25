@@ -51,7 +51,7 @@ object ElderSettingsKeywords {
     const val TITLE_BACKUP = "备份与恢复"
     const val TITLE_ABOUT = "关于"
 
-    const val HEALTH = "一键体检 体检 检查 诊断 自检 状态"
+    const val HEALTH = "家属配置清单 配置清单 一键体检 体检 检查 诊断 自检 状态 必要设置 缺项"
     const val PERMISSIONS = "权限管理 权限 授权 允许 申请"
     const val KEEP_ALIVE = "保持运行 保活 电池优化 自启动 后台限制 后台运行 默认桌面 通知 清理"
     const val TILES = "管理桌面磁贴 磁贴 卡片 桌面 添加 删除 改名 顺序 配色 排列"
@@ -74,12 +74,13 @@ object ElderSettingsKeywords {
     const val SIM = "默认电话卡 电话卡 双卡 卡1 卡2 sim 卡槽"
     const val ANNOUNCE_CALLER = "家人来电语音播报 家人来电 来电 播报 语音 姓名 来电播报"
     const val WARN_STRANGER = "陌生来电语音提醒 陌生来电 陌生号码 防诈骗 诈骗 小心 提醒"
-    const val RETURN_HOME_CALL = "挂断电话自动回桌面 挂断 回桌面 自动回桌面 电话 挂电话"
+    const val RETURN_HOME_CALL = "挂断电话自动回桌面 挂断 回桌面 自动回桌面 电话 微信视频 语音通话 挂电话"
     const val WX_HELPER = "微信通话助手 微信 无障碍 助手 微信通话 自动点击 服务"
     const val WX_PROBE = "微信通话助手自检 自检 检测 微信 无障碍 测试"
     const val WX_AUTO_ANSWER = "微信来电自动接听 自动接听 微信 来电 接听 代接"
     const val WX_DISABLE = "关闭微信通话助手 关闭 微信通话助手 无障碍"
     const val REMOTE_SMS = "短信报平安 找手机 报平安 远程看护 短信 定位 通知使用权 看护"
+    const val WEATHER = "天气 天气预报 气温 温度 城市 晴天 下雨 Open-Meteo 定位"
     const val FONT = "桌面字号 字号 字体 大字 特大 大小"
     const val DARK_MODE = "界面颜色 深色模式 深色 浅色 夜间 跟随系统 颜色 主题 暗色 黑色"
     const val HOME_STYLE = "磁贴主题 主题 卡片 风格 windows 开始屏幕 简约 大字单列 样式 磁贴大小 统一大磁贴 大小混排 动态磁贴 轮播"
@@ -103,7 +104,7 @@ object ElderSettingsKeywords {
         WX_HELPER, WX_PROBE, WX_AUTO_ANSWER, WX_DISABLE,
     )
     val REMOTE_ROWS = listOf(REMOTE_SMS)
-    val LOOK_ROWS = listOf(FONT, DARK_MODE, HOME_STYLE)
+    val LOOK_ROWS = listOf(FONT, DARK_MODE, HOME_STYLE, WEATHER)
     val PIN_ROWS = listOf(PIN)
     val BACKUP_ROWS = listOf(EXPORT_BACKUP, IMPORT_BACKUP)
     val ABOUT_ROWS = listOf(CREDITS)

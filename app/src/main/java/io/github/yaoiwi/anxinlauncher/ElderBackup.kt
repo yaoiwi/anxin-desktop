@@ -23,8 +23,8 @@ import javax.crypto.spec.SecretKeySpec
  */
 object ElderBackup {
     const val BACKUP_TYPE = "anxin-elder-backup"
-    /** v8（0.14.0）新增磁贴大小模式 / 动态轮播开关 / 单卡尺寸覆盖；旧备份缺字段回落默认值 */
-    const val BACKUP_VERSION = 8
+    /** v9（0.15.0）新增天气开关与所选城市（不含缓存与 PIN）；旧备份缺字段回落默认值 */
+    const val BACKUP_VERSION = 9
     /** 单张头像 base64 上限（与 FamilyAvatars.MAX_B64_CHARS 对齐，纯逻辑层防坏备份） */
     const val MAX_AVATAR_B64_CHARS = 940_000
 
@@ -49,6 +49,12 @@ object ElderBackup {
         val tileSizeMode: Int = 0,
         val liveTileRotate: Boolean = false,
         val tileSpanOverrides: Map<String, Int> = emptyMap(),
+        /** v0.15.0：天气开关与固定城市（坐标为该城市中心点，非实时 GPS） */
+        val weatherEnabled: Boolean = false,
+        val weatherCityCode: Int = 0,
+        val weatherCityName: String = "",
+        val weatherCityLat: Double = 0.0,
+        val weatherCityLon: Double = 0.0,
     )
 
     data class BackupData(
@@ -96,7 +102,12 @@ object ElderBackup {
                     .put("lockHomeLayout", data.prefs.lockHomeLayout)
                     .put("tileSizeMode", ElderStartScreenLogic.normalizeSizeMode(data.prefs.tileSizeMode))
                     .put("liveTileRotate", data.prefs.liveTileRotate)
-                    .put("tileSpanOverrides", JSONObject(ElderStartScreenLogic.formatSpans(data.prefs.tileSpanOverrides))),
+                    .put("tileSpanOverrides", JSONObject(ElderStartScreenLogic.formatSpans(data.prefs.tileSpanOverrides)))
+                    .put("weatherEnabled", data.prefs.weatherEnabled)
+                    .put("weatherCityCode", data.prefs.weatherCityCode)
+                    .put("weatherCityName", data.prefs.weatherCityName)
+                    .put("weatherCityLat", data.prefs.weatherCityLat)
+                    .put("weatherCityLon", data.prefs.weatherCityLon),
             )
             .put("tiles", JSONArray(sanitizeTiles(data.tiles)))
             .put("tileLabels", labelsObj)
@@ -149,6 +160,11 @@ object ElderBackup {
                 tileSpanOverrides = ElderStartScreenLogic.parseSpans(
                     prefsObj.optJSONObject("tileSpanOverrides")?.toString()
                 ),
+                weatherEnabled = prefsObj.optBoolean("weatherEnabled", false),
+                weatherCityCode = prefsObj.optInt("weatherCityCode", 0),
+                weatherCityName = prefsObj.optString("weatherCityName", ""),
+                weatherCityLat = prefsObj.optDouble("weatherCityLat", 0.0),
+                weatherCityLon = prefsObj.optDouble("weatherCityLon", 0.0),
             )
             val tiles = sanitizeTiles(
                 (0 until o.optJSONArray("tiles")?.length().let { len -> len ?: 0 })

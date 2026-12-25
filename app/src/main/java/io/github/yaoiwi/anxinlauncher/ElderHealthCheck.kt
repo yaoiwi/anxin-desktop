@@ -152,3 +152,98 @@ object ElderHealthCheck {
         )
     }
 }
+
+
+/**
+ * v0.15.0：家属配置清单（参考银杏「家属配置清单」收敛版）。
+ * - 必要 2 项：常用联系人、可打电话——凑齐这两项老人就具备最核心的桌面用途，可以先进入首页使用；
+ * - 建议项：默认桌面、权限、保活、微信通话助手（仅在装了微信时列出）、备份、PIN、首次向导；
+ * - UI 默认【只列缺项】，已完成项折叠在「查看已完成」里，避免一长串绿勾干扰家属找缺项。
+ */
+data class ChecklistItem(
+    val key: String,
+    val title: String,
+    val detail: String,
+    val ok: Boolean,
+    val actionLabel: String,
+)
+
+data class FamilyChecklist(
+    val essential: List<ChecklistItem>,
+    val recommended: List<ChecklistItem>,
+) {
+    val essentialDone: Int get() = essential.count { it.ok }
+    val essentialTotal: Int get() = essential.size
+    val recDone: Int get() = recommended.count { it.ok }
+    val recTotal: Int get() = recommended.size
+    val doneItems: List<ChecklistItem> get() = (essential + recommended).filter { it.ok }
+    val pendingCount: Int get() = essential.count { !it.ok } + recommended.count { !it.ok }
+    val essentialReady: Boolean get() = essentialDone >= essentialTotal
+
+    val summaryText: String
+        get() = buildString {
+            append("必要 $essentialDone/$essentialTotal")
+            if (pendingCount == 0) append(" · 全部就绪 ✓")
+            else if (essentialDone < essentialTotal) append(" · 建议还差 ${recommended.count { !it.ok }} 项")
+            else append(" · 建议还差 $pendingCount 项")
+        }
+
+    val summaryLine: String
+        get() = when {
+            pendingCount == 0 -> "必要设置与建议项全部完成 ✓"
+            essentialReady -> "必要设置已齐（$essentialDone/$essentialTotal），建议项还差 $pendingCount 项，点这里处理 ›"
+            else -> "必要设置还差 ${essentialTotal - essentialDone} 项、建议项还差 ${recommended.count { !it.ok }} 项，点这里补齐 ›"
+        }
+
+    val headline: String
+        get() = if (pendingCount == 0) "全部配置已完成，老人可以直接使用"
+        else "必要设置 $essentialDone/$essentialTotal 已完成 · 建议项还差 $pendingCount 项"
+}
+
+fun buildFamilyChecklist(input: ElderHealthCheck.Input, contactCount: Int, canOpenDialer: Boolean): FamilyChecklist {
+    val base = ElderHealthCheck.build(input)
+    val baseMap = base.items.associateBy { it.key }
+
+    val essential = listOf(
+        ChecklistItem(
+            key = "contacts",
+            title = "常用联系人",
+            detail = if (contactCount > 0) "已添加 $contactCount 位联系人，老人可点头像拨号"
+            else "还没添加联系人：先加 1 位家人，就能在首页一键拨号",
+            ok = contactCount > 0,
+            actionLabel = if (contactCount > 0) "" else "去添加",
+        ),
+        ChecklistItem(
+            key = "dial",
+            title = "打电话功能",
+            detail = if (canOpenDialer) "系统拨号可用，点联系人即可发起呼叫"
+            else "未检测到可用的系统拨号应用，请检查系统电话功能",
+            ok = canOpenDialer,
+            actionLabel = if (canOpenDialer) "" else "去检查",
+        ),
+    )
+
+    val recommended = ArrayList<ChecklistItem>()
+    val defaultHomeOk = input.keepAlive.isDefaultHome
+    recommended += ChecklistItem(
+        key = "defaultHome",
+        title = "默认桌面",
+        detail = if (defaultHomeOk) "安心桌面已是默认桌面，按 Home 键直接回来"
+        else "设为默认桌面后，老人按 Home 键不会再迷路",
+        ok = defaultHomeOk,
+        actionLabel = if (defaultHomeOk) "" else "去设为默认桌面",
+    )
+    for (key in listOf("permissions", "keepalive", "accessibility", "backup", "pin", "wizard")) {
+        // 未安装微信时不向家属强推「微信通话助手」无障碍
+        if (key == "accessibility" && !input.wechatInstalled) continue
+        val b = baseMap[key] ?: continue
+        recommended += ChecklistItem(
+            key = b.key,
+            title = b.title,
+            detail = b.detail,
+            ok = b.ok,
+            actionLabel = b.actionLabel,
+        )
+    }
+    return FamilyChecklist(essential = essential, recommended = recommended)
+}

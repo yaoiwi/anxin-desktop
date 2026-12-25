@@ -5,7 +5,8 @@
     <!--
       v0.2.0 起不再申请 QUERY_ALL_PACKAGES：
       Android 11+ 用 <queries> 精确声明「需要看见」的应用/动作即可，不拿全量应用清单；
-      不申请通讯录与网络权限；CALL_PHONE 仅用于子女可选开启的「一键直拨」，运行时按需请求。
+      不申请通讯录权限；天气功能不读取定位（原有 ACCESS_COARSE_LOCATION 仅供 SOS 紧急求助），CALL_PHONE 仅用于可选的一键直拨。
+      v0.15.0：新增 INTERNET 仅用于子女手动开启天气后请求免 Key 的 Open-Meteo 公共天气接口，不上传个人数据。
     -->
     <queries>
         <!-- 磁贴可选应用：有启动入口的应用 -->
@@ -78,6 +79,7 @@
         tools:ignore="ProtectedPermissions" />
     <!-- v0.13.0 提醒加固：提醒/找手机响铃时临时提高媒体音量并在响铃期间持续震动（均为普通权限，安装即授予） -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!--

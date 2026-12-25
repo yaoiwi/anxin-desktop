@@ -1,6 +1,7 @@
 package io.github.yaoiwi.anxinlauncher.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,15 +32,15 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * v0.11.1：一键体检弹窗。
- * 已就绪的项显示「✓ 已就绪」，未就绪的项给一个按钮，点下去关闭体检并打开对应的设置弹窗/系统页。
+ * v0.15.0：家属配置清单弹窗——只列缺项（必要在前、建议在后），已完成项默认折叠可展开核对。
  */
 @Composable
-internal fun ElderHealthCheckDialog(
-    report: ElderHealthCheck.Report,
+internal fun ElderFamilyChecklistDialog(
+    checklist: io.github.yaoiwi.anxinlauncher.FamilyChecklist,
     onAction: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var showDone by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             modifier = Modifier
@@ -44,68 +49,144 @@ internal fun ElderHealthCheckDialog(
                 .background(MiuixTheme.colorScheme.surface)
                 .padding(20.dp),
         ) {
-            Text("一键体检", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
+            Text("家属配置清单", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(4.dp))
             Text(
-                "检查权限、保活、微信通话助手、微信、备份、PIN 和首次向导。已就绪的显示「✓」，其余可点按钮直接去处理。",
+                "先配齐必要 2 项就能给老人使用；只列出还没完成的项，已完成项默认收起。",
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
-                report.headline,
+                checklist.headline,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (report.allOk) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                color = if (checklist.pendingCount == 0) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
+
             LazyColumn(
-                modifier = Modifier.heightIn(max = 400.dp),
+                modifier = Modifier.heightIn(max = 380.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(report.items, key = { it.key }) { item ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MiuixTheme.colorScheme.surfaceVariant)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
+                item(key = "essential_header") {
+                    Text(
+                        "必要设置（${checklist.essentialDone}/${checklist.essentialTotal}）",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SettingsSubInk,
+                    )
+                }
+                val essPending = checklist.essential.filter { !it.ok }
+                if (essPending.isEmpty()) {
+                    item(key = "essential_all_ok") {
+                        CheckDoneLine("必要设置已全部完成")
+                    }
+                } else {
+                    items(essPending, key = { "ess_" + it.key }) { item ->
+                        CheckPendingRow(item, onAction)
+                    }
+                }
+
+                item(key = "rec_header") {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "建议设置（已完成 ${checklist.recDone}/${checklist.recTotal}）",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SettingsSubInk,
+                    )
+                }
+                val recPending = checklist.recommended.filter { !it.ok }
+                if (recPending.isEmpty()) {
+                    item(key = "rec_all_ok") {
+                        CheckDoneLine("建议项全部就绪")
+                    }
+                } else {
+                    items(recPending, key = { "rec_" + it.key }) { item ->
+                        CheckPendingRow(item, onAction)
+                    }
+                }
+
+                item(key = "done_toggle") {
+                    if (checklist.doneItems.isNotEmpty()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = if (showDone) "收起已完成的 ${checklist.doneItems.size} 项 ▴" else "查看已完成的 ${checklist.doneItems.size} 项 ▾",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showDone = !showDone }
+                                .padding(vertical = 8.dp),
+                        )
+                    }
+                }
+                if (showDone) {
+                    items(checklist.doneItems, key = { "done_" + it.key }) { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MiuixTheme.colorScheme.surfaceVariant)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
-                                item.title,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (item.ok) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                item.detail,
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        when {
-                            item.ok -> Text(
-                                "✓ 已就绪",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                "✓ ${item.title}",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
                                 color = MiuixTheme.colorScheme.primary,
-                            )
-                            item.actionLabel.isNotEmpty() -> AppButton(
-                                text = item.actionLabel,
-                                onClick = { onAction(item.key) },
                             )
                         }
                     }
                 }
             }
+
             Spacer(Modifier.height(12.dp))
-            AppButton(text = "关闭", modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
+            AppButton(text = "完成", modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
+        }
+    }
+}
+
+@Composable
+private fun CheckDoneLine(text: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MiuixTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text("✓ $text", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun CheckPendingRow(item: io.github.yaoiwi.anxinlauncher.ChecklistItem, onAction: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MiuixTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(item.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                item.detail,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        if (item.actionLabel.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
+            AppButton(text = item.actionLabel, onClick = { onAction(item.key) })
         }
     }
 }

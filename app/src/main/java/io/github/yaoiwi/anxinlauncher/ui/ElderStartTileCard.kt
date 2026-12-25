@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.yaoiwi.anxinlauncher.ElderGuard
+import io.github.yaoiwi.anxinlauncher.ElderWeatherLogic
 import io.github.yaoiwi.anxinlauncher.ElderStartScreenLogic
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Text
@@ -295,12 +296,15 @@ internal fun StartMosaicGrid(
     }
 }
 
-/** v0.14.4：开始屏幕顶部固定时间带——只保留大时间与「设置」入口，不再放混排切换按钮；点大时间可语音报时 */
+/**
+ * v0.15.0：开始屏幕顶部固定时间带——只保留大时间、可选天气块（纯展示不可点）与「设置」入口。
+ * 按用户要求去掉「点大时间 / 日期语音报时」，顶部除「设置」外任何位置点了都无反应。
+ */
 @Composable
 internal fun StartClockHeader(
     nowMillis: Long,
     fontTier: Int,
-    onSpeakTime: () -> Unit,
+    weather: ElderWeatherLogic.WeatherReading? = null,
     onOpenSettings: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -313,15 +317,39 @@ internal fun StartClockHeader(
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = java.text.SimpleDateFormat("HH:mm", locale).format(java.util.Date(nowMillis)),
-                fontSize = 50.sp,
+                fontSize = if (weather != null) 44.sp else 50.sp,
                 lineHeight = 56.sp,
                 fontWeight = FontWeight.Bold,
                 color = ElderInk,
                 maxLines = 1,
-                modifier = Modifier
-                    .weight(1f)
-                    .clickableNoRipple(onClick = onSpeakTime),
+                softWrap = false,
+                modifier = Modifier.weight(1f),
             )
+            if (weather != null) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier.padding(end = 12.dp),
+                ) {
+                    Text(
+                        text = ElderWeatherLogic.primaryLine(weather),
+                        fontSize = if (fontTier >= 2) 21.sp else 23.sp,
+                        lineHeight = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ElderInk,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Text(
+                        text = ElderWeatherLogic.rangeLine(weather),
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = ElderSubInk,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
             HeaderSmallButton(text = "设置", onClick = onOpenSettings)
         }
         Text(

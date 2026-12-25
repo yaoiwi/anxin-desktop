@@ -701,6 +701,23 @@ private fun HomeContent(
         }
     }
 
+    // v0.15.0：顶部天气（免 Key Open-Meteo，按子女设定的固定城市查询；默认关闭，未选城市不显示）
+    var weatherReading by remember { mutableStateOf<io.github.yaoiwi.anxinlauncher.ElderWeatherLogic.WeatherReading?>(null) }
+    LaunchedEffect(wpStyle) {
+        if (!wpStyle) {
+            weatherReading = null
+            return@LaunchedEffect
+        }
+        while (true) {
+            weatherReading = try { io.github.yaoiwi.anxinlauncher.ElderWeather.cachedReading(context) } catch (_: Throwable) { null }
+            try {
+                val r = io.github.yaoiwi.anxinlauncher.ElderWeather.refresh(context, force = false)
+                weatherReading = r.reading
+            } catch (_: Throwable) { /* 断网或异常时保持上一次天气，不打扰老人 */ }
+            delay(20_000L)
+        }
+    }
+
     // v0.4.2 动态磁贴信息：家人数量、信息卡姓名、下次吃药时间（全部本地读取，不联网；
     // refreshTick 与时钟 tick 变化时重算，从吃药提醒页回来/改配置后立即更新）
     val familyList = remember(refreshTick) { ElderFamilyStore(context).load() }
@@ -926,7 +943,7 @@ private fun HomeContent(
                 StartClockHeader(
                     nowMillis = now,
                     fontTier = fontTier,
-                    onSpeakTime = { speakTime(context, now) },
+                    weather = weatherReading,
                     onOpenSettings = {
                         onRefreshTiles()
                         context.startActivity(Intent(context, ElderSettingsActivity::class.java))
