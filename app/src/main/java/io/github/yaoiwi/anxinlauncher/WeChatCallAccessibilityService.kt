@@ -78,6 +78,11 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         /** v0.7.4：上次点过的菜单项（文案 + 屏幕区域），用于排除二级弹层出现后旧面板里的同一项 */
         var lastMenuLabel: String? = null
         var lastMenuRectKey: String? = null
+        /** v0.7.6：菜单项点了但界面没变化时，是否已经改用手势补点过一次 */
+        var lastMenuClickByGesture: Boolean = false
+        /** v0.7.6：菜单阶段诊断日志节流（可点标签没变且 2 秒内不重复写） */
+        var lastMenuDiagSig: String = ""
+        var lastMenuDiagAt: Long = 0L
         /** v0.7.1：刚点开联系人行的时间；聊天页标题识别不利时靠它确认已进入聊天 */
         var clickedContactAt: Long = 0L
         /** v0.7.2：首次拿到微信根节点的时间（冷启动保护，避免把启动页/加载页当成二级页） */
@@ -353,22 +358,40 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * 取微信窗口的根节点：优先当前活动窗口；搜索键盘弹起导致活动窗口变成输入法时，
-     * 从已获取的交互窗口里挑微信应用窗口，避免把「输入法在前台」误判成离开微信。
+     * 取微信窗口的根节点（全部微信应用窗口）：优先当前活动窗口；搜索键盘弹起导致活动窗口变成输入法时，
+     * 从全部窗口里挑微信应用窗口，避免把「输入法在前台」误判成离开微信。
+     * v0.7.6：新版微信的「+」附件面板 / 二级弹层 / 弹窗常是独立于聊天主页的另一个窗口，
+     * 只读 rootInActiveWindow 会看不到面板里的「语音通话 / 视频通话」等文字（表现为反复提示
+     * 「正在打开聊天菜单…」却永远点不到菜单）。这里把所有微信应用窗口的根都返回，由 tick 合并遍历。
+     * 返回 null 表示当前不在微信（其他应用 / 系统权限弹窗 / 桌面），由调用方按离开微信处理。
      */
-    private fun findWeChatRoot(): AccessibilityNodeInfo? {
+    private fun findWeChatRoots(): List<AccessibilityNodeInfo>? {
         val active = rootInActiveWindow
-        val activePkg = active?.packageName?.toString()
-        if (activePkg == WeChatCallLauncher.PKG) return active
-        // 只有当前窗口是输入法（搜索键盘弹起）或本应用的提示浮层时才回退找微信窗口；
+        val activePkg = try { active?.packageName?.toString() } catch (_: Throwable) { null }
+        // 只有当前窗口是输入法（搜索键盘弹起）、本应用的提示浮层或拿不到包名时才回退找微信窗口；
         // 若当前是系统权限弹窗 / 其他 App，则如实按「离开微信」处理，不在弹窗背后盲点。
-        if (activePkg != null && activePkg != packageName && !isImePackage(activePkg)) return null
-        return try {
-            windows.firstOrNull { w ->
-                w.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
-                    w.root?.packageName?.toString() == WeChatCallLauncher.PKG
-            }?.root
-        } catch (_: Throwable) { null }
+        if (activePkg != null && activePkg != WeChatCallLauncher.PKG &&
+            activePkg != packageName && !isImePackage(activePkg)
+        ) return null
+        val roots = ArrayList<AccessibilityNodeInfo>(4)
+        val seenWindowIds = HashSet<Int>()
+        fun addRoot(root: AccessibilityNodeInfo?) {
+            if (root == null) return
+            val pkg = try { root.packageName?.toString() } catch (_: Throwable) { null }
+            if (pkg != WeChatCallLauncher.PKG) return
+            val windowId = try { root.windowId } catch (_: Throwable) { -1 }
+            if (windowId != -1 && !seenWindowIds.add(windowId)) return
+            if (windowId == -1 && roots.any { it === root }) return
+            roots.add(root)
+        }
+        addRoot(active)
+        try {
+            for (w in windows) {
+                if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                addRoot(w.root)
+            }
+        } catch (_: Throwable) {}
+        return roots.ifEmpty { null }
     }
 
     private fun isImePackage(pkg: String?): Boolean {
@@ -464,8 +487,8 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
             return
         }
 
-        val root = findWeChatRoot()
-        if (root == null) {
+        val roots = findWeChatRoots()
+        if (roots == null) {
             val activePkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
             val winSum = windowSummary()
             val sig = "null|$activePkg|$winSum"
@@ -522,7 +545,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
 
         val nodes = ArrayList<AccessibilityNodeInfo>(512)
         try {
-            collectNodes(root, nodes, 0)
+            for (r in roots) collectNodes(r, nodes, 0)
             val texts = ArrayList<String>(nodes.size * 2)
             for (n in nodes) {
                 val text = n.text?.toString()?.trim()
@@ -531,7 +554,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                 if (!desc.isNullOrEmpty()) texts.add(desc)
             }
             val h = resources.displayMetrics.heightPixels
-            logSnapshot(t, nodes, h, now)
+            logSnapshot(t, nodes, h, now, roots.size)
 
             // v0.7.5：微信 8.0.52+ 会对普通无障碍服务隐藏/混淆节点。若进微信后一直读不到任何文字，
             // 说明兼容组件名没生效或服务没重新开启，直接给出可操作的提示，不再空等 45 秒。
@@ -555,7 +578,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
             if (t.phase == PHASE_FIND_CONTACT) {
                 tickFindContact(t, nodes, texts, now)
             } else {
-                tickMenu(t, nodes, texts, now)
+                tickMenu(t, nodes, texts, now, roots.size)
             }
         } finally {
             @Suppress("DEPRECATION")
@@ -618,6 +641,8 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                 t.menuOpenAttempts = 1
                 t.lastMenuLabel = null
                 t.lastMenuRectKey = null
+                t.lastMenuClickByGesture = false
+                t.lastMenuDiagSig = ""
                 t.clickedContactAt = 0L
                 t.searchSubmitClickCount = 0
                 t.lastSearchSubmitAt = 0L
@@ -665,6 +690,8 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                         t.lastClickRect = ""
                         t.lastMenuLabel = null
                         t.lastMenuRectKey = null
+                        t.lastMenuClickByGesture = false
+                        t.lastMenuDiagSig = ""
                         t.menuOpenAttempts = 1
                         t.openedVideoEntry = false
                         t.clickedCallEntry = direct != null
@@ -939,6 +966,8 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         t.lastSearchSubmitAt = 0L
         t.focusClickCount = 0
         t.emptyTreeSince = 0L
+        t.lastMenuClickByGesture = false
+        t.lastMenuDiagSig = ""
         ElderLog.log(applicationContext, "WX", "首名「${t.primaryName}」未搜到，改用备用名「$alt」重搜")
         hint("没搜到「${t.primaryName}」，改搜「$alt」", 3_000L)
         return true
@@ -980,6 +1009,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         nodes: List<AccessibilityNodeInfo>,
         texts: List<String>,
         now: Long,
+        weChatWindows: Int,
     ) {
         val h = resources.displayMetrics.heightPixels
         // 通话已建立/呼叫中：立即停手，把挂断/接听完全留给老人
@@ -1003,10 +1033,17 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
             if (!desc.isNullOrEmpty()) menuLabels.add(desc)
         }
         val menuLabel = WeChatUiLogic.chooseCallMenuLabel(menuLabels, t.mode.isVoice, t.openedVideoEntry)
-        ElderLog.log(
-            applicationContext, "WX",
-            "菜单页: 可点标签=${menuLabels.take(20)} 已展开视频=${t.openedVideoEntry} 已点通话=${t.clickedCallEntry} 选择=$menuLabel",
-        )
+        // v0.7.6：标签集合没变时最多每 2 秒写一行，避免 500ms 一条把运行日志刷满
+        val menuSig = "${menuLabels.sorted().take(20)}|${t.openedVideoEntry}|${t.clickedCallEntry}"
+        if (menuSig != t.lastMenuDiagSig || now - t.lastMenuDiagAt >= 2_000L) {
+            t.lastMenuDiagSig = menuSig
+            t.lastMenuDiagAt = now
+            ElderLog.log(
+                applicationContext, "WX",
+                "菜单页(窗口=$weChatWindows): 可点标签=${menuLabels.take(20)} 已展开视频=${t.openedVideoEntry} " +
+                    "已点通话=${t.clickedCallEntry} 选择=$menuLabel",
+            )
+        }
         if (menuLabel != null) {
             if (now - t.lastClickAt < 1_100L) return
             // v0.7.4：候选 = 满足条件的全部同名项，先排除「上一次点过的同一位置」再取最靠上的。
@@ -1054,48 +1091,78 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                     }
                     return
                 }
-            } else if (staleOnly && now - t.lastClickAt > 2_600L) {
-                ElderLog.log(applicationContext, "WX", "菜单只有已点过的旧项(label=$menuLabel)，没有新弹层，进入恢复")
-                recoverFromStuck(t, nodes)
-                return
+            } else if (staleOnly) {
+                // v0.7.6：上次 ACTION_CLICK 返回成功，但界面完全没变化（没有二级弹层 / 没进呼叫页）。
+                // 个别微信控件会「假成功」，这里改成手势在旧位置补点一次再等 2.6 秒。
+                if (!t.lastMenuClickByGesture && now - t.lastClickAt >= 1_200L) {
+                    val retry = all.minByOrNull { boundsOf(it).top }
+                    if (retry != null) {
+                        val rect = boundsOf(retry)
+                        val ok = tapCenter(rect)
+                        t.lastMenuClickByGesture = true
+                        t.lastClickAt = now
+                        ElderLog.log(
+                            applicationContext, "WX",
+                            "菜单「$menuLabel」点了界面无变化，改手势补点一次 ${if (ok) "已派发" else "失败"} " +
+                                "rect=${rect.toShortString()}",
+                        )
+                        hint("正在再点一次「$menuLabel」…", 2_000L)
+                        return
+                    }
+                }
+                if (now - t.lastClickAt > 2_600L) {
+                    ElderLog.log(applicationContext, "WX", "菜单只有已点过的旧项(label=$menuLabel)，没有新弹层，进入恢复")
+                    recoverFromStuck(t, nodes)
+                    return
+                }
             }
         }
 
-        // 附件面板是否已展开：只统计屏幕下半部分的提示词，避免聊天记录里出现「相册」「转账」误判
+        // 附件面板是否已展开：只统计屏幕中下部的提示词，避免聊天记录里出现「相册」「转账」误判
         val lowerLabels = HashSet<String>()
         for (n in nodes) {
-            if (boundsOf(n).top < h * 0.42) continue
+            if (boundsOf(n).top < h * 0.35) continue
             n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { lowerLabels.add(it) }
             n.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { lowerLabels.add(it) }
         }
-        val panelOpen = WeChatUiLogic.VIDEO_LABELS.any { it in lowerLabels } ||
-            WeChatUiLogic.VOICE_LABELS.any { it in lowerLabels } ||
-            WeChatUiLogic.ATTACH_PANEL_HINTS.count { it in lowerLabels } >= 2
+        val panelOpen = WeChatUiLogic.isAttachPanelOpen(lowerLabels)
 
-        // 面板没打开：再点一次聊天页右下角「+」（等过面板动画，最多点 3 次，避免反复开关）
+        // 面板没打开：再试一次聊天页右下角「+」（等过面板动画）。
+        // v0.7.6：进入菜单阶段前已点过一次「+」，这里最多再试 2 次；首次用无障碍点击，第 2 次改用手势点
+        // （个别微信版本 ACTION_CLICK 返回成功但界面无反应），仍打不开就明确结束，不再「恢复→回聊天页→再点」
+        // 地循环，避免一直重复「正在打开聊天菜单…」。
         if (!panelOpen && now - t.phaseStartedAt > 1_800L && now - t.lastClickAt >= 1_800L) {
             if (t.menuOpenAttempts >= 3) {
-                recoverFromStuck(t, nodes)
+                finish(
+                    "微信聊天菜单没能打开，请手动点聊天页右下角的「+」，再选「" +
+                        (if (t.mode.isVoice) "语音通话" else "视频通话") + "」",
+                )
                 return
             }
             val dm = resources.displayMetrics
             val attachBtn = findAttachButton(nodes, h) ?: findAttachFallback(nodes, h, dm.widthPixels)
-            val plusClicked = attachBtn != null && clickNodeOrParent(attachBtn)
+            val byGesture = t.menuOpenAttempts >= 2 && attachBtn != null
+            val plusClicked = when {
+                attachBtn == null -> false
+                byGesture -> tapCenter(boundsOf(attachBtn))
+                else -> clickNodeOrParent(attachBtn)
+            }
             ElderLog.log(
                 applicationContext, "WX",
-                "附件面板未展开，重点「+」${if (plusClicked) "成功" else "失败"} 第${t.menuOpenAttempts + 1}次 " +
-                    "rect=${attachBtn?.let { boundsOf(it).toShortString() } ?: "未找到"}",
+                "附件面板未展开，${if (byGesture) "手势" else "按钮"}重点「+」${if (plusClicked) "成功" else "失败"} " +
+                    "第${t.menuOpenAttempts + 1}次 窗口=$weChatWindows rect=${attachBtn?.let { boundsOf(it).toShortString() } ?: "未找到"}",
             )
+            t.menuOpenAttempts++
+            t.lastClickAt = now
+            t.phaseStartedAt = now
             if (plusClicked) {
-                t.menuOpenAttempts++
-                t.lastClickAt = now
-                t.phaseStartedAt = now
                 // 面板重新打开：新面板的菜单位置可以与之前相同，清掉「已点旧位置」标记
                 t.lastMenuLabel = null
                 t.lastMenuRectKey = null
+                t.lastMenuClickByGesture = false
                 hint("正在打开聊天菜单…", 2_000L)
-                return
             }
+            return
         }
 
         // 新版菜单里先点了「视频通话」但二级弹层迟迟没出现「语音通话」
@@ -1140,6 +1207,8 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         t.menuOpenAttempts = 0
         t.lastMenuLabel = null
         t.lastMenuRectKey = null
+        t.lastMenuClickByGesture = false
+        t.lastMenuDiagSig = ""
         t.clickedContactAt = 0L
         t.searchSubmitClickCount = 0
         t.lastSearchSubmitAt = 0L
@@ -1240,7 +1309,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
     }
 
     /** 每轮定时器写一行诊断：节点数量、识别到的入口、搜索框/输入框，以及顶部与底部区域文案 */
-    private fun logSnapshot(t: Task, nodes: List<AccessibilityNodeInfo>, h: Int, now: Long) {
+    private fun logSnapshot(t: Task, nodes: List<AccessibilityNodeInfo>, h: Int, now: Long, weChatWindows: Int) {
         try {
             val tabs = countMainTabs(nodes, h)
             val search = findSearchEntry(nodes, h) != null
@@ -1257,7 +1326,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
             ElderLog.log(
                 applicationContext, "WX",
                 "tick#${t.tickCount} +${now - t.startedAt}ms phase=${if (t.phase == PHASE_FIND_CONTACT) "找人" else "菜单"} " +
-                    "name=「${t.name}」 nodes=${nodes.size} tabs=$tabs search=$search attach=$attach " +
+                    "name=「${t.name}」 nodes=${nodes.size} 微信窗口=$weChatWindows tabs=$tabs search=$search attach=$attach " +
                     "edit=[${edits.joinToString(",")}] 顶=[$top] 底=[$bottom]",
             )
         } catch (_: Throwable) {}

@@ -201,4 +201,19 @@ class WeChatAutomationLogicTest {
         assertTrue(WeChatUiLogic.isInCall(listOf("正在呼叫")))
         assertFalse(WeChatUiLogic.isInCall(listOf("语音通话", "视频通话")))
     }
+
+    @Test
+    fun `v0_7_6_附件面板识别_通话入口或至少两个常见入口`() {
+        // 出现通话入口即认为「+」面板已展开
+        assertTrue(WeChatUiLogic.isAttachPanelOpen(setOf("视频通话")))
+        assertTrue(WeChatUiLogic.isAttachPanelOpen(setOf("语音通话", "相册")))
+        // 或同时出现两个面板常见入口（新版微信把语音收在「视频通话」里时的面板）
+        assertTrue(WeChatUiLogic.isAttachPanelOpen(setOf("相册", "拍摄", "位置")))
+        assertTrue(WeChatUiLogic.isAttachPanelOpen(setOf("文件", "音乐")))
+        // 单个通用词不算，避免聊天记录里出现「文件」「转账」被误判成面板已开
+        assertFalse(WeChatUiLogic.isAttachPanelOpen(emptySet()))
+        assertFalse(WeChatUiLogic.isAttachPanelOpen(setOf("文件")))
+        assertFalse(WeChatUiLogic.isAttachPanelOpen(setOf("相册")))
+        assertFalse(WeChatUiLogic.isAttachPanelOpen(setOf("聊天记录", "转账给我")))
+    }
 }

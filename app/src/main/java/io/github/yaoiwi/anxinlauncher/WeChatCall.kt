@@ -27,7 +27,11 @@ object WeChatUiLogic {
     val VIDEO_LABELS = listOf("视频通话", "视频聊天")
 
     /** 附件面板里的其他常见入口，用来判断「+」面板是否已经展开 */
-    val ATTACH_PANEL_HINTS = setOf("相册", "拍摄", "位置", "红包", "转账", "收藏", "个人名片")
+    val ATTACH_PANEL_HINTS = setOf(
+        "相册", "拍摄", "位置", "红包", "转账", "收藏", "个人名片",
+        // v0.7.6：不同微信版本面板里还常见的入口
+        "文件", "音乐", "卡券",
+    )
 
     /** 进入微信 VoIP 通话页后出现的特征词（只用于判断成功并停止自动化，绝不点击挂断/取消） */
     val IN_CALL_MARKERS = listOf(
@@ -122,6 +126,17 @@ object WeChatUiLogic {
         } else {
             firstOf(VIDEO_LABELS)
         }
+    }
+
+    /**
+     * v0.7.6：界面文案里是否已有「+」附件面板展开的证据：
+     * 出现「语音通话 / 视频通话」入口，或同时出现至少 2 个面板常见入口（相册、拍摄、红包…）。
+     * 只出现 1 个通用词（如聊天记录里恰好有「文件」）不算，避免误判成面板已开而不再点「+」。
+     */
+    fun isAttachPanelOpen(labels: Collection<String>): Boolean {
+        if (labels.isEmpty()) return false
+        if (VIDEO_LABELS.any { it in labels } || VOICE_LABELS.any { it in labels }) return true
+        return ATTACH_PANEL_HINTS.count { it in labels } >= 2
     }
 
     /**
