@@ -232,7 +232,7 @@ internal fun ElderCardEditDialog(
                             Text("磁贴大小（Windows 开始屏幕主题）", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "在「大小混排」模式下按所选大小显示；「统一大磁贴」模式下所有磁贴等大。名称超 4 字或特大字号时小方会自动加宽，保证名字看得清。",
+                                "小方＝约 1/4 宽小正方形；宽条＝半行宽横向长条；大方块＝半行宽大正方形。「自动」会按用途搭配（名称超 4 字用宽条）；手动选小方则固定为小方。",
                                 fontSize = 12.sp, lineHeight = 18.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )

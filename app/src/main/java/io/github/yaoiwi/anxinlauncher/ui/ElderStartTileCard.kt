@@ -12,13 +12,16 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,22 +31,26 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.yaoiwi.anxinlauncher.ElderFamily
 import io.github.yaoiwi.anxinlauncher.ElderGuard
 import io.github.yaoiwi.anxinlauncher.ElderStartScreenLogic
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * v0.14.0：Windows 开始屏幕动态磁贴卡片。
+ * v0.14.1：Windows 开始屏幕动态磁贴卡片。
  * 铁律：**底部名称区独立固定，不参与任何轮播/切换，永远显示卡片名称**；
  * 上半区在「图标正面」和「动态信息面」之间柔和淡入淡出。
+ * sizeKind：1 小方（1×1）、2 宽条（2×1）、3 大方块（2×2）。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -54,7 +61,7 @@ internal fun StartTileCard(
     skin: ElderTileSkin,
     fontTier: Int,
     avatar: io.github.yaoiwi.anxinlauncher.FamilyContact?,
-    sub: String?,
+    sizeKind: Int,
     showLiveFace: Boolean,
     live: ElderStartScreenLogic.LiveText?,
     badgeCount: Int,
@@ -71,7 +78,26 @@ internal fun StartTileCard(
     )
     val bg = if (pressed) lerp(skin.bg, Color.White, 0.14f) else skin.bg
     val content = skin.content
-    val compact = height < 120.dp
+
+    val isSmall = sizeKind == ElderStartScreenLogic.SPAN_SMALL
+    val isWide = sizeKind == ElderStartScreenLogic.SPAN_WIDE
+    val hPad = if (isSmall) 4.dp else 10.dp
+    val iconSize = when {
+        isSmall -> 26.dp
+        isWide -> 28.dp
+        else -> 50.dp
+    }
+    val labelAreaH = when {
+        isSmall -> 27.dp
+        isWide -> 30.dp
+        else -> 44.dp
+    }
+    val labelSp = when {
+        isSmall -> 15
+        isWide -> 18
+        else -> 22
+    }
+    val labelBottomPad = if (isSmall) 5.dp else if (isWide) 6.dp else 10.dp
 
     Box(
         modifier = modifier
@@ -87,7 +113,7 @@ internal fun StartTileCard(
                 onLongClick = onLongClick,
             ),
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
+        Column(modifier = Modifier.fillMaxSize().padding(horizontal = hPad)) {
             // —— 上半区：图标正面 / 动态信息面（底部名称不在这里面，永不被覆盖） ——
             Box(
                 modifier = Modifier
@@ -102,96 +128,99 @@ internal fun StartTileCard(
                     label = "startTileLive",
                 ) { liveMode ->
                     if (liveMode && live != null) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = live.headline,
-                                fontSize = when {
-                                    live.headline.length <= 2 && !compact -> 42.sp
-                                    compact -> 22.sp
-                                    else -> 26.sp
-                                },
-                                fontWeight = FontWeight.Bold,
-                                color = content,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                            )
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = live.body,
-                                fontSize = if (compact) 12.sp else 15.sp,
-                                lineHeight = if (compact) 15.sp else 20.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = content.copy(alpha = 0.92f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            when {
-                                avatar != null -> FamilyAvatar(
-                                    contact = avatar,
-                                    size = if (compact) 44.dp else 56.dp,
-                                    textSize = tierSp(22, fontTier),
-                                )
-                                ElderGuard.isActionKey(tileKey) ||
-                                    tileKey == "com.tencent.mm" ||
-                                    tileKey == "com.eg.android.AlipayGphone" -> StartTileGlyph(
-                                    tileKey = tileKey,
-                                    size = if (compact) 32.dp else 50.dp,
-                                    tint = content,
-                                )
-                                else -> {
-                                    // 普通第三方 App：白色直角底衬 + 彩色图标，干净好认
-                                    Box(
-                                        modifier = Modifier
-                                            .size(if (compact) 42.dp else 54.dp)
-                                            .background(Color.White.copy(alpha = 0.94f))
-                                            .padding(if (compact) 5.dp else 7.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        AppIcon(packageName = tileKey, size = if (compact) 32.dp else 40.dp)
-                                    }
-                                }
-                            }
-                            if (!sub.isNullOrBlank() && !compact) {
-                                Spacer(Modifier.height(5.dp))
+                        when {
+                            isWide -> {
+                                // 宽条高度紧凑：用一行短文案展示动态，避免两行挤在一起
+                                val shortBody = live.body.take(5)
                                 Text(
-                                    text = sub,
-                                    fontSize = 12.sp,
-                                    lineHeight = 15.sp,
-                                    color = content.copy(alpha = 0.88f),
+                                    text = if (shortBody.isBlank()) live.headline else "${live.headline} $shortBody",
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = content,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
                                 )
                             }
+                            isSmall -> {
+                                Text(
+                                    text = live.headline.take(4),
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = content,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                            else -> {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Text(
+                                        text = live.headline,
+                                        fontSize = if (live.headline.length <= 2) 40.sp else 26.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = content,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = live.body,
+                                        fontSize = 15.sp,
+                                        lineHeight = 20.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = content.copy(alpha = 0.92f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // 正面只放干净图标：不塞小字副标题，也不套白色方框
+                        when {
+                            avatar != null -> FamilyAvatar(
+                                contact = avatar,
+                                size = if (isSmall || isWide) 30.dp else 56.dp,
+                                textSize = tierSp(if (isSmall || isWide) 15 else 22, fontTier),
+                            )
+                            tileKey == "com.tencent.mm" || tileKey == "com.eg.android.AlipayGphone" ||
+                                (!ElderGuard.isActionKey(tileKey) && ElderGuard.wxPersonTarget(tileKey) == null) -> {
+                                AppIcon(
+                                    packageName = tileKey,
+                                    size = if (isSmall) 28.dp else if (isWide) 30.dp else 54.dp,
+                                )
+                            }
+                            else -> StartTileGlyph(
+                                tileKey = tileKey,
+                                size = iconSize,
+                                tint = content,
+                                bg = bg,
+                            )
                         }
                     }
                 }
             }
 
-            // —— 底部名称区：固定高度、常驻显示（像微信图标下写「微信」） ——
+            // —— 底部名称区：固定高度、常驻显示 ——
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = if (compact) 40.dp else 46.dp)
-                    .padding(bottom = 8.dp),
+                    .height(labelAreaH),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
-                    fontSize = tierSp(if (compact) 19 else 22, fontTier),
-                    lineHeight = tierSp(if (compact) 23 else 27, fontTier),
+                    fontSize = (labelSp * ElderFontTier.scale(fontTier)).coerceAtMost(
+                        if (isSmall) 18f else if (isWide) 21f else 26f,
+                    ).sp,
+                    lineHeight = tierSp(labelSp + 4, fontTier),
                     fontWeight = FontWeight.SemiBold,
                     color = content,
                     maxLines = 1,
@@ -199,6 +228,7 @@ internal fun StartTileCard(
                     textAlign = TextAlign.Center,
                 )
             }
+            Spacer(Modifier.height(labelBottomPad))
         }
 
         // 右上角数字角标（只在上半区右上角，不挡底部名称）
@@ -222,54 +252,123 @@ internal fun StartTileCard(
     }
 }
 
-/** v0.14.0：开始屏幕顶部固定时间带——永远不随磁贴滚动、不翻面，点时间或「报时」语音报时 */
+/**
+ * v0.14.1 自定义 2D 拼图网格：每块磁贴按 PlacedBox 给出的精确 x/y/宽/高摆放。
+ * 因为坐标和高度提前由纯函数算好，大方块旁边能紧挨着塞宽条和小方，不再受行高对齐限制。
+ * 外层整块支持上下滑动，顶部时间带不参与滚动。
+ */
+@Composable
+internal fun StartMosaicGrid(
+    boxes: List<ElderStartScreenLogic.PlacedBox>,
+    totalHeight: Dp,
+    modifier: Modifier = Modifier,
+    itemContent: @Composable (ElderStartScreenLogic.PlacedBox) -> Unit,
+) {
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    Layout(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(scroll),
+        content = {
+            boxes.forEach { b -> itemContent(b) }
+        },
+    ) { measurables, constraints ->
+        val placeables = measurables.mapIndexed { index, m ->
+            val b = boxes[index]
+            val wPx = with(density) { b.widthDp.dp.roundToPx() }.coerceAtLeast(1)
+            val hPx = with(density) { b.heightDp.dp.roundToPx() }.coerceAtLeast(1)
+            m.measure(Constraints.fixed(wPx, hPx))
+        }
+        val layoutHPx = with(density) { totalHeight.roundToPx() }
+            .coerceAtLeast(0)
+            .coerceAtLeast(constraints.minHeight)
+        layout(constraints.maxWidth, layoutHPx) {
+            placeables.forEachIndexed { index, p ->
+                val b = boxes[index]
+                val xPx = with(density) { b.xDp.dp.roundToPx() }
+                val yPx = with(density) { b.yDp.dp.roundToPx() }
+                p.place(x = xPx, y = yPx)
+            }
+        }
+    }
+}
+
+/** v0.14.1：开始屏幕顶部固定时间带——点时间点「报时」，「混排/统一」一键切换磁贴排版 */
 @Composable
 internal fun StartClockHeader(
     nowMillis: Long,
     fontTier: Int,
+    sizeMixed: Boolean,
+    onToggleSizeMode: () -> Unit,
     onSpeakTime: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
+    val dateStr = java.text.SimpleDateFormat("M月d日 EEE", locale).format(java.util.Date(nowMillis))
+    val lunarFull = rememberLunarText(nowMillis).orEmpty()
+    val lunarShort = lunarFull.substringBefore(" · ") // 去掉「· 马年」后缀，防止日期行末尾被挤成省略号
+    val dateLine = if (lunarShort.isBlank()) dateStr else "$dateStr · $lunarShort"
+
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.fillMaxWidth().clickableNoRipple(onClick = onSpeakTime)) {
-                Text(
-                    text = java.text.SimpleDateFormat("HH:mm", locale).format(java.util.Date(nowMillis)),
-                    fontSize = 52.sp,
-                    lineHeight = 58.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = ElderInk,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(2.dp))
-                val dateStr = java.text.SimpleDateFormat("M月d日 EEE", locale).format(java.util.Date(nowMillis))
-                val lunar = rememberLunarText(nowMillis)
-                Text(
-                    text = if (lunar.isNullOrBlank()) dateStr else "$dateStr · $lunar",
-                    fontSize = tierSp(18, fontTier),
-                    fontWeight = FontWeight.Medium,
-                    color = ElderSubInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(end = 96.dp),
-                )
-            }
-            // 右上角「开始」细体字样 + 直角「报时 / 设置」小色块按钮
-            Column(
-                modifier = Modifier.align(Alignment.TopEnd),
-                horizontalAlignment = Alignment.End,
-            ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Text(
+                text = java.text.SimpleDateFormat("HH:mm", locale).format(java.util.Date(nowMillis)),
+                fontSize = 50.sp,
+                lineHeight = 56.sp,
+                fontWeight = FontWeight.Bold,
+                color = ElderInk,
+                maxLines = 1,
+                modifier = Modifier
+                    .weight(1f)
+                    .clickableNoRipple(onClick = onSpeakTime),
+            )
+            Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = "开始",
-                    fontSize = 24.sp,
+                    fontSize = 21.sp,
+                    lineHeight = 25.sp,
                     fontWeight = FontWeight.Light,
                     color = ElderSubInk,
-                    modifier = Modifier.padding(end = 4.dp, bottom = 6.dp),
+                    modifier = Modifier.padding(end = 2.dp, bottom = 5.dp),
                 )
-                RowOfSmallButtons(onSpeakTime = onSpeakTime, onOpenSettings = onOpenSettings)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HeaderSmallButton(text = "报时", onClick = onSpeakTime)
+                    Spacer(Modifier.width(5.dp))
+                    HeaderSmallButton(
+                        text = if (sizeMixed) "统一" else "混排",
+                        onClick = onToggleSizeMode,
+                        highlight = true,
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    HeaderSmallButton(text = "设置", onClick = onOpenSettings)
+                }
             }
         }
+        Text(
+            text = dateLine,
+            fontSize = (17f * ElderFontTier.scale(fontTier)).coerceAtMost(20f).sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.Medium,
+            color = ElderSubInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().clickableNoRipple(onClick = onSpeakTime),
+        )
+    }
+}
+
+@Composable
+private fun HeaderSmallButton(text: String, onClick: () -> Unit, highlight: Boolean = false) {
+    Box(
+        modifier = Modifier
+            .height(33.dp)
+            .background(if (highlight) Color(0xFF0074D2) else ElderWpTiles.back)
+            .clickableNoRipple(onClick = onClick)
+            .padding(horizontal = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1)
     }
 }
 
@@ -278,33 +377,6 @@ private fun rememberLunarText(nowMillis: Long): String? {
     val date = java.time.Instant.ofEpochMilli(nowMillis)
         .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
     return io.github.yaoiwi.anxinlauncher.ElderLunar.desktopText(date)
-}
-
-@Composable
-private fun RowOfSmallButtons(onSpeakTime: () -> Unit, onOpenSettings: () -> Unit) {
-    androidx.compose.foundation.layout.Row {
-        Box(
-            modifier = Modifier
-                .height(34.dp)
-                .background(ElderWpTiles.back)
-                .clickableNoRipple(onClick = onSpeakTime)
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("报时", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1)
-        }
-        Spacer(Modifier.size(6.dp))
-        Box(
-            modifier = Modifier
-                .height(34.dp)
-                .background(ElderWpTiles.back)
-                .clickableNoRipple(onClick = onOpenSettings)
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("设置", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1)
-        }
-    }
 }
 
 private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =

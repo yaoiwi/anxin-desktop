@@ -3,15 +3,18 @@ package io.github.yaoiwi.anxinlauncher
 import org.json.JSONObject
 
 /**
- * v0.14.0「Windows 开始屏幕 + 动态磁贴」纯逻辑：
- * - 磁贴大小两种模式可切换：统一大磁贴（等大正方形）/ 大小混排（小方、宽条、大方块）；
- * - 网格固定 2 列，落单的小方遇到满行块时自动拉宽成宽条：不改卡片顺序，也绝不留下半行空白洞；
- * - 动态磁贴在「上半区」错峰慢速轮播（柔和切换，避免整屏同时闪）；底部名称区不参与轮播，永远固定；
- * - 全部使用本地数据，不联网。
+ * v0.14.1「Windows 开始屏幕 + 动态磁贴」纯逻辑：
+ * - 基准网格为 4 列，但混排用 **2D 紧凑装箱（x/y 坐标 + 宽高格数）**，不再用行高统一的 LazyVerticalGrid：
+ *   - 小方：1 列宽 × 1 格高（约 1/4 行宽的小正方形）；
+ *   - 宽条：2 列宽 × 1 格高（半行宽的横向长条，宽高比约 2:1）；
+ *   - 大方块：2 列宽 × 2 格高（半行宽的大正方形）。
+ * - 大方块左边、小方/宽条右边可以上下错位紧挨着排（例如 1 块大方块旁正好塞 4 块小方或 2 块宽条），真正像 Windows 开始屏幕；
+ * - 统一大磁贴：全部按 2×2 排（每行恰好两块等大正方形）；
+ * - 动态磁贴在「上半区」错峰慢速轮播；底部名称区不参与轮播，永远固定；全部本地数据，不联网。
  */
 object ElderStartScreenLogic {
 
-    /** 磁贴大小模式：0 统一大磁贴（默认）/ 1 大小混排 */
+    /** 磁贴大小模式：0 统一大磁贴 / 1 大小混排（默认） */
     const val SIZE_UNIFORM = 0
     const val SIZE_MIXED = 1
 
@@ -21,8 +24,11 @@ object ElderStartScreenLogic {
     const val SPAN_WIDE = 2
     const val SPAN_LARGE = 3
 
-    const val GRID_COLUMNS = 2
-    const val GAP_DP = 8f
+    const val GRID_COLUMNS = 4
+    const val GAP_DP = 6f
+
+    /** 桌面未放「家人」卡时，末尾补一张家人宽条用的内部占位 key（不存进用户磁贴列表） */
+    const val FALLBACK_FAMILY_KEY = "@start/family_fallback"
 
     /** 动态轮播：12 秒一轮，前 7 秒看图标正面、后 5 秒看动态信息；各卡按 key 哈希错峰 */
     const val ROTATE_PERIOD_MS = 12_000L
@@ -38,11 +44,9 @@ object ElderStartScreenLogic {
         else -> SPAN_AUTO
     }
 
-    /** 大小模式中文名 */
     fun sizeModeLabel(mode: Int): String =
         if (normalizeSizeMode(mode) == SIZE_MIXED) "大小混排" else "统一大磁贴"
 
-    /** 单卡尺寸选项中文名 */
     fun spanLabel(span: Int): String = when (normalizeSpanOverride(span)) {
         SPAN_SMALL -> "小方"
         SPAN_WIDE -> "宽条"
@@ -50,30 +54,69 @@ object ElderStartScreenLogic {
         else -> "自动"
     }
 
-    /** 大小混排下按用途给的默认尺寸（未做单卡覆盖时） */
+    /** 宽×高（单位：基准格） */
+    fun gridSpanOf(resolvedSpan: Int): Pair<Int, Int> = when (resolvedSpan) {
+        SPAN_WIDE -> 2 to 1
+        SPAN_LARGE -> 2 to 2
+        else -> 1 to 1
+    }
+
+    /** 大小混排下按用途给的默认尺寸（未做单卡覆盖时）：大块与小块错落搭配，开箱就是拼图 */
     fun defaultSpanFor(key: String): Int = when {
-        key == ElderGuard.ACTION_DIAL || key == ElderGuard.ACTION_FAMILY -> SPAN_LARGE
-        key == ElderGuard.ACTION_TODAY || key == ElderGuard.ACTION_MISSED ||
+        key == ElderGuard.ACTION_DIAL || key == ElderGuard.ACTION_FAMILY ||
+            key == ElderGuard.ACTION_TODAY || key == "com.tencent.mm" -> SPAN_LARGE
+        key == FALLBACK_FAMILY_KEY || key == ElderGuard.ACTION_MISSED ||
             key == ElderGuard.ACTION_DIALPAD || key == ElderGuard.ACTION_WX_CALL ||
+            key == "com.eg.android.AlipayGphone" ||
             ElderGuard.isLegacyWxTile(key) || ElderGuard.wxPersonTarget(key) != null ||
-            ElderGuard.isQrAction(key) -> SPAN_WIDE
+            ElderGuard.callPersonPhone(key) != null || ElderGuard.isQrAction(key) -> SPAN_WIDE
         else -> SPAN_SMALL
     }
 
-    data class Placement(val key: String, val spanW: Int, val heightRatio: Float)
+    data class Placement(
+        val key: String,
+        val resolvedSpan: Int,
+        val col: Int,
+        val row: Int,
+        val spanCols: Int,
+        val spanRows: Int,
+    ) {
+        val spanW: Int get() = spanCols
+    }
 
-    /** 高度比例（相对格宽 cellWidthDp）：小方与统一大磁贴是 1:1 正方形 */
-    fun ratioForSpan(resolvedSpan: Int): Float = when (resolvedSpan) {
-        SPAN_WIDE -> 0.62f
-        SPAN_LARGE -> 1.45f
-        else -> 1f
+    /** 带屏幕坐标的成品矩形（单位 dp，可直接交给自定义 Layout 摆放） */
+    data class PlacedBox(
+        val key: String,
+        val resolvedSpan: Int,
+        val spanCols: Int,
+        val spanRows: Int,
+        val xDp: Float,
+        val yDp: Float,
+        val widthDp: Float,
+        val heightDp: Float,
+    )
+
+    fun resolvedSpanFor(
+        key: String,
+        sizeMode: Int,
+        overrides: Map<String, Int>,
+        labelLengths: Map<String, Int>,
+        fontTier: Int,
+    ): Int {
+        if (normalizeSizeMode(sizeMode) == SIZE_UNIFORM) return SPAN_LARGE
+        val ov = normalizeSpanOverride(overrides[key] ?: SPAN_AUTO)
+        if (ov != SPAN_AUTO) return ov // 用户手动指定的小方/宽条/大方块一律尊重，不偷偷改尺寸
+        var s = defaultSpanFor(key)
+        val len = labelLengths[key] ?: 4
+        // 只把「自动分配的小方」升为半行宽条（2×1），绝不升成占满整行的长条
+        if (s == SPAN_SMALL && (len > 4 || fontTier >= 2)) s = SPAN_WIDE
+        return s
     }
 
     /**
-     * 计算每张卡的宽度格数（1 或 2）与高度比例。
-     * - 统一大磁贴：全部 spanW=1、ratio=1（每行两块等大正方形，尺寸随屏宽算）。
-     * - 大小混排：先按覆盖/默认取尺寸；名称超 4 字或特大字号档时小方自动升为宽条（保证大字不挤）；
-     *   再扫描一遍，把会落单的 1 格小方拉宽成 2 格宽条，确保任意时刻每行都恰好排满 2 格。
+     * 2D 紧凑装箱：按卡片原顺序依次找「最靠上、其次最靠左」能放下的空位。
+     * 允许后续小方回填前面大方块旁边的空隙，因此会出现真正左右并排、高低错落的 Windows 拼图，
+     * 且任意两块矩形绝不重叠、绝不超出 4 列。
      */
     fun placements(
         keys: List<String>,
@@ -83,51 +126,87 @@ object ElderStartScreenLogic {
         fontTier: Int = 0,
     ): List<Placement> {
         if (keys.isEmpty()) return emptyList()
-        if (normalizeSizeMode(sizeMode) == SIZE_UNIFORM) {
-            return keys.map { Placement(it, 1, 1f) }
-        }
-        val spans = keys.map { key ->
-            val ov = normalizeSpanOverride(overrides[key] ?: SPAN_AUTO)
-            var s = if (ov != SPAN_AUTO) ov else defaultSpanFor(key)
-            val len = labelLengths[key] ?: 4
-            if (s == SPAN_SMALL && (len > 4 || fontTier >= 2)) s = SPAN_WIDE
-            s
-        }.toMutableList()
+        val uniform = normalizeSizeMode(sizeMode) == SIZE_UNIFORM
+        val occupied = ArrayList<BooleanArray>()
 
-        var col = 0
-        var pendingSingle = -1
-        for (i in spans.indices) {
-            if (spans[i] == SPAN_SMALL) {
-                if (col == 0) {
-                    pendingSingle = i
-                    col = 1
-                } else {
-                    col = 0
-                    pendingSingle = -1
+        fun ensureRows(count: Int) {
+            while (occupied.size < count) occupied.add(BooleanArray(GRID_COLUMNS))
+        }
+
+        fun fits(x: Int, y: Int, w: Int, h: Int): Boolean {
+            if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > GRID_COLUMNS) return false
+            ensureRows(y + h)
+            for (r in y until y + h) {
+                for (c in x until x + w) {
+                    if (occupied[r][c]) return false
                 }
-            } else {
-                if (col == 1 && pendingSingle >= 0) {
-                    spans[pendingSingle] = SPAN_WIDE
-                }
-                col = 0
-                pendingSingle = -1
             }
+            return true
         }
-        return keys.mapIndexed { i, key ->
-            Placement(key = key, spanW = if (spans[i] == SPAN_SMALL) 1 else 2, heightRatio = ratioForSpan(spans[i]))
+
+        val out = ArrayList<Placement>(keys.size)
+        for (key in keys) {
+            val span = resolvedSpanFor(key, sizeMode, overrides, labelLengths, fontTier)
+            val (w, h) = if (uniform) (2 to 2) else gridSpanOf(span)
+            val maxSearchRow = (out.size + 2) * 2
+            var px = 0
+            var py = -1
+            outer@ for (y in 0..maxSearchRow) {
+                for (x in 0..(GRID_COLUMNS - w)) {
+                    if (fits(x, y, w, h)) {
+                        px = x
+                        py = y
+                        break@outer
+                    }
+                }
+            }
+            if (py < 0) py = (out.lastOrNull()?.row ?: 0) + 4
+            ensureRows(py + h)
+            for (r in py until py + h) for (c in px until px + w) occupied[r][c] = true
+            out.add(Placement(key = key, resolvedSpan = span, col = px, row = py, spanCols = w, spanRows = h))
         }
+        return out
     }
 
-    /** 网格容器可用宽度（dp）→ 单格宽度（dp）；高度 = 单格宽度 × heightRatio */
+    /** 基准格宽（dp）：4 列减去 3 条缝隙平分 */
     fun cellWidthDp(containerWidthDp: Float, gapDp: Float = GAP_DP, columns: Int = GRID_COLUMNS): Float {
         val cols = columns.coerceAtLeast(1)
         val raw = (containerWidthDp - (cols - 1) * gapDp) / cols
-        return if (raw.isFinite() && raw >= 60f) raw else 60f
+        return if (raw.isFinite() && raw >= 40f) raw else 60f
     }
 
-    fun heightDpFor(ratio: Float, cellWidthDp: Float): Float {
-        val h = cellWidthDp * ratio
-        return if (h.isFinite() && h >= 76f) h else 76f
+    fun spanWidthDp(spanCols: Int, cellWidthDp: Float, gapDp: Float = GAP_DP): Float =
+        spanCols * cellWidthDp + (spanCols - 1).coerceAtLeast(0) * gapDp
+
+    fun spanHeightDp(spanRows: Int, cellWidthDp: Float, gapDp: Float = GAP_DP): Float =
+        spanRows * cellWidthDp + (spanRows - 1).coerceAtLeast(0) * gapDp
+
+    /** 把排布结果换算成每块磁贴在屏幕上的精确矩形（dp）与整块内容总高 */
+    fun layoutBoxes(
+        keys: List<String>,
+        sizeMode: Int,
+        overrides: Map<String, Int> = emptyMap(),
+        labelLengths: Map<String, Int> = emptyMap(),
+        fontTier: Int = 0,
+        containerWidthDp: Float,
+        gapDp: Float = GAP_DP,
+    ): Pair<List<PlacedBox>, Float> {
+        val cell = cellWidthDp(containerWidthDp, gapDp)
+        val p = placements(keys, sizeMode, overrides, labelLengths, fontTier)
+        val boxes = p.map { item ->
+            PlacedBox(
+                key = item.key,
+                resolvedSpan = item.resolvedSpan,
+                spanCols = item.spanCols,
+                spanRows = item.spanRows,
+                xDp = item.col * (cell + gapDp),
+                yDp = item.row * (cell + gapDp),
+                widthDp = spanWidthDp(item.spanCols, cell, gapDp),
+                heightDp = spanHeightDp(item.spanRows, cell, gapDp),
+            )
+        }
+        val totalH = boxes.maxOfOrNull { it.yDp + it.heightDp } ?: 0f
+        return boxes to totalH
     }
 
     /** 右上角数字角标：电话类看未接来电数；「今日提醒」看今日待确认/待处理数；其余不显示 */

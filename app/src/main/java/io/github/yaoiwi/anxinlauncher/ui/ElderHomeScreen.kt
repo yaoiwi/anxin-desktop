@@ -932,6 +932,24 @@ private fun HomeContent(
                 StartClockHeader(
                     nowMillis = now,
                     fontTier = fontTier,
+                    sizeMixed = prefs.tileSizeMode == ElderStartScreenLogic.SIZE_MIXED,
+                    onToggleSizeMode = {
+                        val next = if (prefs.tileSizeMode == ElderStartScreenLogic.SIZE_MIXED) {
+                            ElderStartScreenLogic.SIZE_UNIFORM
+                        } else {
+                            ElderStartScreenLogic.SIZE_MIXED
+                        }
+                        prefs.tileSizeMode = next
+                        onRefreshTiles()
+                        toast(
+                            context,
+                            if (next == ElderStartScreenLogic.SIZE_MIXED) {
+                                "已切换为「大小混排」：小方、宽条、大方块交错拼图"
+                            } else {
+                                "已切换为「统一大磁贴」：每行两块等大正方形"
+                            },
+                        )
+                    },
                     onSpeakTime = { speakTime(context, now) },
                     onOpenSettings = {
                         onRefreshTiles()
@@ -1176,51 +1194,56 @@ private fun HomeContent(
         Spacer(Modifier.height(12.dp))
 
         if (wpStyle) {
-            // v0.14.0 Windows 开始屏幕：窄缝 8dp，统一大磁贴 / 大小混排可切换，底部名称固定
+            // v0.14.1 Windows 开始屏幕：4 列基准 2D 紧凑拼图（小方 1×1、宽条 2×1、大方块 2×2），底部名称固定
             val labelMap = remember(tiles, tileLabels) {
                 tiles.associateWith { elderCardLabel(context, it, tileLabels) }
             }
-            val placements = remember(
-                tiles, prefs.tileSizeMode, prefs.tileSpanOverrides(), refreshTick, fontTier, labelMap,
-            ) {
-                ElderStartScreenLogic.placements(
-                    keys = tiles,
-                    sizeMode = prefs.tileSizeMode,
-                    overrides = prefs.tileSpanOverrides(),
-                    labelLengths = labelMap.mapValues { it.value.length },
-                    fontTier = fontTier,
-                )
+            val gridKeys = remember(tiles) {
+                if (ElderGuard.ACTION_FAMILY in tiles) tiles else tiles + ElderStartScreenLogic.FALLBACK_FAMILY_KEY
             }
+            val modeNow = prefs.tileSizeMode
+            val spanOverridesNow = prefs.tileSpanOverrides()
             val rotateOn = prefs.liveTileRotate
             val familyNames = remember(familyList) { familyList.map { it.name } }
             val hasTodayInfo = nextMedPair != null || nextReminderObj != null || medsAllDone
 
-            Spacer(Modifier.height(6.dp))
             BoxWithConstraints(modifier = Modifier.weight(1f, fill = true).fillMaxWidth()) {
-                val cellW = ElderStartScreenLogic.cellWidthDp(maxWidth.value)
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                val containerW = maxWidth.value
+                val laidOut = remember(
+                    gridKeys, modeNow, spanOverridesNow, labelMap, fontTier, containerW,
                 ) {
-                    itemsIndexed(tiles, key = { _, key -> key }, span = { index, _ ->
-                        GridItemSpan(placements[index].spanW)
-                    }) { index, key ->
-                        val p = placements[index]
-                        val h = ElderStartScreenLogic.heightDpFor(p.heightRatio, cellW).dp
-                        val sub = tileSubInfo(key, familyList, infoCardName, missedCount)
-                        val todayLive = ElderStartScreenLogic.liveText(
-                            key = ElderGuard.ACTION_TODAY,
-                            missedCallCount = missedCount,
-                            familyNames = familyNames,
-                            nextMedTime = nextMedPair?.first,
-                            nextMedName = nextMedPair?.second,
-                            nextReminderTime = nextReminderObj?.time,
-                            nextReminderTitle = nextReminderObj?.title,
-                            medsAllDone = medsAllDone,
-                        )
-                        val live = if (key == ElderGuard.ACTION_TODAY) todayLive else ElderStartScreenLogic.liveText(
+                    ElderStartScreenLogic.layoutBoxes(
+                        keys = gridKeys,
+                        sizeMode = modeNow,
+                        overrides = spanOverridesNow,
+                        labelLengths = labelMap.mapValues { it.value.length },
+                        fontTier = fontTier,
+                        containerWidthDp = containerW,
+                    )
+                }
+                StartMosaicGrid(
+                    boxes = laidOut.first,
+                    totalHeight = laidOut.second.dp,
+                    modifier = Modifier.fillMaxSize(),
+                ) { b ->
+                    val isFallback = b.key == ElderStartScreenLogic.FALLBACK_FAMILY_KEY
+                    val key = if (isFallback) ElderGuard.ACTION_FAMILY else b.key
+                    val todayLive = if (isFallback) null else ElderStartScreenLogic.liveText(
+                        key = ElderGuard.ACTION_TODAY,
+                        missedCallCount = missedCount,
+                        familyNames = familyNames,
+                        nextMedTime = nextMedPair?.first,
+                        nextMedName = nextMedPair?.second,
+                        nextReminderTime = nextReminderObj?.time,
+                        nextReminderTitle = nextReminderObj?.title,
+                        medsAllDone = medsAllDone,
+                    )
+                    val live = if (isFallback) {
+                        null
+                    } else if (key == ElderGuard.ACTION_TODAY) {
+                        todayLive
+                    } else {
+                        ElderStartScreenLogic.liveText(
                             key = key,
                             missedCallCount = missedCount,
                             familyNames = familyNames,
@@ -1228,42 +1251,30 @@ private fun HomeContent(
                             nextReminderTime = null, nextReminderTitle = null,
                             medsAllDone = medsAllDone,
                         )
-                        val hasLive = if (key == ElderGuard.ACTION_TODAY) todayLive != null && hasTodayInfo
-                            else ElderStartScreenLogic.hasLiveContent(key, missedCount, familyNames, false)
-                        StartTileCard(
-                            tileKey = key,
-                            label = labelMap[key] ?: key,
-                            height = h,
-                            skin = elderTileSkin(key, tileColors[key]),
-                            fontTier = fontTier,
-                            avatar = tileAvatarContact(key, familyList),
-                            sub = sub,
-                            showLiveFace = ElderStartScreenLogic.isLiveFaceVisible(key, now, rotateOn, hasLive),
-                            live = live,
-                            badgeCount = ElderStartScreenLogic.badgeCount(key, missedCount, missedItems.size),
-                            onClick = { handleTile(key) },
-                            onLongClick = { onEditCard(key) },
-                        )
                     }
-                    // 若用户未把「家人」卡放进桌面，末尾补一张满行家人宽磁贴（并入网格，不再是固定底栏按钮）
-                    if (ElderGuard.ACTION_FAMILY !in tiles) {
-                        item(key = "start_family_fallback", span = { GridItemSpan(2) }) {
-                            StartTileCard(
-                                tileKey = ElderGuard.ACTION_FAMILY,
-                                label = "家人",
-                                height = ElderStartScreenLogic.heightDpFor(0.62f, cellW).dp,
-                                skin = elderTileSkin(ElderGuard.ACTION_FAMILY),
-                                fontTier = fontTier,
-                                avatar = null,
-                                sub = if (familyList.isEmpty()) "还没有家人" else "共 ${familyList.size} 位家人",
-                                showLiveFace = false,
-                                live = null,
-                                badgeCount = 0,
-                                onClick = onOpenFamily,
-                                onLongClick = onOpenFamily,
-                            )
-                        }
+                    val hasLive = !isFallback && if (key == ElderGuard.ACTION_TODAY) {
+                        todayLive != null && hasTodayInfo
+                    } else {
+                        ElderStartScreenLogic.hasLiveContent(key, missedCount, familyNames, false)
                     }
+                    StartTileCard(
+                        tileKey = key,
+                        label = if (isFallback) "家人" else (labelMap[key] ?: key),
+                        height = b.heightDp.dp,
+                        skin = elderTileSkin(key, tileColors[key]),
+                        fontTier = fontTier,
+                        avatar = if (isFallback) null else tileAvatarContact(key, familyList),
+                        sizeKind = b.resolvedSpan,
+                        showLiveFace = isFallback || ElderStartScreenLogic.isLiveFaceVisible(
+                            key, now, rotateOn, hasLive,
+                        ),
+                        live = live,
+                        badgeCount = if (isFallback) 0 else ElderStartScreenLogic.badgeCount(
+                            key, missedCount, missedItems.size,
+                        ),
+                        onClick = { if (isFallback) onOpenFamily() else handleTile(key) },
+                        onLongClick = { if (isFallback) onOpenFamily() else onEditCard(key) },
+                    )
                 }
             }
         } else {

@@ -28,15 +28,16 @@ class ElderV140LogicTest {
     @Test
     fun uniformMode_isAllSquareAndHalfRow() {
         val keys = listOf(ElderGuard.ACTION_DIAL, "com.tencent.mm", ElderGuard.ACTION_FAMILY)
-        val p = ElderStartScreenLogic.placements(keys, 0, mapOf(ElderGuard.ACTION_DIAL to 2))
-        assertEquals(3, p.size)
-        assertTrue(p.all { it.spanW == 1 && it.heightRatio == 1f })
-        assertEquals(keys, p.map { it.key }) // 顺序不变
+        val (boxes, _) = ElderStartScreenLogic.layoutBoxes(keys, 0, mapOf(ElderGuard.ACTION_DIAL to 1), containerWidthDp = 328f)
+        assertEquals(3, boxes.size)
+        assertTrue(boxes.all { it.spanCols == 2 && it.spanRows == 2 && kotlin.math.abs(it.widthDp - it.heightDp) < 0.01f })
+        assertEquals(boxes[0].yDp, boxes[1].yDp, 0.01f) // 前两块并排同一行
+        assertTrue(boxes[2].yDp > boxes[0].yDp)
+        assertEquals(keys, boxes.map { it.key }) // 顺序不变
     }
 
     @Test
-    fun mixedMode_neverLeavesHalfEmptyRow_andKeepsOrder() {
-        // 多种排列组合下模拟行宽累加，每行必须恰好为 2 格（没有半行空洞）
+    fun mixedMode_placesWithoutOverlap_andKeepsOrder() {
         val keySets = listOf(
             listOf("a", "b", "c"),
             listOf("a", "b", "c", "d", "e"),
@@ -46,63 +47,69 @@ class ElderV140LogicTest {
         val overrides = listOf(
             emptyMap(),
             mapOf("a" to 1, "b" to 2, "c" to 1),
-            mapOf("a" to 2, "b" to 2, "c" to 1),
+            mapOf("a" to 2, "b" to 2, "c" to 3),
         )
         for (keys in keySets) {
             for (ov in overrides) {
                 val p = ElderStartScreenLogic.placements(keys, 1, ov)
                 assertEquals(keys, p.map { it.key })
-                var rowWidth = 0
-                for (item in p) {
-                    assertTrue(item.spanW == 1 || item.spanW == 2)
-                    if (rowWidth + item.spanW > 2) {
-                        // 只有在上一行恰好排满（rowWidth 已清零为 0）时才允许换行；最后一行收尾允许留 1 格
-                        assertEquals(0, rowWidth)
-                    }
-                    rowWidth += item.spanW
-                    if (rowWidth == 2) rowWidth = 0
+                assertTrue(p.all { it.col >= 0 && it.row >= 0 && it.col + it.spanCols <= 4 })
+                for (i in p.indices) for (j in i + 1 until p.size) {
+                    val a = p[i]; val b = p[j]
+                    val overlapX = a.col < b.col + b.spanCols && b.col < a.col + a.spanCols
+                    val overlapY = a.row < b.row + b.spanRows && b.row < a.row + a.spanRows
+                    assertFalse("overlap between ${a.key} and ${b.key}", overlapX && overlapY)
                 }
-                assertTrue(rowWidth == 0 || rowWidth == 1)
             }
         }
     }
 
     @Test
-    fun loneSmallSquareBeforeFullRow_isWidened() {
-        // a=小方(1格)，b=满行宽条(2格) → a 被自动拉宽为 2 格，避免右侧空半行
+    fun largeSquare_canBeFlankedByFourSmallSquares() {
+        // 1 块大方块(2×2) + 4 块小方(1×1)：大方块占左边，4 个小方填满右侧 2×2 区域（真正左右拼图）
         val p = ElderStartScreenLogic.placements(
-            keys = listOf("a", "b"),
+            keys = listOf("big", "s1", "s2", "s3", "s4"),
             sizeMode = 1,
-            overrides = mapOf("a" to 1, "b" to 2),
+            overrides = mapOf("big" to 3, "s1" to 1, "s2" to 1, "s3" to 1, "s4" to 1),
         )
-        assertEquals(2, p[0].spanW)
-        assertEquals(2, p[1].spanW)
-        assertTrue(p[0].heightRatio < 1f) // 拉宽后变成宽条高度比例
+        assertEquals(0 to 0, p[0].col to p[0].row)
+        assertEquals(setOf(2, 3), p.drop(1).map { it.col }.toSet())
+        assertEquals(setOf(0, 1), p.drop(1).map { it.row }.toSet())
     }
 
     @Test
-    fun longLabelOrXLargeFont_promotesSmallToWide() {
+    fun longLabelOrXLargeFont_promotesAutoSmallToHalfRowWide_onlyWhenAuto() {
+        // 自动分配的小方在名称超 4 字时升为「半行宽条」(spanCols=2, spanRows=1)，不占满 4 列整行
         val longLabel = ElderStartScreenLogic.placements(
             keys = listOf("x"), sizeMode = 1,
-            overrides = mapOf("x" to 1), labelLengths = mapOf("x" to 5), fontTier = 0,
+            labelLengths = mapOf("x" to 5), fontTier = 0,
         )
-        assertEquals(2, longLabel[0].spanW)
+        assertEquals(2, longLabel[0].spanCols)
+        assertEquals(1, longLabel[0].spanRows)
 
         val xlFont = ElderStartScreenLogic.placements(
             keys = listOf("x", "y"), sizeMode = 1,
-            overrides = mapOf("x" to 1, "y" to 1), labelLengths = mapOf("x" to 2, "y" to 2), fontTier = 2,
+            labelLengths = mapOf("x" to 2, "y" to 2), fontTier = 2,
         )
-        assertTrue(xlFont.all { it.spanW == 2 })
+        assertTrue(xlFont.all { it.spanCols == 2 && it.spanRows == 1 })
+
+        // 手动指定的小方不被偷改
+        val manual = ElderStartScreenLogic.placements(
+            keys = listOf("x"), sizeMode = 1,
+            overrides = mapOf("x" to 1), labelLengths = mapOf("x" to 6), fontTier = 2,
+        )
+        assertEquals(1, manual[0].spanCols)
+        assertEquals(1, manual[0].spanRows)
     }
 
     @Test
     fun cellWidthAndHeight_mathAndFallback() {
-        val cell = ElderStartScreenLogic.cellWidthDp(328f, gapDp = 8f)
-        assertEquals(160f, cell, 0.01f)
-        assertEquals(160f, ElderStartScreenLogic.heightDpFor(1f, cell), 0.01f)
-        assertEquals(99.2f, ElderStartScreenLogic.heightDpFor(0.62f, cell), 0.01f)
-        assertTrue(ElderStartScreenLogic.cellWidthDp(0f) >= 60f)
-        assertTrue(ElderStartScreenLogic.heightDpFor(1f, 0f) >= 76f)
+        val cell = ElderStartScreenLogic.cellWidthDp(328f, gapDp = 6f)
+        assertEquals(77.5f, cell, 0.01f)
+        assertEquals(77.5f, ElderStartScreenLogic.spanHeightDp(1, cell, 6f), 0.01f)
+        assertEquals(161f, ElderStartScreenLogic.spanHeightDp(2, cell, 6f), 0.01f)
+        assertEquals(161f, ElderStartScreenLogic.spanWidthDp(2, cell, 6f), 0.01f)
+        assertTrue(ElderStartScreenLogic.cellWidthDp(0f) >= 40f)
     }
 
     @Test

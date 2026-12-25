@@ -1455,7 +1455,7 @@ fun ElderSettingsScreen(
                         Text("磁贴大小", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            "仅「Windows 开始屏幕」主题生效。统一大磁贴：每块都一样大，最好点；大小混排：小方、宽条、大方块自由组合，长按桌面卡片还能单独调大小。",
+                            "仅「Windows 开始屏幕」主题生效。统一大磁贴：每行两块等大正方形；大小混排：1/4 宽小方、半行宽横条、半行宽大方块左右交错拼在一起。桌面右上角也能点「混排/统一」快速切换，长按磁贴可单独定大小。",
                             fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                         )
                         Spacer(Modifier.height(10.dp))

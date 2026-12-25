@@ -556,9 +556,9 @@ class ElderPrefs(context: Context) {
         get() = sp.getBoolean("lockHomeLayout", false)
         set(v) { sp.edit { putBoolean("lockHomeLayout", v) } }
 
-    /** v0.14.0：Windows 开始屏幕磁贴大小模式：0 统一大磁贴（默认）/ 1 大小混排 */
+    /** v0.14.1：Windows 开始屏幕磁贴大小模式：0 统一大磁贴 / 1 大小混排（默认） */
     var tileSizeMode: Int
-        get() = ElderStartScreenLogic.normalizeSizeMode(sp.getInt("tileSizeMode", 0))
+        get() = ElderStartScreenLogic.normalizeSizeMode(sp.getInt("tileSizeMode", ElderStartScreenLogic.SIZE_MIXED))
         set(v) { sp.edit { putInt("tileSizeMode", ElderStartScreenLogic.normalizeSizeMode(v)) } }
 
     /** v0.14.0：动态磁贴上半区慢速轮播（默认开；关闭后固定显示正面图标，底部名称不变） */
