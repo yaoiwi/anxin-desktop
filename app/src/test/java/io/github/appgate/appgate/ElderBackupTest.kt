@@ -53,6 +53,24 @@ class ElderBackupTest {
         assertEquals(2, parsed.prefs.fontTier)
         assertTrue(parsed.prefs.darkMode)
         assertTrue(parsed.prefs.directDial)
+        // v0.4.3：磁贴主题随备份往返
+        assertEquals(1, parsed.prefs.homeStyle)
+    }
+
+    @Test
+    fun `备份_旧版本备份缺homeStyle字段回落Windows磁贴`() {
+        val json = JSONObject()
+            .put("type", ElderBackup.BACKUP_TYPE)
+            .put("version", 2)
+            .put("prefs", JSONObject().put("fontTier", 1))
+        val parsed = ElderBackup.parse(json.toString())
+        assertTrue(parsed != null)
+        assertEquals(1, parsed!!.prefs.fontTier)
+        assertEquals(1, parsed.prefs.homeStyle) // 缺字段回落 1（Windows 磁贴）
+        // 越界值钳制
+        val bad = parsed.copy(prefs = parsed.prefs.copy(homeStyle = 9))
+        val re = ElderBackup.parse(ElderBackup.build(bad, "2026-12-25").toString())
+        assertEquals(1, re!!.prefs.homeStyle)
     }
 
     @Test

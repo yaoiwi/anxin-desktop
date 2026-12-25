@@ -18,6 +18,8 @@ class ElderHomeActivity : ComponentActivity() {
     private val tileLabels = mutableStateOf<Map<String, String>>(emptyMap())
     private val fontTier = mutableStateOf(0)
     private val darkMode = mutableStateOf(false)
+    /** v0.4.3：磁贴主题（0 简约卡片 / 1 Windows 磁贴），子女设置切换后回到桌面即生效 */
+    private val homeStyle = mutableStateOf(1)
 
     /** 每次回到桌面或编辑卡片后自增，让界面重新查询可启动应用 */
     private val refreshTick = mutableStateOf(0)
@@ -32,6 +34,7 @@ class ElderHomeActivity : ComponentActivity() {
                 tileLabels = tileLabels.value,
                 fontTier = fontTier.value,
                 darkMode = darkMode.value,
+                homeStyle = homeStyle.value,
                 refreshTick = refreshTick.value,
                 onRefreshTiles = { reload() },
             )
@@ -43,7 +46,7 @@ class ElderHomeActivity : ComponentActivity() {
         reload()
     }
 
-    /** 从子女设置返回或编辑卡片后重读：磁贴顺序、自定义名称、字号与深色模式立即生效 */
+    /** 从子女设置返回或编辑卡片后重读：磁贴顺序、自定义名称、字号、主题与深色模式立即生效 */
     private fun reload() {
         val snapshot = try {
             ElderTileStore(this).load()
@@ -55,6 +58,7 @@ class ElderHomeActivity : ComponentActivity() {
         val prefs = ElderPrefs(this)
         fontTier.value = prefs.fontTier
         darkMode.value = prefs.darkMode
+        homeStyle.value = prefs.homeStyle
         refreshTick.value += 1
     }
 }

@@ -25,6 +25,8 @@ object ElderBackup {
         val darkMode: Boolean = false,
         val directDial: Boolean = false,
         val wxAutoAnswer: Boolean = false,
+        /** v0.4.3：磁贴主题 0 简约卡片 / 1 Windows 磁贴；旧备份缺字段回落 1 */
+        val homeStyle: Int = 1,
     )
 
     data class BackupData(
@@ -50,7 +52,8 @@ object ElderBackup {
                     .put("fontTier", data.prefs.fontTier)
                     .put("darkMode", data.prefs.darkMode)
                     .put("directDial", data.prefs.directDial)
-                    .put("wxAutoAnswer", data.prefs.wxAutoAnswer),
+                    .put("wxAutoAnswer", data.prefs.wxAutoAnswer)
+                    .put("homeStyle", data.prefs.homeStyle),
             )
             .put("tiles", JSONArray(sanitizeTiles(data.tiles)))
             .put("tileLabels", labelsObj)
@@ -70,6 +73,7 @@ object ElderBackup {
                 darkMode = prefsObj.optBoolean("darkMode", false),
                 directDial = prefsObj.optBoolean("directDial", false),
                 wxAutoAnswer = prefsObj.optBoolean("wxAutoAnswer", false),
+                homeStyle = prefsObj.optInt("homeStyle", 1).coerceIn(0, 1),
             )
             val tiles = sanitizeTiles(
                 (0 until o.optJSONArray("tiles")?.length().let { len -> len ?: 0 })

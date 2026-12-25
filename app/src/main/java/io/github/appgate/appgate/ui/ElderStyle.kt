@@ -173,6 +173,30 @@ internal fun elderAvatarColor(name: String): Color =
     ElderAvatarColors[(name.hashCode() and 0x7fffffff) % ElderAvatarColors.size]
 
 /**
+ * v0.4.3 首页磁贴主题档位：
+ *  0 = 简约卡片（白底圆角、一行一张，v0.4.1 及之前的样式）
+ *  1 = Windows 磁贴（纯平色块、直角、大小混排、动态信息，v0.4.2 引入）
+ */
+internal object ElderHomeStyle {
+    const val CLASSIC = 0
+    const val WINDOWS = 1
+
+    fun clamp(value: Int): Int = value.coerceIn(CLASSIC, WINDOWS)
+
+    fun label(value: Int): String = when (clamp(value)) {
+        CLASSIC -> "简约卡片"
+        else -> "Windows 磁贴"
+    }
+}
+
+/** 简约卡片主题的卡片高度（恢复 v0.4.1 尺寸，横向一行一张） */
+internal fun tileClassicHeightDp(tier: Int): Dp = when (ElderFontTier.clamp(tier)) {
+    ElderFontTier.LARGE -> 126.dp
+    ElderFontTier.XLARGE -> 138.dp
+    else -> 116.dp
+}
+
+/**
  * v0.4.2 Windows Phone 磁贴风配色：语义固定色，不随深浅色模式变化。
  * 参考微软 Modern（Metro）设计语言：纯平色块、一类事一个颜色、白字（黄块配深字）。
  * 每组底色与其文字色的对比度均不低于 4.5:1。

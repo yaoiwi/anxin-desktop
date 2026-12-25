@@ -33,12 +33,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -162,6 +164,7 @@ fun ElderHomeScreen(
     tileLabels: Map<String, String>,
     fontTier: Int,
     darkMode: Boolean,
+    homeStyle: Int,
     refreshTick: Int,
     onRefreshTiles: () -> Unit,
 ) {
@@ -234,6 +237,7 @@ fun ElderHomeScreen(
                         configuredTiles = configuredTiles,
                         tileLabels = tileLabels,
                         fontTier = fontTier,
+                        homeStyle = homeStyle,
                         refreshTick = refreshTick,
                         onOpenFamily = { openOverlay(HomeOverlay.FAMILY) },
                         onOpenSos = { openOverlay(HomeOverlay.SOS) },
@@ -356,6 +360,7 @@ private fun HomeContent(
     configuredTiles: List<String>,
     tileLabels: Map<String, String>,
     fontTier: Int,
+    homeStyle: Int,
     refreshTick: Int,
     onOpenFamily: () -> Unit,
     onOpenSos: () -> Unit,
@@ -553,26 +558,39 @@ private fun HomeContent(
 
         Spacer(Modifier.height(12.dp))
 
+        // v0.4.3 磁贴主题：Windows 磁贴（第一张跨两列宽主磁贴，纯平色块）/ 简约卡片（白底圆角一行一张）
+        val wpStyle = ElderHomeStyle.clamp(homeStyle) == ElderHomeStyle.WINDOWS
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = Modifier.weight(1f, fill = true),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // v0.4.2 Windows Phone 磁贴风：第一张做跨两列的宽「主磁贴」，其余为方磁贴（大小混排）
             itemsIndexed(tiles, key = { _, key -> key }, span = { index, _ ->
-                GridItemSpan(if (index == 0 && tiles.size > 1) maxLineSpan else 1)
+                GridItemSpan(if (wpStyle && index == 0 && tiles.size > 1) maxLineSpan else 1)
             }) { index, key ->
-                ElderTileCard(
-                    tileKey = key,
-                    label = elderCardLabel(context, key, tileLabels),
-                    wide = index == 0 && tiles.size > 1,
-                    sub = tileSubInfo(key, familyList, infoCardName),
-                    avatar = tileAvatarContact(key, familyList),
-                    fontTier = fontTier,
-                    onClick = { handleTile(key) },
-                    onLongClick = { onEditCard(key) },
-                )
+                if (wpStyle) {
+                    ElderTileCard(
+                        tileKey = key,
+                        label = elderCardLabel(context, key, tileLabels),
+                        wide = index == 0 && tiles.size > 1,
+                        sub = tileSubInfo(key, familyList, infoCardName),
+                        avatar = tileAvatarContact(key, familyList),
+                        fontTier = fontTier,
+                        onClick = { handleTile(key) },
+                        onLongClick = { onEditCard(key) },
+                    )
+                } else {
+                    ElderTileCardClassic(
+                        tileKey = key,
+                        label = elderCardLabel(context, key, tileLabels),
+                        sub = tileSubInfo(key, familyList, infoCardName),
+                        avatar = tileAvatarContact(key, familyList),
+                        fontTier = fontTier,
+                        onClick = { handleTile(key) },
+                        onLongClick = { onEditCard(key) },
+                    )
+                }
             }
         }
 
@@ -758,6 +776,84 @@ private fun SosHoldButton(
                 color = ElderOnDanger,
                 maxLines = 1,
             )
+        }
+    }
+}
+
+/**
+ * 简约卡片主题（v0.4.3 恢复 v0.4.1 样式）：白底圆角、一行一张；徽标走圆底，
+ * 绑定家人的微信卡显示头像。动态副标题以小字跟在名称下面，两个主题能力一致。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ElderTileCardClassic(
+    tileKey: String,
+    label: String,
+    sub: String?,
+    avatar: FamilyContact?,
+    fontTier: Int,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val iconSize = tileIconDp(fontTier)
+    val horizontalPadding = when (ElderFontTier.clamp(fontTier)) {
+        ElderFontTier.XLARGE -> 10.dp
+        ElderFontTier.LARGE -> 12.dp
+        else -> 14.dp
+    }
+    val gap = if (ElderFontTier.clamp(fontTier) == ElderFontTier.STANDARD) 12.dp else 10.dp
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(tileClassicHeightDp(fontTier))
+            .clip(RoundedCornerShape(24.dp))
+            .background(ElderCard)
+            .combinedClickable(
+                onClickLabel = "打开$label",
+                onLongClickLabel = "编辑这张卡片",
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(horizontal = horizontalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when {
+            avatar != null -> FamilyAvatar(contact = avatar, size = iconSize, textSize = tierSp(24, fontTier))
+            ElderGuard.isActionKey(tileKey) -> {
+                Box(
+                    modifier = Modifier.size(iconSize).clip(CircleShape).background(ElderAccentFill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = ElderGuard.tileBadge(tileKey),
+                        fontSize = (iconSize.value * 0.5f).sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ElderOnAccent,
+                        maxLines = 1,
+                    )
+                }
+            }
+            else -> AppIcon(packageName = tileKey, size = iconSize)
+        }
+        Spacer(Modifier.width(gap))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                fontSize = tierSp(23, fontTier),
+                fontWeight = FontWeight.Bold,
+                color = ElderInk,
+                maxLines = 2,
+                lineHeight = tierSp(29, fontTier),
+            )
+            if (sub != null) {
+                Text(
+                    text = sub,
+                    fontSize = 13.sp,
+                    color = ElderSubInk,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

@@ -154,6 +154,7 @@ fun ElderSettingsScreen(
     val familyStore = remember { ElderFamilyStore(context) }
     var familyCount by remember { mutableStateOf(familyStore.load().size) }
     var fontTier by remember { mutableStateOf(prefs.fontTier) }
+    var homeStyle by remember { mutableStateOf(prefs.homeStyle) }
     var showFamily by remember { mutableStateOf(false) }
     // v0.4.0：紧急信息卡 + 备份导入导出
     val infoCardStore = remember { ElderInfoCardStore(context) }
@@ -185,6 +186,7 @@ fun ElderSettingsScreen(
                     darkMode = darkMode,
                     directDial = prefs.directDial,
                     wxAutoAnswer = prefs.wxAutoAnswer,
+                    homeStyle = homeStyle,
                 ),
             )
             val now = System.currentTimeMillis()
@@ -509,6 +511,52 @@ fun ElderSettingsScreen(
                         }
                     }
                 }
+
+                Spacer(Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(SettingsDivider),
+                )
+                Spacer(Modifier.height(14.dp))
+
+                // v0.4.3：磁贴主题——两种桌面风格可随时切换
+                Text("磁贴主题", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "当前：${ElderHomeStyle.label(homeStyle)}。Windows 磁贴：纯平大色块、大小混排、动态显示家人和吃药；简约卡片：白底圆角、一行一张，接近普通手机列表。",
+                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(ElderHomeStyle.CLASSIC to "简约卡片", ElderHomeStyle.WINDOWS to "Windows 磁贴").forEach { (style, label) ->
+                        val selected = style == ElderHomeStyle.clamp(homeStyle)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) SettingsAccentFill else SettingsSegmentOff)
+                                .clickable {
+                                    prefs.homeStyle = style
+                                    homeStyle = style
+                                    toast(context, "磁贴主题已设为「${ElderHomeStyle.label(style)}」，回桌面即生效")
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (selected) "$label ✓" else label,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) SettingsOnAccent else SettingsInk,
+                            )
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -676,6 +724,8 @@ fun ElderSettingsScreen(
                             wxAutoAnswer = data.prefs.wxAutoAnswer
                             prefs.fontTier = data.prefs.fontTier
                             fontTier = prefs.fontTier
+                            prefs.homeStyle = data.prefs.homeStyle
+                            homeStyle = prefs.homeStyle
                             prefs.directDial = data.prefs.directDial
                             directDial = data.prefs.directDial && context.checkSelfPermission(
                                 android.Manifest.permission.CALL_PHONE

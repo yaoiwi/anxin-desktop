@@ -198,6 +198,11 @@ fun ElderTilesDialog(
 
                 item {
                     Spacer(Modifier.height(10.dp))
+                    // v0.4.3：搜索框提到最上面——输入应用名/包名/功能即可从全部应用里挑，不用在长列表里翻
+                    Text("搜索并添加卡片", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    TextField(value = query, onValueChange = { query = it }, label = "输入应用名、包名或功能（如：微信）", modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(10.dp))
                     Text("添加指定联系人拨号卡", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
                     Text("挑一位通讯录联系人，生成一张写着 TA 名字的专属拨号卡，老人点一下就拨给 TA。", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -216,10 +221,6 @@ fun ElderTilesDialog(
                         Text(hint, fontSize = 12.sp, color = MiuixTheme.colorScheme.error)
                     }
                     Spacer(Modifier.height(12.dp))
-                    Text("添加内置功能或应用", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(6.dp))
-                    TextField(value = query, onValueChange = { query = it }, label = "搜索应用名或功能", modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(6.dp))
                 }
 
                 val q = query.trim().lowercase()
@@ -228,7 +229,7 @@ fun ElderTilesDialog(
                     .filter { q.isEmpty() || labelOf(it).lowercase().contains(q) }
                 val appCandidates = apps.filter { it.packageName !in selected }
                     .filter { q.isEmpty() || it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
-                    .take(60)
+                    .take(100)
                 if (!canAddMore) {
                     item {
                         Text("已达 ${ElderGuard.MAX_TILES} 张上限，先删除不需要的再添加。",

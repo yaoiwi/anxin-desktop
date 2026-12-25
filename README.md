@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Compose-1.12-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
   <img src="https://img.shields.io/badge/Miuix-0.9.4-FF6B00?style=flat-square" alt="Miuix" />
-  <img src="https://img.shields.io/badge/Release-0.4.2-brightgreen?style=flat-square" alt="Release" />
+  <img src="https://img.shields.io/badge/Release-0.4.3-brightgreen?style=flat-square" alt="Release" />
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License" />
 </p>
 
@@ -16,9 +16,9 @@
 
 ## ✨ 功能简介
 
-| **📱 大磁贴桌面** | **📞 电话找得到人** |
+| **🎨 磁贴主题可切换** | **📞 电话找得到人** |
 | --- | --- |
-| Windows Phone 磁贴风：纯平色块、直角、大小混排（v0.4.2）<br>「动态磁贴」直接显示信息：家人磁贴带人数、信息卡磁贴带姓名、时钟下常驻「下次吃药」（v0.4.2）<br>位置固定不重排，字号三档可调，长按卡片即可改名 / 删除 / 调顺序 | 打电话、找联系人（免通讯录权限）<br>把常用联系人做成快捷卡一键拨<br>可选「一键直拨」，紧急求助页始终二次确认 |
+| **Windows 磁贴**：纯平色块、直角、大小混排、动态信息（家人数 / 姓名 / 头像 / 下次吃药）<br>**简约卡片**：白底圆角、一行一张，v0.4.1 经典样式<br>子女设置随时切换，主题随备份带走（v0.4.3） | 打电话、找联系人（免通讯录权限）<br>把常用联系人做成快捷卡一键拨<br>可选「一键直拨」，紧急求助页始终二次确认 |
 | **💬 微信一键通话** | **📲 微信来电自动接听** |
 | 「微信语音 / 微信视频」磁贴点开选家人<br>可绑定固定家人变成一键直达<br>由可选的无障碍服务代点按钮，不碰接听挂断 | 子女打微信语音/视频过来自动接听（v0.4.1）<br>**只认「管理家人」里的备注名/姓名**，陌生人绝不代接<br>默认关闭，绝不点挂断或拒绝 |
 | **💊 吃药提醒** | **👨‍👩‍👧 家人与紧急求助** |
@@ -34,11 +34,11 @@
 
 ## 📖 使用文档
 
-1. 打开 [Release](https://github.com/yaoiwi/anxin-desktop/releases/latest)，下载 `anxin-desktop-0.4.2-debug-signed.apk` 安装（覆盖安装均可，配置保留）。
+1. 打开 [Release](https://github.com/yaoiwi/anxin-desktop/releases/latest)，下载 `anxin-desktop-0.4.3-debug-signed.apk` 安装（覆盖安装均可，配置保留）。
 2. 打开「安心桌面」App（即子女设置），先做三件事：
    - 「桌面 → 设为默认桌面」，按 Home 键即进入长辈桌面；
    - 「管理家人」添加 2~6 位家人（走系统通讯录选择器挑选，**免通讯录权限**），给常微信联系的家人填好微信备注名；
-   - 「管理桌面磁贴」按老人习惯挑卡片：打电话、微信、家人、支付宝、拍照是默认五张，手电筒 / 夜灯 / 信息卡 / 微信语音 / 微信视频等在「添加磁贴」里挑。
+   - 「管理桌面磁贴」按老人习惯挑卡片：打电话、微信、家人、支付宝、拍照是默认五张，手电筒 / 夜灯 / 信息卡 / 微信语音 / 微信视频等在顶部搜索框输入应用名直接挑（v0.4.3 搜索框已提到最上面）。
 3. （可选）「吃药提醒 → 设置吃药提醒」录入药名与每天服药时间，可选药盒照片。到点会锁屏全屏弹出，老人点「已服用」即可。
 4. （可选）「通话与微信 → 微信通话助手」跳系统无障碍设置开启（Android 13+ 侧载包需先在应用详情里「允许受限设置」），开启后点微信卡片即可自动找人拨出；再打开「微信来电自动接听」，子女来电老人不用摸手机。
 5. （可选）「紧急信息卡」填好住址与病史；桌面加「信息卡」磁贴，紧急求助页也会出现入口。

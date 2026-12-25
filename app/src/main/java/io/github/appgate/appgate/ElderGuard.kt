@@ -328,6 +328,14 @@ class ElderPrefs(context: Context) {
         get() = sp.getBoolean("wxAutoAnswer", false)
         set(v) { sp.edit().putBoolean("wxAutoAnswer", v).apply() }
 
+    /**
+     * v0.4.3：首页磁贴主题。0 = 简约卡片（白底圆角、一行一张，v0.4.1 及之前的样子）；
+     * 1 = Windows 磁贴（纯平色块、直角、大小混排、动态信息，v0.4.2 引入）。默认 1。
+     */
+    var homeStyle: Int
+        get() = sp.getInt("homeStyle", 1).coerceIn(0, 1)
+        set(v) { sp.edit().putInt("homeStyle", v.coerceIn(0, 1)).apply() }
+
     val hasPin: Boolean get() = sp.getString("pinHash", "").orEmpty().isNotEmpty()
 
     fun savePin(pin: String) {
