@@ -16,6 +16,8 @@ import java.util.Locale
 object ElderSpeech {
     @Volatile private var tts: TextToSpeech? = null
     @Volatile private var ready: Boolean = false
+    /** 首次初始化尚未完成时暂存待播报内容，就绪后立刻补播，避免第一次点按没声音 */
+    @Volatile private var pendingText: String? = null
 
     private fun ensure(context: Context): TextToSpeech? {
         tts?.let { return it }
@@ -27,13 +29,17 @@ object ElderSpeech {
                     ready = status == TextToSpeech.SUCCESS
                     if (ready) {
                         try { tts?.language = Locale.CHINA } catch (_: Throwable) {}
+                        pendingText?.let { text ->
+                            pendingText = null
+                            try { tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "anxin_tts") } catch (_: Throwable) {}
+                        }
                     }
                 }.also { tts = it }
             } catch (_: Throwable) { null }
         }
     }
 
-    /** 朗读一段文字；TTS 引擎未就绪时静默丢弃（不阻塞界面） */
+    /** 朗读一段文字；TTS 首次初始化未就绪时先暂存，就绪后补播，不阻塞界面 */
     fun speak(context: Context, text: String) {
         val t = text.trim()
         if (t.isEmpty()) return
@@ -42,6 +48,8 @@ object ElderSpeech {
             try {
                 engine.speak(t, TextToSpeech.QUEUE_FLUSH, null, "anxin_tts")
             } catch (_: Throwable) {}
+        } else if (engine != null) {
+            pendingText = t
         }
     }
 
@@ -51,6 +59,7 @@ object ElderSpeech {
             try { tts?.stop(); tts?.shutdown() } catch (_: Throwable) {}
             tts = null
             ready = false
+            pendingText = null
         }
     }
 

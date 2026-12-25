@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Compose-1.12-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
   <img src="https://img.shields.io/badge/Miuix-0.9.4-FF6B00?style=flat-square" alt="Miuix" />
-  <img src="https://img.shields.io/badge/Release-0.5.2-brightgreen?style=flat-square" alt="Release" />
+  <img src="https://img.shields.io/badge/Release-0.5.3-brightgreen?style=flat-square" alt="Release" />
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License" />
 </p>
 
@@ -40,7 +40,7 @@
 
 ## 📖 使用文档
 
-1. 打开 [Release](https://github.com/yaoiwi/anxin-desktop/releases/latest)，下载 `anxin-desktop-0.5.2-debug-signed.apk` 安装（覆盖安装均可，配置保留）。
+1. 打开 [Release](https://github.com/yaoiwi/anxin-desktop/releases/latest)，下载 `anxin-desktop-0.5.3-debug-signed.apk` 安装（覆盖安装均可，配置保留）。
 2. 打开「安心桌面」App（即子女设置），首次进入会显示 5 步向导（默认桌面 → 家人 → 磁贴 → PIN），可随时跳过；也可手动做：
    - 「桌面 → 设为默认桌面」，按 Home 键即进入长辈桌面；
    - 「管理家人」添加 2~6 位家人（走系统通讯录选择器挑选，**免通讯录权限**），给常微信联系的家人填好微信备注名；
@@ -58,7 +58,7 @@
 - **一键直拨**：默认关闭（先填号到拨号盘、老人按绿色键确认）；开启后申请 `CALL_PHONE` 直接呼出。**紧急求助页不受此开关影响**，永远走拨号盘二次确认。
 - **吃药提醒**：用系统级 `setAlarmClock` 精确触发（免特殊权限），重启后自动重排；错过的时间点不补报，只报下一个。当天已服用的药在提醒页显示「已服用 ✓」。
 - **收款码 / 扫一扫**：在「管理桌面磁贴」搜索「收款码」或「扫一扫」，可分别添加微信/支付宝四个动作。优先走官方 URI scheme，未直达时由可选无障碍助手在前台按步骤点「我 / 服务 / 收付款 / 二维码收款 / 扫一扫」等正向入口；**绝不碰支付确认、转账或付款码**，超时 25 秒自动停手。
-- **语音找人**：系统 SpeechRecognizer 中文识别（优先离线），匹配家人姓名（长名优先）与内置功能关键词；识别结果只在内存里即时匹配，不录音不上传。
+- **语音找人**：系统 SpeechRecognizer 中文识别（优先离线），匹配家人姓名（长名优先）与内置功能关键词；识别结果只在内存里即时匹配，不录音不上传。引擎 9 秒无响应或报错时，可点「用系统语音输入」改走系统语音输入界面（v0.5.3）。
 - **备份与恢复**：「备份与恢复」走系统文件选择器导出 / 导入单个 JSON（免存储权限）。v3 备份包含桌面卡片、信息卡、家人、**药单、通用提醒**、磁贴配色、主题、界面偏好与微信自动接听 / SOS 自动短信开关；PIN 与家人头像图片不在备份内。
 
 > 手电筒状态由系统回调跟踪，从通知栏关灯也不会错位；无闪光灯设备上磁贴自动隐藏。

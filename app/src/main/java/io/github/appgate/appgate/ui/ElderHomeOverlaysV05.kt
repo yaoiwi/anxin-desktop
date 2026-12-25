@@ -6,6 +6,8 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +23,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -199,14 +203,71 @@ internal fun VoiceFindOverlay(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    var status by remember { mutableStateOf("正在听，请说「给大女儿打电话」…") }
+    var status by remember { mutableStateOf("正在启动语音识别…") }
     var error by remember { mutableStateOf("") }
     var runId by remember { mutableStateOf(0) }
+    var ready by remember { mutableStateOf(false) }
+
+    val handleSpoken: (String) -> Unit = { spoken ->
+        val family = try { ElderFamilyStore(context).load() } catch (_: Throwable) { emptyList() }
+        val match = ElderVoiceFind.match(spoken, family)
+        if (match != null) {
+            Toast.makeText(context, "明白了：$spoken", Toast.LENGTH_SHORT).show()
+            onResult(match)
+        } else {
+            status = "没听懂「$spoken」"
+            error = "请说家人名字，或「打开手电筒」「报时」「扫一扫」"
+        }
+    }
+
+    // 兜底路径：系统语音输入界面（部分国产 ROM 的后台 SpeechRecognizer 静默失效，但系统输入法可用）
+    val systemVoiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (spoken.isNotBlank()) handleSpoken(spoken)
+            else {
+                status = "没听到声音，请再说一次"
+                error = ""
+            }
+        } else {
+            status = "已取消系统语音输入"
+            error = ""
+        }
+    }
+    val launchSystemVoice: () -> Unit = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "请说要找谁，或要打开哪项功能")
+        }
+        try {
+            systemVoiceLauncher.launch(intent)
+        } catch (_: Throwable) {
+            status = "此设备没有可用的语音输入"
+            error = "请直接在桌面点卡片操作"
+        }
+    }
+
+    // 超时保护：9 秒内引擎既没进入聆听也没报错，视为静默挂起，给出明确降级入口
+    LaunchedEffect(runId) {
+        ready = false
+        status = "正在启动语音识别…"
+        error = ""
+        delay(9_000L)
+        if (!ready) {
+            status = "语音引擎没响应"
+            error = "请点下方「用系统语音输入」再试"
+        }
+    }
 
     DisposableEffect(runId) {
-        val sr = try { SpeechRecognizer.createSpeechRecognizer(context) } catch (_: Throwable) { null }
+        val available = try { SpeechRecognizer.isRecognitionAvailable(context) } catch (_: Throwable) { false }
+        val sr = if (available) try { SpeechRecognizer.createSpeechRecognizer(context) } catch (_: Throwable) { null } else null
         val listener = object : RecognitionListener {
             override fun onReadyForSpeech(params: android.os.Bundle?) {
+                ready = true
                 status = "正在听，请说话…"
                 error = ""
             }
@@ -215,24 +276,18 @@ internal fun VoiceFindOverlay(
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { status = "听完了，正在找…" }
             override fun onError(code: Int) {
+                ready = true
                 status = "没听清，请再说一次"
                 error = when (code) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "可试着说「给大女儿打电话」或「打开手电筒」"
-                    SpeechRecognizer.ERROR_AUDIO -> "麦克风没准备好，请重试"
-                    else -> "语音识别暂时不可用，可点下方返回"
+                    SpeechRecognizer.ERROR_AUDIO -> "麦克风没准备好，请点「用系统语音输入」"
+                    else -> "语音识别暂时不可用，请点「用系统语音输入」或返回桌面"
                 }
             }
             override fun onResults(results: android.os.Bundle?) {
+                ready = true
                 val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                val family = try { ElderFamilyStore(context).load() } catch (_: Throwable) { emptyList() }
-                val match = ElderVoiceFind.match(spoken, family)
-                if (match != null) {
-                    Toast.makeText(context, "明白了：$spoken", Toast.LENGTH_SHORT).show()
-                    onResult(match)
-                } else {
-                    status = "没听懂「$spoken」"
-                    error = "请说家人名字，或「打开手电筒」「报时」「扫一扫」"
-                }
+                handleSpoken(spoken)
             }
             override fun onPartialResults(partial: android.os.Bundle?) {}
             override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
@@ -246,12 +301,14 @@ internal fun VoiceFindOverlay(
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
             try { sr.startListening(intent) } catch (_: Throwable) {
+                ready = true
                 status = "语音识别启动失败"
-                error = "请确认系统已安装语音输入法"
+                error = "请点下方「用系统语音输入」再试"
             }
         } else {
-            status = "此设备不支持语音识别"
-            error = "可直接在桌面点卡片操作"
+            ready = true
+            status = "此设备不支持后台语音识别"
+            error = "可点下方「用系统语音输入」，或直接在桌面点卡片"
         }
         onDispose {
             try { sr?.cancel() } catch (_: Throwable) {}
@@ -285,6 +342,8 @@ internal fun VoiceFindOverlay(
             fontSize = 14.sp, color = ElderSubInk, textAlign = TextAlign.Center,
         )
         Spacer(Modifier.weight(1f))
+        BigActionButton(text = "用系统语音输入", fontTier = fontTier, onClick = launchSystemVoice)
+        Spacer(Modifier.height(10.dp))
         BigActionButton(text = "再说一次", fontTier = fontTier, onClick = { runId++ })
         Spacer(Modifier.height(10.dp))
         BigActionButton(text = "返回桌面", fontTier = fontTier, onClick = onBack)

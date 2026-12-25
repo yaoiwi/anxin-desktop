@@ -649,11 +649,11 @@ private fun HomeContent(
             .fillMaxSize()
             .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // v0.5.3：时钟区独占整行，操作按钮另起一行——避免按钮与时钟文字争宽、遮挡「点一下报时」
+        Column(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .fillMaxWidth()
                     // v0.4.1：点一下时钟语音报时（本地 TTS，不联网），参考乐龄桌面的语音辅助
                     .clickable(onClickLabel = "语音报时") {
                         ElderSpeech.speak(context, ElderSpeech.timeAnnouncement(now))
@@ -717,43 +717,49 @@ private fun HomeContent(
                     )
                 }
                 Text(
-                    text = "点一下报时",
+                    text = "🔊 点一下报时",
                     fontSize = 13.sp,
                     color = ElderSubInk,
                     maxLines = 1,
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ElderAccentFill)
-                    .clickable(onClickLabel = "语音找人") {
-                        if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-                            android.content.pm.PackageManager.PERMISSION_GRANTED
-                        ) onOpenVoice()
-                        else micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                    }
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("🎤 说话", fontSize = tierSp(17, fontTier), fontWeight = FontWeight.Bold, color = ElderOnAccent, maxLines = 1)
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ElderCard)
-                    .clickable(onClickLabel = "打开子女设置") {
-                        onRefreshTiles()
-                        context.startActivity(Intent(context, ElderSettingsActivity::class.java))
-                    }
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("子女设置", fontSize = tierSp(17, fontTier), fontWeight = FontWeight.Bold, color = ElderAccent, maxLines = 1)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ElderAccentFill)
+                        .clickable(onClickLabel = "语音找人") {
+                            if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                            ) onOpenVoice()
+                            else micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                        }
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("🎤 说话", fontSize = tierSp(18, fontTier), fontWeight = FontWeight.Bold, color = ElderOnAccent, maxLines = 1)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ElderCard)
+                        .clickable(onClickLabel = "打开子女设置") {
+                            onRefreshTiles()
+                            context.startActivity(Intent(context, ElderSettingsActivity::class.java))
+                        }
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("子女设置", fontSize = tierSp(18, fontTier), fontWeight = FontWeight.Bold, color = ElderAccent, maxLines = 1)
+                }
             }
         }
 
