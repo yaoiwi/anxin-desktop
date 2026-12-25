@@ -40,26 +40,36 @@ object ElderQrLauncher {
             Toast.makeText(context, "还没有安装${appName(key)}，请子女先安装", Toast.LENGTH_LONG).show()
             return false
         }
-        val service = WeChatCallAccessibilityService.instance
-            ?: return false
         val pkg = ElderQrUiLogic.packageOf(key) ?: return false
-        val uri = ElderQrUiLogic.directUri(key)
-        var opened = false
-        if (uri != null) {
-            try {
-                val intent = Intent(Intent.ACTION_VIEW, uri.toUri()).setPackage(pkg)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (intent.resolveActivity(context.packageManager) != null) {
-                    context.startActivity(intent)
-                    opened = true
-                }
-            } catch (_: Throwable) { /* 回落打开应用首页 */ }
+        val service = WeChatCallAccessibilityService.instance
+        // 无障碍没开时：支付宝两个入口仍可尝试 URL scheme 直达；微信扫一扫/收款码依赖无障碍点按，交回界面引导开启
+        if (service == null) {
+            if (!ElderQrUiLogic.canOpenWithoutAccessibility(key)) return false
+            if (openDirect(context, key, pkg)) {
+                Toast.makeText(context, "正在打开${ElderGuard.tileLabel(key) { it }}…", Toast.LENGTH_LONG).show()
+                return true
+            }
+            return false
         }
+        var opened = openDirect(context, key, pkg)
         if (!opened) {
             if (!openApp(context, key)) return false
         }
         service.startQr(key)
         Toast.makeText(context, "正在打开${ElderGuard.tileLabel(key) { it }}…", Toast.LENGTH_LONG).show()
         return true
+    }
+
+    /** 尝试用 URL scheme 直接打开；没有 scheme、未解析到或启动失败返回 false */
+    private fun openDirect(context: Context, key: String, pkg: String): Boolean {
+        val uri = ElderQrUiLogic.directUri(key) ?: return false
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, uri.toUri()).setPackage(pkg)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (intent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(intent)
+                true
+            } else false
+        } catch (_: Throwable) { false }
     }
 }

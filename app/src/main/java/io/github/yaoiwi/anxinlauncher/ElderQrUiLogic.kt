@@ -35,13 +35,13 @@ object ElderQrUiLogic {
     fun isReceiveQr(key: String): Boolean =
         key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR
 
-    /** 到达目标页的特征文案（出现即停手并提示老人） */
+    /** 到达目标页的特征文案（出现即停手并提示老人）；收款码故意不含付款码相关文案，避免停在收付款页把付款码当收款码 */
     fun doneMarkers(key: String): List<String> = when (key) {
-        ElderGuard.ACTION_WX_RECEIVE_QR -> listOf("二维码收款", "收款码", "向商家付款")
+        ElderGuard.ACTION_WX_RECEIVE_QR -> listOf("二维码收款")
         // 扫一扫页面独有的「取景框」提示；首页按钮也叫「扫一扫」，不能当到达标志
-        ElderGuard.ACTION_WX_SCAN -> listOf("将二维码/条码放入框内", "扫一扫二维码", "轻触照亮")
-        ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> listOf("二维码收款", "收款码", "向商家付钱")
-        ElderGuard.ACTION_ALIPAY_SCAN -> listOf("将二维码放入框内", "扫一扫二维码", "对准二维码")
+        ElderGuard.ACTION_WX_SCAN -> listOf("将二维码", "扫一扫二维码", "轻触照亮", "扫描二维码")
+        ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> listOf("二维码收款", "收钱码")
+        ElderGuard.ACTION_ALIPAY_SCAN -> listOf("将二维码", "扫一扫二维码", "对准二维码")
         else -> emptyList()
     }
 
@@ -55,8 +55,9 @@ object ElderQrUiLogic {
             else -> emptyList()
         }
         ElderGuard.ACTION_WX_SCAN -> when (phase) {
-            0 -> listOf("扫一扫")
-            1 -> listOf("+", "更多功能按钮", "附件按钮", "更多功能")
+            // v0.12.1：先找微信首页可能露出的「扫一扫」；没有就点右上角「+」，弹出菜单后再点「扫一扫」
+            0 -> listOf("扫一扫", "+", "更多功能按钮", "更多功能", "更多")
+            1 -> listOf("扫一扫")
             else -> emptyList()
         }
         ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> when (phase) {
@@ -86,6 +87,20 @@ object ElderQrUiLogic {
         val visible = visibleLabels.map { WeChatUiLogic.normalizeLabel(it) }.toSet()
         return candidates.firstOrNull { it in visible }
     }
+
+    /**
+     * 点完这一步后下一阶段编号：微信扫一扫点到「扫一扫」（无论首页还是「+」菜单里）即已到目标，
+     * 直接置为完成，避免再去找「+」；
+     */
+    fun phaseAfterClick(key: String, phase: Int, clickedLabel: String): Int {
+        val label = WeChatUiLogic.normalizeLabel(clickedLabel)
+        if (key == ElderGuard.ACTION_WX_SCAN && label == "扫一扫") return stepCount(key)
+        return phase + 1
+    }
+
+    /** 支付宝扫一扫/收款码有可靠的 URL scheme，可在无障碍未开启时直接打开；微信两个入口仍需无障碍点按 */
+    fun canOpenWithoutAccessibility(key: String): Boolean =
+        key == ElderGuard.ACTION_ALIPAY_SCAN || key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR
 
     /** 是否已经停在目标页（用于 scheme 直接打开成功时及时收手） */
     fun isAtTarget(key: String, texts: Collection<String>): Boolean {

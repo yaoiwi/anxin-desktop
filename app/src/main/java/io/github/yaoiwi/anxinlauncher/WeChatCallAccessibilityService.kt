@@ -113,6 +113,9 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         var lastClickSig: String = "",
         var sameClickCount: Int = 0,
         var leftPkgSince: Long = 0L,
+        var enteredPkg: Boolean = false,
+        var lastPermHintAt: Long = 0L,
+        var noStepLoggedPhase: Int = -1,
     )
 
     private val handler = Handler(Looper.getMainLooper())
@@ -284,6 +287,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         val pkg = ElderQrUiLogic.packageOf(key) ?: return
         val now = SystemClock.uptimeMillis()
         qrTask = QrTask(key = key, pkg = pkg, startedAt = now)
+        ElderLog.log(applicationContext, "QR", "开始扫码任务 key=$key 包名=$pkg")
         handler.postDelayed(qrTicker, FIRST_DELAY_MS)
     }
 
@@ -443,12 +447,15 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
      * 「正在打开聊天菜单…」却永远点不到菜单）。这里把所有微信应用窗口的根都返回，由 tick 合并遍历。
      * 返回 null 表示当前不在微信（其他应用 / 系统权限弹窗 / 桌面），由调用方按离开微信处理。
      */
-    private fun findWeChatRoots(): List<AccessibilityNodeInfo>? {
+    private fun findWeChatRoots(): List<AccessibilityNodeInfo>? = findAppRoots(WeChatCallLauncher.PKG)
+
+    /** v0.12.1：按包名找应用全部窗口（扫码入口也复用，微信「+」菜单是独立窗口，只看活动窗口会找不到「扫一扫」） */
+    private fun findAppRoots(targetPkg: String): List<AccessibilityNodeInfo>? {
         val active = rootInActiveWindow
         val activePkg = try { active?.packageName?.toString() } catch (_: Throwable) { null }
-        // 只有当前窗口是输入法（搜索键盘弹起）、本应用的提示浮层或拿不到包名时才回退找微信窗口；
-        // 若当前是系统权限弹窗 / 其他 App，则如实按「离开微信」处理，不在弹窗背后盲点。
-        if (activePkg != null && activePkg != WeChatCallLauncher.PKG &&
+        // 只有当前窗口是输入法（搜索键盘弹起）、本应用的提示浮层或拿不到包名时才回退找目标应用窗口；
+        // 若当前是系统权限弹窗 / 其他 App，则如实按「离开应用」处理，不在弹窗背后盲点。
+        if (activePkg != null && activePkg != targetPkg &&
             activePkg != packageName && !isImePackage(activePkg)
         ) return null
         val roots = ArrayList<AccessibilityNodeInfo>(4)
@@ -456,7 +463,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         fun addRoot(root: AccessibilityNodeInfo?) {
             if (root == null) return
             val pkg = try { root.packageName?.toString() } catch (_: Throwable) { null }
-            if (pkg != WeChatCallLauncher.PKG) return
+            if (pkg != targetPkg) return
             val windowId = try { root.windowId } catch (_: Throwable) { -1 }
             if (windowId != -1 && !seenWindowIds.add(windowId)) return
             if (windowId == -1 && roots.any { it === root }) return
@@ -487,21 +494,43 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
     /** v0.5.0：收款码/扫一扫步骤推进——只点正向入口，不碰支付确认/转账等按钮 */
     private fun tickQr(t: QrTask) {
         val now = SystemClock.uptimeMillis()
+        val appLabel = if (t.pkg == ElderQrUiLogic.WECHAT_PKG) "微信" else "支付宝"
         if (now - t.startedAt > QR_TIMEOUT_MS) {
             finish("自动打开超时，已停在当前页面，请按屏幕提示手动操作")
             return
         }
-        val root = rootInActiveWindow ?: return
-        if (root.packageName?.toString() != t.pkg) {
+        val roots = findAppRoots(t.pkg)
+        if (roots == null) {
+            val activePkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
+            // 首次开扫一扫会弹系统相机权限：提示点「允许」并继续等，不误判成离开应用
+            if (WeChatUiLogic.isPermissionDialogPackage(activePkg)) {
+                t.leftPkgSince = 0L
+                if (now - t.lastPermHintAt >= 4_000L) {
+                    t.lastPermHintAt = now
+                    hint("${appLabel}需要相机权限，请在弹窗里点「允许」", 4_000L)
+                    ElderLog.log(applicationContext, "QR", "等待系统权限弹窗 active=$activePkg key=${t.key}")
+                }
+                return
+            }
+            if (!t.enteredPkg) {
+                // 冷启动微信/支付宝可能要好几秒，给足 12 秒，避免还没进应用就取消
+                if (now - t.startedAt > QR_ENTER_TIMEOUT_MS) finish("没能打开${appLabel}，请点磁贴重试")
+                return
+            }
             if (t.leftPkgSince == 0L) t.leftPkgSince = now
-            else if (now - t.leftPkgSince > LEAVE_CANCEL_MS) finish("已离开应用，自动操作已取消")
+            else if (now - t.leftPkgSince > LEAVE_CANCEL_MS) finish("已离开${appLabel}，自动操作已取消")
             return
+        }
+        if (!t.enteredPkg) {
+            t.enteredPkg = true
+            ElderLog.log(applicationContext, "QR", "进入${appLabel} +${now - t.startedAt}ms key=${t.key} 窗口=${roots.size}")
         }
         t.leftPkgSince = 0L
 
         val nodes = ArrayList<AccessibilityNodeInfo>(256)
         try {
-            collectNodes(root, nodes, 0)
+            // v0.12.1：合并应用全部窗口；微信「+」弹出菜单是独立窗口，只看活动窗口读不到里面的「扫一扫」
+            for (r in roots) collectNodes(r, nodes, 0)
             val labels = HashSet<String>()
             val texts = ArrayList<String>(nodes.size * 2)
             for (n in nodes) {
@@ -529,13 +558,17 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                     t.sameClickCount = if (sig == t.lastClickSig) t.sameClickCount + 1 else 1
                     t.lastClickSig = sig
                     if (t.sameClickCount >= 3) {
-                        finish("没能自动打开「${step}」，请在${if (t.pkg == ElderQrUiLogic.WECHAT_PKG) "微信" else "支付宝"}里手动点一下")
+                        finish("没能自动打开「${step}」，请在${appLabel}里手动点一下")
                         return
                     }
                     if (clickNodeOrParent(target)) {
                         t.lastClickAt = now
-                        t.phase++
+                        t.phase = ElderQrUiLogic.phaseAfterClick(t.key, t.phase, step)
                         t.phaseStartedAt = now
+                        ElderLog.log(
+                            applicationContext, "QR",
+                            "点「${step}」成功 → 阶段${t.phase}/${ElderQrUiLogic.stepCount(t.key)} key=${t.key}",
+                        )
                         if (t.phase >= ElderQrUiLogic.stepCount(t.key)) {
                             handler.postDelayed({
                                 if (qrTask === t) finish(ElderQrUiLogic.successMessage(t.key))
@@ -546,10 +579,15 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                 }
                 return
             }
-            // 微信首页若没有「扫一扫」入口，稍等后尝试点「+」展开附件面板
-            if (t.key == ElderGuard.ACTION_WX_SCAN && t.phase == 0 && now - t.phaseStartedAt > 2_000L) {
-                t.phase = 1
-                t.phaseStartedAt = now
+            // 找不到当前步骤：记一次诊断，方便从运行日志看当时界面有哪些文案
+            if (t.noStepLoggedPhase != t.phase && now - t.phaseStartedAt > 2_500L) {
+                t.noStepLoggedPhase = t.phase
+                val sample = texts.asSequence().map { it.replace("\n", " ").take(18) }.distinct().take(24).joinToString("|")
+                ElderLog.log(
+                    applicationContext, "QR",
+                    "未找到阶段${t.phase}候选(${ElderQrUiLogic.stepCandidates(t.key, t.phase).joinToString("/")}) " +
+                        "窗口=${roots.size} 文案=[$sample] key=${t.key}",
+                )
             }
         } finally {
             @Suppress("DEPRECATION")
@@ -1331,7 +1369,9 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         /** v0.7.4：参考奶奶的家 500ms 看门狗节奏，缩短微信界面变化后的等待 */
         private const val TICK_MS = 500L
         private const val TIMEOUT_MS = 45_000L
-        private const val QR_TIMEOUT_MS = 25_000L
+        private const val QR_TIMEOUT_MS = 30_000L
+        /** v0.12.1：冷启动微信/支付宝的等待时间；期间没进入应用不判成「已离开」 */
+        private const val QR_ENTER_TIMEOUT_MS = 12_000L
         private const val LEAVE_CANCEL_MS = 4_000L
         private const val PHASE_FIND_CONTACT = 0
         private const val PHASE_MENU = 1
