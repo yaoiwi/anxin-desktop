@@ -41,7 +41,7 @@ class ElderBackupTest {
             labels = mapOf("com.tencent.mm" to "微信", ElderGuard.ACTION_INFO to "我的信息卡"),
             infoCard = ElderInfoCard(name = "王秀兰", address = "北京市朝阳区幸福小区", bloodType = "A 型"),
             family = listOf(FamilyContact(id = "f1", name = "大女儿", phone = "13800138000", wechatName = "女儿")),
-            prefs = ElderBackup.PrefsSnapshot(fontTier = 2, darkMode = true, directDial = true),
+            prefs = ElderBackup.PrefsSnapshot(fontTier = 2, darkModeMode = ElderGuard.DARK_MODE_DARK, directDial = true),
         )
         val parsed = ElderBackup.parse(ElderBackup.build(data, "2026-12-25 15:00").toString())
         assertTrue(parsed != null)
@@ -51,7 +51,7 @@ class ElderBackupTest {
         assertEquals(1, parsed.family.size)
         assertEquals("13800138000", parsed.family[0].phone)
         assertEquals(2, parsed.prefs.fontTier)
-        assertTrue(parsed.prefs.darkMode)
+        assertEquals(ElderGuard.DARK_MODE_DARK, parsed.prefs.darkModeMode)
         assertTrue(parsed.prefs.directDial)
         // v0.4.3：磁贴主题随备份往返
         assertEquals(1, parsed.prefs.homeStyle)
@@ -96,7 +96,7 @@ class ElderBackupTest {
                 FamilyContact(id = "b", name = "无效", phone = "abc"),   // 非法号码 -> 丢弃
                 FamilyContact(id = "c", name = "重复", phone = "13800138000"), // 同号去重
             ),
-            prefs = ElderBackup.PrefsSnapshot(fontTier = 9, darkMode = false, directDial = false), // 字号越界钳制
+            prefs = ElderBackup.PrefsSnapshot(fontTier = 9, darkModeMode = ElderGuard.DARK_MODE_LIGHT, directDial = false), // 字号越界钳制
         )
         val parsed = ElderBackup.parse(ElderBackup.build(data, "2026-12-25").toString())
         assertTrue(parsed != null)

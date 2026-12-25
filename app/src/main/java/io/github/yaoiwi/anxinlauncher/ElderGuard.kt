@@ -349,6 +349,48 @@ object ElderGuard {
         candidates: List<Pair<String, String>>, selfPkg: String
     ): Pair<String, String>? =
         candidates.firstOrNull { it.first.isNotBlank() && it.first != selfPkg && it.second.isNotBlank() }
+
+    // —— v0.11.0：深色模式三态（跟随系统 / 浅色 / 深色）——
+
+    const val DARK_MODE_SYSTEM = "system"
+    const val DARK_MODE_LIGHT = "light"
+    const val DARK_MODE_DARK = "dark"
+
+    /** 规范化深色模式值：空值或未知值一律回落「跟随系统」（纯函数） */
+    fun normalizeDarkMode(raw: String?): String = when (raw?.trim()?.lowercase()) {
+        DARK_MODE_LIGHT -> DARK_MODE_LIGHT
+        DARK_MODE_DARK -> DARK_MODE_DARK
+        else -> DARK_MODE_SYSTEM
+    }
+
+    /** 按设置与系统当前深浅色解析最终是否使用深色主题（纯函数） */
+    fun isDarkTheme(mode: String?, systemDark: Boolean): Boolean = when (normalizeDarkMode(mode)) {
+        DARK_MODE_DARK -> true
+        DARK_MODE_LIGHT -> false
+        else -> systemDark
+    }
+
+    /** 深色模式选项名：跟随系统 / 浅色 / 深色 */
+    fun darkModeLabel(mode: String?): String = when (normalizeDarkMode(mode)) {
+        DARK_MODE_LIGHT -> "浅色"
+        DARK_MODE_DARK -> "深色"
+        else -> "跟随系统"
+    }
+
+    /** 设置页显示用：跟随系统时带上当前实际生效的深浅色，如「跟随系统（当前深色）」 */
+    fun darkModeSummary(mode: String?, systemDark: Boolean): String {
+        val m = normalizeDarkMode(mode)
+        return if (m == DARK_MODE_SYSTEM) {
+            "跟随系统（当前${if (systemDark) "深色" else "浅色"}）"
+        } else darkModeLabel(m)
+    }
+
+    /** 旧版只有布尔深色开关（elderDarkMode）：迁移时明确开/关过的沿用，没设过默认跟随系统 */
+    fun migrateLegacyDarkMode(hasLegacy: Boolean, legacyValue: Boolean): String = when {
+        !hasLegacy -> DARK_MODE_SYSTEM
+        legacyValue -> DARK_MODE_DARK
+        else -> DARK_MODE_LIGHT
+    }
 }
 
 /** PIN 本地存储（SharedPreferences），与 ElderGuard 的纯函数配合 */
@@ -364,10 +406,25 @@ class ElderPrefs(context: Context) {
         get() = sp.getInt("elderFontTier", 0).coerceIn(0, 2)
         set(v) { sp.edit { putInt("elderFontTier", v.coerceIn(0, 2)) } }
 
-    /** 深色模式：true 时桌面、家人页、求助页、子女设置与 PIN 页一并切换；默认关闭，避免老人一装上就是暗底 */
-    var darkMode: Boolean
-        get() = sp.getBoolean("elderDarkMode", false)
-        set(v) { sp.edit { putBoolean("elderDarkMode", v) } }
+    /**
+     * v0.11.0：深色模式三态：system 跟随系统 / light 浅色 / dark 深色。默认跟随系统。
+     * 旧版布尔键 elderDarkMode 读取时自动迁移：明确开/关过的沿用，没设过默认跟随系统。
+     */
+    var darkThemeMode: String
+        get() {
+            val saved = sp.getString("elderDarkModeMode", null)
+            if (saved != null) return ElderGuard.normalizeDarkMode(saved)
+            return ElderGuard.migrateLegacyDarkMode(
+                hasLegacy = sp.contains("elderDarkMode"),
+                legacyValue = sp.getBoolean("elderDarkMode", false),
+            )
+        }
+        set(v) {
+            sp.edit {
+                putString("elderDarkModeMode", ElderGuard.normalizeDarkMode(v))
+                remove("elderDarkMode")
+            }
+        }
 
     /** 一键直拨：默认 false（打开系统拨号盘并预填号码，老人再按绿色拨号键）；true 时请求 CALL_PHONE 后直接呼出 */
     var directDial: Boolean

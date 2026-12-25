@@ -16,15 +16,16 @@ import org.json.JSONObject
  */
 object ElderBackup {
     const val BACKUP_TYPE = "anxin-elder-backup"
-    /** v4（0.8.0）起包含家人头像 base64；旧备份缺字段回落默认，仍可导入 */
-    const val BACKUP_VERSION = 4
+    /** v5（0.11.0）起深色模式支持「跟随系统」；旧备份缺字段回落旧布尔值，仍可导入 */
+    const val BACKUP_VERSION = 5
     /** 单张头像 base64 上限（与 FamilyAvatars.MAX_B64_CHARS 对齐，纯逻辑层防坏备份） */
     const val MAX_AVATAR_B64_CHARS = 940_000
 
     /** 随备份一起恢复的界面偏好（不含 PIN） */
     data class PrefsSnapshot(
         val fontTier: Int = 0,
-        val darkMode: Boolean = false,
+        /** v0.11.0：深色模式 system / light / dark；旧备份没有此字段时按 darkMode 布尔转换 */
+        val darkModeMode: String = ElderGuard.DARK_MODE_SYSTEM,
         val directDial: Boolean = false,
         val wxAutoAnswer: Boolean = false,
         /** v0.4.3：磁贴主题 0 简约卡片 / 1 Windows 磁贴 / 2 大字单列；旧备份缺字段回落 1 */
@@ -62,7 +63,12 @@ object ElderBackup {
                 "prefs",
                 JSONObject()
                     .put("fontTier", data.prefs.fontTier)
-                    .put("darkMode", data.prefs.darkMode)
+                    // 旧版 App 只认 darkMode 布尔：明确深色时为 true，其余 false；新版读 darkModeMode
+                    .put(
+                        "darkMode",
+                        ElderGuard.normalizeDarkMode(data.prefs.darkModeMode) == ElderGuard.DARK_MODE_DARK,
+                    )
+                    .put("darkModeMode", ElderGuard.normalizeDarkMode(data.prefs.darkModeMode))
                     .put("directDial", data.prefs.directDial)
                     .put("wxAutoAnswer", data.prefs.wxAutoAnswer)
                     .put("homeStyle", data.prefs.homeStyle)
@@ -97,9 +103,15 @@ object ElderBackup {
             val o = JSONObject(text)
             if (o.optString("type") != BACKUP_TYPE) return null
             val prefsObj = o.optJSONObject("prefs") ?: JSONObject()
+            // v0.11.0：优先读三态字段；旧备份只有 darkMode 布尔，true→深色、false→浅色
+            val darkModeMode = if (prefsObj.has("darkModeMode")) {
+                ElderGuard.normalizeDarkMode(prefsObj.optString("darkModeMode", ""))
+            } else if (prefsObj.has("darkMode")) {
+                if (prefsObj.optBoolean("darkMode", false)) ElderGuard.DARK_MODE_DARK else ElderGuard.DARK_MODE_LIGHT
+            } else ElderGuard.DARK_MODE_SYSTEM
             val prefs = PrefsSnapshot(
                 fontTier = prefsObj.optInt("fontTier", 0).coerceIn(0, 2),
-                darkMode = prefsObj.optBoolean("darkMode", false),
+                darkModeMode = darkModeMode,
                 directDial = prefsObj.optBoolean("directDial", false),
                 wxAutoAnswer = prefsObj.optBoolean("wxAutoAnswer", false),
                 homeStyle = prefsObj.optInt("homeStyle", 1).coerceIn(0, 2),

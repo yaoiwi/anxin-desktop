@@ -5,6 +5,7 @@ import androidx.core.graphics.drawable.toDrawable
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import androidx.activity.ComponentActivity
@@ -17,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import io.github.yaoiwi.anxinlauncher.ElderGuard
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -40,6 +42,14 @@ fun ComponentActivity.enableElderEdgeToEdge(dark: Boolean = false) {
     )
 }
 
+/** 当前系统是否处于深色模式（v0.11.0：「跟随系统」用，不依赖 Activity 重建也能判断） */
+fun Context.isSystemDarkMode(): Boolean =
+    (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+/** v0.11.0：按「跟随系统 / 浅色 / 深色」设置解析当前是否深色 */
+fun Context.resolveElderDark(mode: String): Boolean =
+    ElderGuard.isDarkTheme(mode, isSystemDarkMode())
+
 /**
  * 安心桌面统一主题：同时提供语义色板（LocalElderPalette）与 Miuix 配色（组件/弹窗用）。
  * 长辈桌面、子女设置、PIN 门和弹窗都必须包在这一层里，深色模式才会整页一致。
@@ -51,9 +61,12 @@ fun ElderTheme(dark: Boolean, content: @Composable () -> Unit) {
         ThemeController(colorSchemeMode = if (dark) ColorSchemeMode.Dark else ColorSchemeMode.Light)
     }
     val view = LocalView.current
-    // 切换深浅色时同步系统栏图标：深色背景用浅色图标，浅色背景用深色图标
+    // 切换深浅色时同步系统栏图标与窗口底色：深色背景用浅色图标，浅色背景用深色图标
     SideEffect {
         val window = view.context.findActivity()?.window ?: return@SideEffect
+        window.setBackgroundDrawable(
+            (if (dark) DarkElderPalette else LightElderPalette).bg.toArgb().toDrawable()
+        )
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark

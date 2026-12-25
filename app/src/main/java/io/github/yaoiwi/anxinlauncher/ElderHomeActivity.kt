@@ -3,9 +3,11 @@ package io.github.yaoiwi.anxinlauncher
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.mutableStateOf
 import io.github.yaoiwi.anxinlauncher.ui.ElderHomeScreen
 import io.github.yaoiwi.anxinlauncher.ui.enableElderEdgeToEdge
+import io.github.yaoiwi.anxinlauncher.ui.resolveElderDark
 
 /**
  * 长辈桌面入口（Launcher）：与 ElderSettingsActivity（子女设置）分开的两个 Activity。
@@ -18,7 +20,8 @@ class ElderHomeActivity : ComponentActivity() {
     private val tileLabels = mutableStateOf<Map<String, String>>(emptyMap())
     private val tileColors = mutableStateOf<Map<String, Int>>(emptyMap())
     private val fontTier = mutableStateOf(0)
-    private val darkMode = mutableStateOf(false)
+    /** v0.11.0：深色模式设置（system 跟随系统 / light 浅色 / dark 深色） */
+    private val darkThemeMode = mutableStateOf(ElderGuard.DARK_MODE_SYSTEM)
     /** v0.4.3：磁贴主题（0 简约卡片 / 1 Windows 磁贴），子女设置切换后回到桌面即生效 */
     private val homeStyle = mutableStateOf(1)
 
@@ -28,15 +31,16 @@ class ElderHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ElderLog.init(applicationContext)
-        enableElderEdgeToEdge(ElderPrefs(this).darkMode)
+        enableElderEdgeToEdge(resolveElderDark(ElderPrefs(this).darkThemeMode))
         reload()
         setContent {
+            val systemDark = isSystemInDarkTheme()
             ElderHomeScreen(
                 configuredTiles = tiles.value,
                 tileLabels = tileLabels.value,
                 tileColors = tileColors.value,
                 fontTier = fontTier.value,
-                darkMode = darkMode.value,
+                darkMode = ElderGuard.isDarkTheme(darkThemeMode.value, systemDark),
                 homeStyle = homeStyle.value,
                 refreshTick = refreshTick.value,
                 onRefreshTiles = { reload() },
@@ -61,7 +65,7 @@ class ElderHomeActivity : ComponentActivity() {
         tileColors.value = snapshot.colors
         val prefs = ElderPrefs(this)
         fontTier.value = prefs.fontTier
-        darkMode.value = prefs.darkMode
+        darkThemeMode.value = prefs.darkThemeMode
         homeStyle.value = prefs.homeStyle
         refreshTick.value += 1
     }

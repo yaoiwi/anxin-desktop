@@ -139,8 +139,9 @@ private fun openDefaultHomeSettings(
  */
 @Composable
 fun ElderSettingsScreen(
-    darkMode: Boolean,
-    onDarkModeChange: (Boolean) -> Unit,
+    darkThemeMode: String,
+    systemDark: Boolean,
+    onDarkModeChange: (String) -> Unit,
     initialPanel: String? = null,
 ) {
     val context = LocalContext.current
@@ -387,7 +388,7 @@ fun ElderSettingsScreen(
                 } catch (_: Throwable) { emptyMap() },
                 prefs = ElderBackup.PrefsSnapshot(
                     fontTier = ElderFontTier.clamp(fontTier),
-                    darkMode = darkMode,
+                    darkModeMode = prefs.darkThemeMode,
                     directDial = prefs.directDial,
                     wxAutoAnswer = prefs.wxAutoAnswer,
                     homeStyle = homeStyle,
@@ -877,7 +878,7 @@ fun ElderSettingsScreen(
                 Text("界面颜色", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "当前：${if (darkMode) "深色" else "浅色"}。只影响安心桌面、家人页、求助页、子女设置和 PIN 验证页，不改系统主题。",
+                    "当前：${ElderGuard.darkModeSummary(darkThemeMode, systemDark)}。跟随系统时会随手机深色模式自动切换，也可手动固定浅色或深色；只影响安心桌面、家人页、求助页、子女设置和 PIN 验证页，不改系统主题。",
                     fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -885,22 +886,27 @@ fun ElderSettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf(false to "浅色", true to "深色").forEach { (dark, label) ->
-                        val selected = dark == darkMode
+                    listOf(
+                        ElderGuard.DARK_MODE_SYSTEM to "跟随系统",
+                        ElderGuard.DARK_MODE_LIGHT to "浅色",
+                        ElderGuard.DARK_MODE_DARK to "深色",
+                    ).forEach { (mode, label) ->
+                        val selected = ElderGuard.normalizeDarkMode(darkThemeMode) == mode
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(if (selected) SettingsAccentFill else SettingsSegmentOff)
-                                .clickable(enabled = !selected) { onDarkModeChange(dark) },
+                                .clickable(enabled = !selected) { onDarkModeChange(mode) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = if (selected) "$label ✓" else label,
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (selected) SettingsOnAccent else SettingsInk,
+                                maxLines = 1,
                             )
                         }
                     }
@@ -1296,7 +1302,7 @@ fun ElderSettingsScreen(
                             directDial = data.prefs.directDial && context.checkSelfPermission(
                                 android.Manifest.permission.CALL_PHONE
                             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                            if (data.prefs.darkMode != darkMode) onDarkModeChange(data.prefs.darkMode)
+                            if (data.prefs.darkModeMode != prefs.darkThemeMode) onDarkModeChange(data.prefs.darkModeMode)
                             toast(context, "已恢复备份：${saved.tiles.size} 张卡片、${data.family.size} 位家人")
                         } catch (_: Throwable) {
                             toast(context, "恢复失败，请重试")
