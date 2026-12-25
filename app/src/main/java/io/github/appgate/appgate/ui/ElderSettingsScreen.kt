@@ -1,0 +1,316 @@
+package io.github.appgate.appgate.ui
+
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.appgate.appgate.BuildConfig
+import io.github.appgate.appgate.Config
+import io.github.appgate.appgate.ElderGuard
+import io.github.appgate.appgate.ElderHomeActivity
+import io.github.appgate.appgate.ElderPrefs
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeController
+import java.io.File
+
+private val SettingsBg = Color(0xFFF4F5F7)
+private val SettingsInk = Color(0xFF111111)
+private val SettingsSubInk = Color(0xFF2B2F36)
+private val SettingsAccent = Color(0xFF1565C0)
+private val SettingsDivider = Color(0xFFE6E8EC)
+private val SettingsHintBg = Color(0xFFE8F1FB)
+
+private fun loadTiles(context: Context): List<String> = try {
+    val f = File(context.filesDir, "config.json")
+    if (f.exists()) Config.fromJson(f.readText()).elderTiles else ElderGuard.DEFAULT_TILES
+} catch (_: Exception) { ElderGuard.DEFAULT_TILES }
+
+private fun persistTiles(context: Context, tiles: List<String>) {
+    try {
+        val f = File(context.filesDir, "config.json")
+        val cfg = if (f.exists()) Config.fromJson(f.readText()) else Config()
+        cfg.elderTiles = tiles.toMutableList()
+        f.writeText(cfg.toJson().toString())
+    } catch (_: Exception) { /* 写入失败不阻塞界面，下次保存再试 */ }
+}
+
+private fun toast(context: Context, msg: String) {
+    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+}
+
+private fun openDefaultHomeSettings(
+    context: Context,
+    launcher: androidx.activity.result.ActivityResultLauncher<Intent>,
+) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        try {
+            val rm = context.getSystemService(RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                launcher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                return
+            }
+        } catch (_: Throwable) { /* 回落到系统设置页 */ }
+    }
+    try {
+        context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+    } catch (_: Throwable) {
+        context.startActivity(Intent(Settings.ACTION_SETTINGS))
+    }
+}
+
+/**
+ * 「安心桌面」子女设置页：只做长辈桌面相关配置（默认桌面 / 磁贴 / PIN）。
+ * 与防护版「安心守护」完全解耦：本页不涉及 root、LSPosed、hosts、拦截开关。
+ */
+@Composable
+fun ElderSettingsScreen() {
+    val context = LocalContext.current
+    val prefs = remember { ElderPrefs(context) }
+    var pinEnabled by remember { mutableStateOf(prefs.pinEnabled && prefs.hasPin) }
+    var showPinEdit by remember { mutableStateOf(false) }
+    var showTiles by remember { mutableStateOf(false) }
+    var tiles by remember { mutableStateOf(loadTiles(context)) }
+
+    val roleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        toast(context, "若未切换成功，可到系统「默认应用 → 桌面」里选择「安心桌面」")
+    }
+
+    MiuixTheme(controller = remember { ThemeController(colorSchemeMode = ColorSchemeMode.Light) }) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SettingsBg)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+        ) {
+            Text("安心桌面 · 子女设置", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = SettingsInk)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "独立长辈桌面：无 root 可用、不联网、不申请多余权限。",
+                fontSize = 14.sp, color = SettingsSubInk,
+            )
+            Spacer(Modifier.height(14.dp))
+
+            // 未开启 PIN 时给出提醒（默认不强制，避免第一次打开就被挡）
+            if (!pinEnabled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(SettingsHintBg)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Column {
+                        Text(
+                            "还没开启 PIN 保护",
+                            fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "建议设置一个 4~8 位数字密码，防止老人误改磁贴或误退桌面。",
+                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        AppButton(text = "设置 PIN 并开启保护", onClick = { showPinEdit = true })
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+
+            // —— 桌面 ——
+            Text("桌面", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                    ActionRow(
+                        title = "设为默认桌面",
+                        summary = "设为系统默认桌面后，按 Home 键就进入长辈桌面",
+                        onClick = { openDefaultHomeSettings(context, roleLauncher) },
+                    )
+                    SectionDivider()
+                    ActionRow(
+                        title = "预览长辈桌面",
+                        summary = "先看看长辈看到的界面长什么样",
+                        onClick = { context.startActivity(Intent(context, ElderHomeActivity::class.java)) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+
+            // —— 磁贴 ——
+            Text("桌面磁贴", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                    ActionRow(
+                        title = "管理桌面磁贴",
+                        summary = "当前 ${tiles.size} 个（最多 ${ElderGuard.MAX_TILES} 个），位置固定，可调顺序",
+                        onClick = { showTiles = true },
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+
+            // —— PIN ——
+            Text("子女设置 PIN 保护", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (pinEnabled) "PIN 保护：已开启" else "PIN 保护：未开启",
+                                fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                if (pinEnabled) "进本设置页需先输密码；5 分钟内免重复输，连错 5 次锁定 1 分钟"
+                                else "开启后防止老人误改设置；长辈桌面与「返回原桌面」永不受影响",
+                                fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                            )
+                        }
+                        Spacer(Modifier.padding(start = 8.dp))
+                        if (pinEnabled) {
+                            AppButton(text = "关闭", onClick = {
+                                prefs.pinEnabled = false
+                                pinEnabled = false
+                                toast(context, "已关闭 PIN 保护（密码保留，随时可再开）")
+                            })
+                        } else {
+                            AppButton(text = "开启", onClick = {
+                                if (prefs.hasPin) {
+                                    prefs.pinEnabled = true
+                                    pinEnabled = true
+                                    toast(context, "已开启 PIN 保护")
+                                } else {
+                                    showPinEdit = true
+                                }
+                            })
+                        }
+                    }
+                    SectionDivider()
+                    ActionRow(
+                        title = "设置 / 修改 PIN 密码",
+                        summary = if (prefs.hasPin) "已设置（4~8 位数字）；修改后下次进设置生效"
+                        else "未设置密码（4~8 位数字）",
+                        onClick = { showPinEdit = true },
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+
+            // —— 配套防护说明（只说明，不提供开关） ——
+            Text("配套防护（可选）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
+            Spacer(Modifier.height(6.dp))
+            AppCard {
+                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Text(
+                        "本 App 只负责「入口层」：大磁贴、位置固定、防误改。",
+                        fontSize = 15.sp, lineHeight = 22.sp, color = SettingsInk,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "应用内的防诱导（摇一摇、跳商店、跨 App 跳转、后台关联启动、未知来源安装拦截、hosts 广告域名过滤）在配套 App「安心守护」（原 AppGate）里，需 root + LSPosed。两者独立安装、互不依赖；只想换桌面时不需要装它。",
+                        fontSize = 13.sp, lineHeight = 20.sp, color = SettingsSubInk,
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+
+            Text(
+                "安心桌面 v${BuildConfig.VERSION_NAME} · GPL-3.0 开源 · 纯本地运行，不联网、无 root 依赖",
+                fontSize = 12.sp, color = SettingsSubInk,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+
+    if (showPinEdit) {
+        ElderPinEditDialog(
+            onSaved = {
+                pinEnabled = true
+                toast(context, "PIN 已保存并开启保护")
+            },
+            onDismiss = { showPinEdit = false },
+        )
+    }
+    if (showTiles) {
+        ElderTilesDialog(
+            initialTiles = tiles,
+            onSave = { newTiles ->
+                persistTiles(context, newTiles)
+                tiles = newTiles
+                toast(context, "磁贴已保存，回到长辈桌面即生效")
+            },
+            onDismiss = { showTiles = false },
+        )
+    }
+}
+
+@Composable
+private fun ActionRow(title: String, summary: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+            Spacer(Modifier.height(3.dp))
+            Text(summary, fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk)
+        }
+        Spacer(Modifier.padding(start = 8.dp))
+        Text("›", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = SettingsAccent)
+    }
+}
+
+@Composable
+private fun SectionDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .height(1.dp)
+            .background(SettingsDivider),
+    )
+}

@@ -1,0 +1,25 @@
+# 签名密钥 —— 绝不进仓库
+*.jks
+*.keystore
+keystore.properties
+
+# 构建产物
+build/
+.gradle/
+.cxx/
+local.properties
+gradle/wrapper/gradle-wrapper.jar.bak
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 产物
+*.apk
+*.aab
+*.apk.idsig
