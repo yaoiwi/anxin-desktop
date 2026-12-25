@@ -247,7 +247,7 @@ fun ElderSettingsScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "建议设置一个 4~8 位数字密码，防止老人误改磁贴或误退桌面。",
+                        "设置一个 4~8 位数字密码，进入设置页时需先验证。",
                         fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                     )
                     Spacer(Modifier.height(10.dp))
@@ -529,8 +529,8 @@ fun ElderSettingsScreen(
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            if (pinEnabled) "进本设置页需先输密码；5 分钟内免重复输，连错 5 次锁定 1 分钟"
-                            else "开启后防止老人误改设置；长辈桌面本身不设密码，老人正常使用不受影响",
+                            if (pinEnabled) "进入本设置页需先输入密码；5 分钟内免重复输"
+                            else "设置 4~8 位数字密码，开启后进入本设置页需先验证",
                             fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                         )
                     }
@@ -584,24 +584,6 @@ fun ElderSettingsScreen(
                     onClick = {
                         importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
                     },
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        // —— 配套防护说明（只说明，不提供开关） ——
-        Text("配套防护（可选）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
-        Spacer(Modifier.height(6.dp))
-        AppCard {
-            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                Text(
-                    "本 App 只负责「入口层」：大磁贴、位置固定、防误改。",
-                    fontSize = 15.sp, lineHeight = 22.sp, color = SettingsInk,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "应用内的防诱导（摇一摇、跳商店、跨 App 跳转、后台关联启动、未知来源安装拦截、hosts 广告域名过滤）在配套 App「安心守护」（原 AppGate）里，需 root + LSPosed。两者独立安装、互不依赖；只想换桌面时不需要装它。",
-                    fontSize = 13.sp, lineHeight = 20.sp, color = SettingsSubInk,
                 )
             }
         }

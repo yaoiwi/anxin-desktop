@@ -33,12 +33,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -73,6 +73,8 @@ import io.github.appgate.appgate.ElderFamilyStore
 import io.github.appgate.appgate.ElderGuard
 import io.github.appgate.appgate.ElderInfoCardStore
 import io.github.appgate.appgate.ElderLunar
+import io.github.appgate.appgate.ElderMeds
+import io.github.appgate.appgate.ElderMedsStore
 import io.github.appgate.appgate.ElderSettingsActivity
 import io.github.appgate.appgate.ElderSpeech
 import io.github.appgate.appgate.ElderTileStore
@@ -374,6 +376,25 @@ private fun HomeContent(
         }
     }
 
+    // v0.4.2 动态磁贴信息：家人数量、信息卡姓名、下次吃药时间（全部本地读取，不联网；
+    // refreshTick 与时钟 tick 变化时重算，从吃药提醒页回来/改配置后立即更新）
+    val familyList = remember(refreshTick) { ElderFamilyStore(context).load() }
+    val infoCardName = remember(refreshTick) { ElderInfoCardStore(context).load().name }
+    val medsAll = remember(refreshTick) { ElderMedsStore(context).load() }
+    val nextMedLine = remember(medsAll, now) {
+        if (medsAll.isEmpty()) {
+            null
+        } else {
+            val dateKey = java.time.LocalDate.now().toString()
+            val taken = ElderMedsStore(context).takenToday(dateKey)
+            val pending = medsAll.filter { it.id !in taken }
+            when (val m = pending.minByOrNull { ElderMeds.nextFireAt(it.time, now) ?: Long.MAX_VALUE }) {
+                null -> "今日药已服完"
+                else -> "下次吃药 ${m.time} ${m.name}"
+            }
+        }
+    }
+
     // 「找联系人」磁贴：调起系统通讯录选择器挑号码（免 READ_CONTACTS），返回后按当前设置拨号
     val contactPickLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -497,6 +518,16 @@ private fun HomeContent(
                     color = ElderSubInk,
                     maxLines = 1,
                 )
+                // v0.4.2 动态信息：配了药就常驻显示下一次吃药时间，不用点开就知道
+                if (nextMedLine != null) {
+                    Text(
+                        text = nextMedLine,
+                        fontSize = (dateSize * 0.72f).sp,
+                        fontWeight = FontWeight.Medium,
+                        color = ElderAccent,
+                        maxLines = 1,
+                    )
+                }
                 Text(
                     text = "点一下报时",
                     fontSize = 13.sp,
@@ -528,10 +559,16 @@ private fun HomeContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            items(tiles, key = { it }) { key ->
+            // v0.4.2 Windows Phone 磁贴风：第一张做跨两列的宽「主磁贴」，其余为方磁贴（大小混排）
+            itemsIndexed(tiles, key = { _, key -> key }, span = { index, _ ->
+                GridItemSpan(if (index == 0 && tiles.size > 1) maxLineSpan else 1)
+            }) { index, key ->
                 ElderTileCard(
                     tileKey = key,
                     label = elderCardLabel(context, key, tileLabels),
+                    wide = index == 0 && tiles.size > 1,
+                    sub = tileSubInfo(key, familyList, infoCardName),
+                    avatar = tileAvatarContact(key, familyList),
                     fontTier = fontTier,
                     onClick = { handleTile(key) },
                     onLongClick = { onEditCard(key) },
@@ -725,64 +762,115 @@ private fun SosHoldButton(
     }
 }
 
+/** 磁贴动态副标题：家人数量 / 信息卡姓名 / 快捷拨号 / 微信方式（纯函数，无状态） */
+private fun tileSubInfo(key: String, family: List<FamilyContact>, infoName: String): String? = when {
+    key == ElderGuard.ACTION_FAMILY -> if (family.isEmpty()) "还没有家人" else "共 ${family.size} 位家人"
+    key == ElderGuard.ACTION_INFO -> if (infoName.isBlank()) "还没填写信息" else infoName
+    ElderGuard.callPersonPhone(key) != null -> "快捷拨号"
+    ElderGuard.wxPersonTarget(key) != null ->
+        if (ElderGuard.wxPersonTarget(key)!!.first) "微信语音" else "微信视频"
+    else -> null
+}
+
+/** 绑定了具体家人的微信磁贴直接显示头像（动态磁贴的一部分） */
+private fun tileAvatarContact(key: String, family: List<FamilyContact>): FamilyContact? =
+    ElderGuard.wxPersonTarget(key)?.let { target ->
+        family.firstOrNull { it.id == target.second }
+    }
+
+/** 磁贴左上角的引导元素：家人头像 > 动作徽标大字 > 应用图标 */
+@Composable
+private fun TileLead(tileKey: String, avatar: FamilyContact?, wide: Boolean, fontTier: Int, content: Color) {
+    if (avatar != null) {
+        FamilyAvatar(contact = avatar, size = 52.dp, textSize = tierSp(24, fontTier))
+    } else if (ElderGuard.isActionKey(tileKey)) {
+        // WP 磁贴：徽标单字直接平铺在色块上，不再套圆底
+        Text(
+            text = ElderGuard.tileBadge(tileKey),
+            fontSize = if (wide) tierSp(38, fontTier) else tierSp(46, fontTier),
+            fontWeight = FontWeight.Bold,
+            color = content,
+            maxLines = 1,
+        )
+    } else {
+        AppIcon(packageName = tileKey, size = tileIconDp(fontTier))
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ElderTileCard(
     tileKey: String,
     label: String,
+    sub: String?,
+    avatar: FamilyContact?,
+    wide: Boolean,
     fontTier: Int,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val iconSize = tileIconDp(fontTier)
-    val horizontalPadding = when (ElderFontTier.clamp(fontTier)) {
-        ElderFontTier.XLARGE -> 10.dp
-        ElderFontTier.LARGE -> 12.dp
-        else -> 14.dp
-    }
-    val gap = if (ElderFontTier.clamp(fontTier) == ElderFontTier.STANDARD) 12.dp else 10.dp
-
-    Row(
+    val skin = elderTileSkin(tileKey)
+    // v0.4.2 Windows Phone 磁贴风：纯平色块、直角、无阴影、无圆底；
+    // 标签在左下（宽磁贴为居中横排），一眼看清「这是一块什么事」
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(tileHeightDp(fontTier))
-            .clip(RoundedCornerShape(24.dp))
-            .background(ElderCard)
+            .height(if (wide) tileWideHeightDp(fontTier) else tileHeightDp(fontTier))
+            .background(skin.bg)
             .combinedClickable(
                 onClickLabel = "打开$label",
                 onLongClickLabel = "编辑这张卡片",
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = horizontalPadding),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = if (wide) 10.dp else 14.dp),
     ) {
-        if (ElderGuard.isActionKey(tileKey)) {
-            Box(
-                modifier = Modifier.size(iconSize).clip(CircleShape).background(ElderAccentFill),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = ElderGuard.tileBadge(tileKey),
-                    fontSize = (iconSize.value * 0.5f).sp,
-                    fontWeight = FontWeight.Bold,
-                    color = ElderOnAccent,
-                    maxLines = 1,
-                )
+        if (wide) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TileLead(tileKey, avatar, wide = true, fontTier, skin.content)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = label,
+                        fontSize = tierSp(26, fontTier),
+                        fontWeight = FontWeight.Bold,
+                        color = skin.content,
+                        maxLines = 1,
+                    )
+                    if (sub != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = sub,
+                            fontSize = 13.sp,
+                            color = skin.content.copy(alpha = 0.85f),
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         } else {
-            AppIcon(packageName = tileKey, size = iconSize)
+            Column(Modifier.fillMaxSize()) {
+                TileLead(tileKey, avatar, wide = false, fontTier, skin.content)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = label,
+                    fontSize = tierSp(23, fontTier),
+                    fontWeight = FontWeight.Bold,
+                    color = skin.content,
+                    maxLines = 2,
+                    lineHeight = tierSp(29, fontTier),
+                )
+                if (sub != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = sub,
+                        fontSize = 13.sp,
+                        color = skin.content.copy(alpha = 0.85f),
+                        maxLines = 1,
+                    )
+                }
+            }
         }
-        Spacer(Modifier.width(gap))
-        Text(
-            text = label,
-            fontSize = tierSp(24, fontTier),
-            fontWeight = FontWeight.Bold,
-            color = ElderInk,
-            maxLines = 3,
-            lineHeight = tierSp(30, fontTier),
-            modifier = Modifier.weight(1f),
-        )
     }
 }
 

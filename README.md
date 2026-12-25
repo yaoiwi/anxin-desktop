@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Compose-1.12-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
   <img src="https://img.shields.io/badge/Miuix-0.9.4-FF6B00?style=flat-square" alt="Miuix" />
-  <img src="https://img.shields.io/badge/Release-0.4.1-brightgreen?style=flat-square" alt="Release" />
+  <img src="https://img.shields.io/badge/Release-0.4.2-brightgreen?style=flat-square" alt="Release" />
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License" />
 </p>
 
@@ -18,7 +18,7 @@
 
 | **📱 大磁贴桌面** | **📞 电话找得到人** |
 | --- | --- |
-| 2 列超大磁贴，位置固定不重排<br>桌面字号三档可调，老人靠肌肉记忆找入口<br>首页长按卡片即可改名 / 删除 / 调顺序 | 打电话、找联系人（免通讯录权限）<br>把常用联系人做成快捷卡一键拨<br>可选「一键直拨」，紧急求助页始终二次确认 |
+| Windows Phone 磁贴风：纯平色块、直角、大小混排（v0.4.2）<br>「动态磁贴」直接显示信息：家人磁贴带人数、信息卡磁贴带姓名、时钟下常驻「下次吃药」（v0.4.2）<br>位置固定不重排，字号三档可调，长按卡片即可改名 / 删除 / 调顺序 | 打电话、找联系人（免通讯录权限）<br>把常用联系人做成快捷卡一键拨<br>可选「一键直拨」，紧急求助页始终二次确认 |
 | **💬 微信一键通话** | **📲 微信来电自动接听** |
 | 「微信语音 / 微信视频」磁贴点开选家人<br>可绑定固定家人变成一键直达<br>由可选的无障碍服务代点按钮，不碰接听挂断 | 子女打微信语音/视频过来自动接听（v0.4.1）<br>**只认「管理家人」里的备注名/姓名**，陌生人绝不代接<br>默认关闭，绝不点挂断或拒绝 |
 | **💊 吃药提醒** | **👨‍👩‍👧 家人与紧急求助** |
@@ -34,7 +34,7 @@
 
 ## 📖 使用文档
 
-1. 打开 [Release](https://github.com/yaoiwi/anxin-desktop/releases/latest)，下载 `anxin-desktop-0.4.1-debug-signed.apk` 安装（覆盖安装均可，配置保留）。
+1. 打开 [Release](https://github.com/yaoiwi/anxin-desktop/releases/latest)，下载 `anxin-desktop-0.4.2-debug-signed.apk` 安装（覆盖安装均可，配置保留）。
 2. 打开「安心桌面」App（即子女设置），先做三件事：
    - 「桌面 → 设为默认桌面」，按 Home 键即进入长辈桌面；
    - 「管理家人」添加 2~6 位家人（走系统通讯录选择器挑选，**免通讯录权限**），给常微信联系的家人填好微信备注名；

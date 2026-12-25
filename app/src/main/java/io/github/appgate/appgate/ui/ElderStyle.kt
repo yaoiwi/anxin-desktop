@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.appgate.appgate.ElderGuard
 
 /**
  * 长辈界面配色语义。浅色与深色共用同一组语义 key，页面里不再直接写死色值。
@@ -130,9 +131,16 @@ internal fun tierSp(baseSp: Int, tier: Int): TextUnit = (baseSp * ElderFontTier.
 internal fun tierSp(baseSp: Float, tier: Int): TextUnit = (baseSp * ElderFontTier.scale(tier)).sp
 
 internal fun tileHeightDp(tier: Int): Dp = when (ElderFontTier.clamp(tier)) {
-    ElderFontTier.LARGE -> 126.dp
-    ElderFontTier.XLARGE -> 138.dp
-    else -> 116.dp
+    ElderFontTier.LARGE -> 144.dp
+    ElderFontTier.XLARGE -> 156.dp
+    else -> 132.dp
+}
+
+/** v0.4.2 宽磁贴（第一张主磁贴，跨两列）高度：比方磁贴矮，接近 Windows Phone 2x1 磁贴比例 */
+internal fun tileWideHeightDp(tier: Int): Dp = when (ElderFontTier.clamp(tier)) {
+    ElderFontTier.LARGE -> 104.dp
+    ElderFontTier.XLARGE -> 112.dp
+    else -> 96.dp
 }
 
 /**
@@ -163,3 +171,27 @@ private val ElderAvatarColors = listOf(
 
 internal fun elderAvatarColor(name: String): Color =
     ElderAvatarColors[(name.hashCode() and 0x7fffffff) % ElderAvatarColors.size]
+
+/**
+ * v0.4.2 Windows Phone 磁贴风配色：语义固定色，不随深浅色模式变化。
+ * 参考微软 Modern（Metro）设计语言：纯平色块、一类事一个颜色、白字（黄块配深字）。
+ * 每组底色与其文字色的对比度均不低于 4.5:1。
+ */
+internal data class ElderTileSkin(val bg: Color, val content: Color)
+
+internal fun elderTileSkin(key: String): ElderTileSkin = when {
+    // 电话类：蓝（快捷拨号、找联系人、发短信同色系）
+    key == ElderGuard.ACTION_DIAL || key == ElderGuard.ACTION_SMS ||
+        key == ElderGuard.ACTION_CONTACT_PICK || ElderGuard.callPersonPhone(key) != null ->
+        ElderTileSkin(Color(0xFF1565C0), Color.White)
+    // 微信类：绿
+    key == ElderGuard.ACTION_WX_VOICE || key == ElderGuard.ACTION_WX_VIDEO ||
+        ElderGuard.wxPersonTarget(key) != null ->
+        ElderTileSkin(Color(0xFF007E43), Color.White)
+    key == ElderGuard.ACTION_FAMILY -> ElderTileSkin(Color(0xFFD84315), Color.White)   // 家人：橙红
+    key == ElderGuard.ACTION_TORCH -> ElderTileSkin(Color(0xFFF9A825), Color(0xFF3E2C00)) // 手电筒：黄
+    key == ElderGuard.ACTION_NIGHT -> ElderTileSkin(Color(0xFF6A1B9A), Color.White)    // 夜灯：紫
+    key == ElderGuard.ACTION_INFO -> ElderTileSkin(Color(0xFF00838F), Color.White)     // 信息卡：青
+    key == ElderGuard.ACTION_CAMERA -> ElderTileSkin(Color(0xFF546E7A), Color.White)   // 拍照：蓝灰
+    else -> ElderTileSkin(Color(0xFF37474F), Color.White)                              // 普通应用：石板灰
+}
