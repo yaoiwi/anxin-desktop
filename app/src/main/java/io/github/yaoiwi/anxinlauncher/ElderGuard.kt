@@ -474,6 +474,56 @@ class ElderPrefs(context: Context) {
     fun needsGate(nowMs: Long = System.currentTimeMillis()): Boolean =
         ElderGuard.needsPinGate(pinEnabled, hasPin, sessionUnlockedUntilMs, nowMs)
 
+    // ===== v0.8.0 新增本地状态（全部只存本机） =====
+
+    /** 最近一次微信通话成功进入拨出页的时间（0 表示还没有成功记录），用于设置页状态与自检 */
+    var wxLastSuccessAtMs: Long
+        get() = sp.getLong("wxLastSuccessAtMs", 0L)
+        set(v) { sp.edit().putLong("wxLastSuccessAtMs", v).apply() }
+
+    /** 整点自动报时（7:00–21:00），默认关闭 */
+    var hourlyChime: Boolean
+        get() = sp.getBoolean("hourlyChime", false)
+        set(v) { sp.edit().putBoolean("hourlyChime", v).apply() }
+
+    /** 微信通话助手自检：请求时间 / 结果时间 / 结果 JSON / 已展示时间 */
+    var wxProbeRequestedAtMs: Long
+        get() = sp.getLong("wxProbeRequestedAtMs", 0L)
+        set(v) { sp.edit().putLong("wxProbeRequestedAtMs", v).apply() }
+
+    var wxProbeResultAtMs: Long
+        get() = sp.getLong("wxProbeResultAtMs", 0L)
+        set(v) { sp.edit().putLong("wxProbeResultAtMs", v).apply() }
+
+    var wxProbeResult: String
+        get() = sp.getString("wxProbeResult", "").orEmpty()
+        set(v) { sp.edit().putString("wxProbeResult", v).apply() }
+
+    var wxProbeShownAtMs: Long
+        get() = sp.getLong("wxProbeShownAtMs", 0L)
+        set(v) { sp.edit().putLong("wxProbeShownAtMs", v).apply() }
+
+    /** 错过提醒横幅当天「稍后再说」的日期（yyyy-MM-dd）；等于今天则当天不再显示 */
+    var missedBannerDismissedDay: String
+        get() = sp.getString("missedBannerDismissedDay", "").orEmpty()
+        set(v) { sp.edit().putString("missedBannerDismissedDay", v).apply() }
+
+    /** 通用提醒的「知道了」记录（键 "yyyy-MM-dd|提醒id"），只留最近 60 天 */
+    fun isReminderAcked(key: String): Boolean =
+        sp.getStringSet("reminderAcks", emptySet())?.contains(key) == true
+
+    /** 当前全部通用提醒确认记录（用于首页「错过提醒」统计） */
+    fun reminderAckKeys(): Set<String> = sp.getStringSet("reminderAcks", emptySet())?.toSet() ?: emptySet()
+
+    fun ackReminder(key: String, todayKey: String) {
+        val old = sp.getStringSet("reminderAcks", emptySet())?.toSet() ?: emptySet()
+        val cutoff = try {
+            java.time.LocalDate.parse(todayKey).minusDays(60).toString()
+        } catch (_: Throwable) { todayKey }
+        val kept = old.filter { it.length > 10 && it.substring(0, 10) >= cutoff }
+        sp.edit().putStringSet("reminderAcks", (kept + key).toSet()).apply()
+    }
+
     companion object {
         @Volatile private var sessionUnlockedUntilMs: Long = 0L
     }

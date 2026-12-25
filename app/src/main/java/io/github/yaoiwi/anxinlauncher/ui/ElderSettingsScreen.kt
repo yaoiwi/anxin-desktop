@@ -47,6 +47,7 @@ import io.github.yaoiwi.anxinlauncher.ElderCredits
 import io.github.yaoiwi.anxinlauncher.ElderFamily
 import io.github.yaoiwi.anxinlauncher.ElderFamilyStore
 import io.github.yaoiwi.anxinlauncher.ElderGuard
+import io.github.yaoiwi.anxinlauncher.ElderHourlyChime
 import io.github.yaoiwi.anxinlauncher.ElderHomeActivity
 import io.github.yaoiwi.anxinlauncher.ElderInfoCardStore
 import io.github.yaoiwi.anxinlauncher.ElderMedsStore
@@ -60,9 +61,11 @@ import io.github.yaoiwi.anxinlauncher.ElderReminderAlarm
 import io.github.yaoiwi.anxinlauncher.ElderRemindersStore
 import io.github.yaoiwi.anxinlauncher.ElderSosSms
 import io.github.yaoiwi.anxinlauncher.ElderSpeech
+import io.github.yaoiwi.anxinlauncher.FamilyAvatars
 import io.github.yaoiwi.anxinlauncher.ElderTileStore
 import io.github.yaoiwi.anxinlauncher.WeChatCallAccessibilityService
 import io.github.yaoiwi.anxinlauncher.WeChatCallLauncher
+import io.github.yaoiwi.anxinlauncher.WxProbeOutcome
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
@@ -152,6 +155,23 @@ fun ElderSettingsScreen(
     val medsStore = remember { ElderMedsStore(context) }
     var medsCount by remember { mutableStateOf(medsStore.load().size) }
     var wxAutoAnswer by remember { mutableStateOf(prefs.wxAutoAnswer) }
+    // v0.8.0：微信通话助手状态（最近成功拨出时间）、自检弹窗与整点报时（声明在 ON_RESUME 观察器之前）
+    var wxLastSuccessAt by remember { mutableStateOf(prefs.wxLastSuccessAtMs) }
+    var showWxProbeConfirm by remember { mutableStateOf(false) }
+    var showWxProbeNotReady by remember { mutableStateOf(false) }
+    // 初始也检查一次未展示的自检结果（覆盖设置页被重建后首次进入的情况）
+    var wxProbeOutcome by remember {
+        mutableStateOf(
+            try {
+                val at = prefs.wxProbeResultAtMs
+                if (at > prefs.wxProbeShownAtMs) {
+                    prefs.wxProbeShownAtMs = at
+                    WxProbeOutcome.parse(prefs.wxProbeResult)
+                } else null
+            } catch (_: Throwable) { null }
+        )
+    }
+    var hourlyChime by remember { mutableStateOf(prefs.hourlyChime) }
     // v0.5.0：未接来电/SOS 自动短信/通用提醒/首次向导（v0.7.0 起移除语音交互）
     val remindersStore = remember { ElderRemindersStore(context) }
     var remindersCount by remember { mutableStateOf(remindersStore.load().size) }
@@ -194,6 +214,14 @@ fun ElderSettingsScreen(
                 smsGranted = context.checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
                     android.content.pm.PackageManager.PERMISSION_GRANTED
                 permissionVersion++
+                // v0.8.0：刷新最近成功拨出时间、整点报时开关；自检完成回到本页时自动弹结果
+                wxLastSuccessAt = prefs.wxLastSuccessAtMs
+                hourlyChime = prefs.hourlyChime
+                val probeAt = prefs.wxProbeResultAtMs
+                if (probeAt > prefs.wxProbeShownAtMs) {
+                    WxProbeOutcome.parse(prefs.wxProbeResult)?.let { wxProbeOutcome = it }
+                    prefs.wxProbeShownAtMs = probeAt
+                }
             }
         }
         lifecycleOwner?.lifecycle?.addObserver(observer)
@@ -286,14 +314,21 @@ fun ElderSettingsScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         try {
+            val familyNow = familyStore.load()
             val data = ElderBackup.BackupData(
                 tiles = tiles,
                 labels = tileLabels,
                 infoCard = infoCard,
-                family = familyStore.load(),
+                family = familyNow,
                 meds = medsStore.load(),
                 reminders = remindersStore.load(),
                 tileColors = tileColors,
+                // v0.8.0：家人头像随备份一起导出（只带小图 base64，坏文件自动跳过）
+                avatars = try {
+                    familyNow.mapNotNull { c ->
+                        FamilyAvatars.readBase64(context, c.avatarFile)?.let { c.id to it }
+                    }.toMap()
+                } catch (_: Throwable) { emptyMap() },
                 prefs = ElderBackup.PrefsSnapshot(
                     fontTier = ElderFontTier.clamp(fontTier),
                     darkMode = darkMode,
@@ -309,7 +344,7 @@ fun ElderSettingsScreen(
                 exportedAt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(now)),
             ).toString()
             context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-            toast(context, "备份已导出（PIN 与家人头像图片不在备份内）")
+            toast(context, "备份已导出（含家人头像；PIN 不在备份内）")
         } catch (_: Throwable) {
             toast(context, "导出失败，请重试或换一个位置保存")
         }
@@ -517,8 +552,9 @@ fun ElderSettingsScreen(
                 )
                 SectionDivider()
                 ActionRow(
-                    title = "语音引擎设置（点一下报时）",
-                    summary = ElderSpeech.diagnose(context),
+                    title = "语音引擎与报时（点一下报时 / 整点自动报时）",
+                    summary = ElderSpeech.diagnose(context) +
+                        " · 整点自动报时：" + (if (hourlyChime) "已开启（7:00–21:00）" else "未开启"),
                     onClick = { showVoiceEngine = true },
                 )
                 SectionDivider()
@@ -578,16 +614,36 @@ fun ElderSettingsScreen(
                     },
                 )
                 SectionDivider()
+                val wxVersionText = remember(wxHelperOn) { WeChatCallLauncher.weChatVersion(context) }
+                val wxLastSuccessText = remember(wxLastSuccessAt) {
+                    if (wxLastSuccessAt > 0L) SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(wxLastSuccessAt))
+                    else "还没有记录"
+                }
                 ActionRow(
                     title = if (wxHelperOn) "微信通话助手：已开启" else "微信通话助手：未开启",
                     summary = if (wxHelperOn) {
-                        "点「微信语音 / 微信视频」自动找人拨出；点「微信/支付宝收款码、扫一扫」也能自动找到入口"
+                        "微信 $wxVersionText · 最近成功拨出：$wxLastSuccessText · 点这里去系统无障碍设置"
                     } else {
                         "微信语音/视频、收款码与扫一扫共用；若刚从旧版升级，请到系统无障碍把「安心桌面 · 微信通话助手」重新开启一次"
                     },
                     onClick = {
                         wxHelperOn = WeChatCallLauncher.isAccessibilityConnected(context)
                         WeChatCallLauncher.openAccessibilitySettings(context)
+                    },
+                )
+                // v0.8.0：自检（只读不点、不拨出）：检测服务、微信版本与能否读取微信界面
+                SectionDivider()
+                ActionRow(
+                    title = "微信通话助手自检",
+                    summary = "检查无障碍服务、微信版本与能否读取微信界面；只读不点按钮、不拨出，结束后自动返回并显示结果",
+                    onClick = {
+                        val connected = try { WeChatCallLauncher.isAccessibilityConnected(context) } catch (_: Throwable) { false }
+                        wxHelperOn = connected
+                        when {
+                            !connected -> showWxProbeNotReady = true
+                            !WeChatCallLauncher.isWeChatInstalled(context) -> toast(context, "还没有安装微信，请先安装微信")
+                            else -> showWxProbeConfirm = true
+                        }
                     },
                 )
                 if (wxHelperOn) {
@@ -937,6 +993,18 @@ fun ElderSettingsScreen(
     if (showVoiceEngine) {
         ElderVoiceEngineDialog(
             diagnosis = ElderSpeech.diagnose(context),
+            hourlyChime = hourlyChime,
+            onToggleHourlyChime = { next ->
+                prefs.hourlyChime = next
+                hourlyChime = next
+                if (next) {
+                    ElderHourlyChime.scheduleNext(context)
+                    toast(context, "已开启整点自动报时（7:00–21:00 每个整点）")
+                } else {
+                    ElderHourlyChime.cancel(context)
+                    toast(context, "已关闭整点自动报时")
+                }
+            },
             onOpenTtsSettings = {
                 openSystemSettings(context, "android.settings.TTS_SETTINGS")
             },
@@ -980,6 +1048,7 @@ fun ElderSettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "将恢复 ${data.tiles.size} 张桌面卡片、${data.family.size} 位家人" +
+                        (if (data.avatars.isNotEmpty()) "（含 ${data.avatars.size} 张头像）" else "") +
                         (if (!io.github.yaoiwi.anxinlauncher.ElderInfoCards.isEmpty(data.infoCard)) "、1 张信息卡" else "") +
                         "，并覆盖当前配置。PIN 密码不受影响。",
                     fontSize = 14.sp, lineHeight = 21.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -994,8 +1063,21 @@ fun ElderSettingsScreen(
                             val saved = ElderTileStore(context).save(data.tiles, data.labels)
                             tiles = saved.tiles
                             tileLabels = saved.labels
-                            familyStore.save(data.family)
-                            familyCount = data.family.size
+                            // v0.8.0：家人头像一并恢复（坏图/无数据时保留原状，界面回落姓名首字）
+                            val restoredFamily = data.family.map { c ->
+                                val b64 = data.avatars[c.id]
+                                val newFile = if (!b64.isNullOrBlank()) {
+                                    try { FamilyAvatars.restoreFromBase64(context, c.id, b64) } catch (_: Throwable) { null }
+                                } else null
+                                if (newFile != null) {
+                                    if (c.avatarFile.isNotBlank() && c.avatarFile != newFile) {
+                                        FamilyAvatars.delete(context, c.avatarFile)
+                                    }
+                                    c.copy(avatarFile = newFile)
+                                } else c
+                            }
+                            familyStore.save(restoredFamily)
+                            familyCount = restoredFamily.size
                             infoCard = infoCardStore.save(data.infoCard)
                             medsStore.save(data.meds)
                             medsCount = data.meds.size
@@ -1024,6 +1106,86 @@ fun ElderSettingsScreen(
                             toast(context, "恢复失败，请重试")
                         }
                     })
+                }
+            }
+        }
+    }
+
+    // v0.8.0：自检相关弹窗
+    if (showWxProbeNotReady) {
+        Dialog(onDismissRequest = { showWxProbeNotReady = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(0.9f).clip(RoundedCornerShape(24.dp))
+                    .background(MiuixTheme.colorScheme.surface).padding(20.dp),
+            ) {
+                Text("微信通话助手还没开启", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "请先到系统设置 → 无障碍，把「安心桌面 · 微信通话助手」打开（从旧版升级要先关一下再打开），再回来点「微信通话助手自检」。",
+                    fontSize = 14.sp, lineHeight = 21.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    AppButton(text = "取消", onClick = { showWxProbeNotReady = false })
+                    Spacer(Modifier.width(8.dp))
+                    AppButton(text = "去开启", onClick = {
+                        showWxProbeNotReady = false
+                        WeChatCallLauncher.openAccessibilitySettings(context)
+                    })
+                }
+            }
+        }
+    }
+    if (showWxProbeConfirm) {
+        Dialog(onDismissRequest = { showWxProbeConfirm = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(0.9f).clip(RoundedCornerShape(24.dp))
+                    .background(MiuixTheme.colorScheme.surface).padding(20.dp),
+            ) {
+                Text("开始微信通话助手自检？", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "将打开微信并停留最多约 8 秒：只读取界面文字，检查能否看到微信主页和搜索入口。不会输入文字、不会点任何按钮、不会搜人、不会拨出电话；结束后自动回到这里显示结果。",
+                    fontSize = 14.sp, lineHeight = 21.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    AppButton(text = "取消", onClick = { showWxProbeConfirm = false })
+                    Spacer(Modifier.width(8.dp))
+                    AppButton(text = "开始检测", onClick = {
+                        showWxProbeConfirm = false
+                        val started = try {
+                            WeChatCallAccessibilityService.instance?.startProbe() == true
+                        } catch (_: Throwable) { false }
+                        if (!started) {
+                            toast(context, "微信通话助手未连接，请先到系统无障碍关闭再重新打开")
+                            WeChatCallLauncher.openAccessibilitySettings(context)
+                        } else {
+                            prefs.wxProbeRequestedAtMs = System.currentTimeMillis()
+                            if (!WeChatCallLauncher.openWeChatHome(context)) {
+                                toast(context, "微信打不开，请确认已安装微信后再试")
+                            }
+                        }
+                    })
+                }
+            }
+        }
+    }
+    wxProbeOutcome?.let { outcome ->
+        Dialog(onDismissRequest = { wxProbeOutcome = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(0.92f).clip(RoundedCornerShape(24.dp))
+                    .background(MiuixTheme.colorScheme.surface).padding(20.dp),
+            ) {
+                Text("微信通话助手自检结果", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    outcome.describe(WeChatCallLauncher.weChatVersion(context)),
+                    fontSize = 14.sp, lineHeight = 22.sp,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    AppButton(text = "完成", onClick = { wxProbeOutcome = null })
                 }
             }
         }

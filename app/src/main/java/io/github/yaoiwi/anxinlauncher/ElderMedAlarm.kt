@@ -163,6 +163,8 @@ class ElderBootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             ElderMedAlarm.scheduleNext(context)
             ElderReminderAlarm.scheduleNext(context)
+            // v0.8.0：整点自动报时（开关关闭时 scheduleNext 内部会自动取消）
+            ElderHourlyChime.scheduleNext(context)
         }
     }
 }

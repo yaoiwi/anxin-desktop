@@ -225,6 +225,40 @@ fun ElderFamilyDialog(
                                 fontSize = 12.sp,
                                 color = MiuixTheme.colorScheme.primary,
                             )
+                            // v0.8.0：调整顺序（上移 / 下移），家人页、微信选人页、磁贴头像都按这个顺序
+                            if (contacts.size > 1) {
+                                val idx = contacts.indexOfFirst { it.id == contact.id }
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (idx > 0) {
+                                        Text(
+                                            "↑ 上移",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MiuixTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    contacts = store.save(ElderFamily.moveContact(contacts, contact.id, -1))
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                    if (idx in 0 until contacts.size - 1) {
+                                        Text(
+                                            "↓ 下移",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MiuixTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    contacts = store.save(ElderFamily.moveContact(contacts, contact.id, 1))
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                         AppButton(text = "微信名", onClick = {
                             editingWx = contact

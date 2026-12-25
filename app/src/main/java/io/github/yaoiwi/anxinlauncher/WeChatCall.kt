@@ -338,6 +338,25 @@ object WeChatCallLauncher {
         }
     }
 
+    /** v0.8.0：读取微信版本名（设置页状态与自检展示用）；没装微信返回「未安装」 */
+    fun weChatVersion(context: Context): String = try {
+        val pi = context.packageManager.getPackageInfo(PKG, 0)
+        pi.versionName?.takeIf { it.isNotBlank() } ?: "版本未知"
+    } catch (_: Throwable) { "未安装" }
+
+    /** v0.8.0：自检结束后回到子女设置页查看结果 */
+    fun openSettingsBack(context: Context) {
+        try {
+            context.startActivity(
+                Intent(context, ElderSettingsActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                )
+            )
+        } catch (_: Throwable) {}
+    }
+
     fun openWeChatHome(context: Context): Boolean {
         val pm = context.packageManager
         val intent = pm.getLaunchIntentForPackage(PKG)
@@ -382,5 +401,73 @@ object WeChatCallLauncher {
             return true
         }
         return false
+    }
+}
+
+
+/**
+ * v0.8.0：微信通话助手自检的纯逻辑（结果编码 / 解码 / 给子女看的说明）。
+ * 自检只读不点：打开微信后只收集界面节点文字，判断能否读到「微信主界面」与「搜索入口」，
+ * 不输入文字、不点任何按钮、不搜人、不拨出，结束后自动回桌面并回到设置页展示结果。
+ */
+data class WxProbeOutcome(
+    val ok: Boolean,
+    val textCount: Int,
+    val hasSearch: Boolean,
+    val hasMainTabs: Boolean,
+    val timedOut: Boolean,
+) {
+    fun toJson(): String = org.json.JSONObject()
+        .put("ok", ok).put("texts", textCount).put("search", hasSearch)
+        .put("tabs", hasMainTabs).put("timeout", timedOut).toString()
+
+    /** 给设置页自检结果弹窗的多行说明（子女阅读） */
+    fun describe(weChatVersion: String): String {
+        val head = "微信版本：$weChatVersion\n无障碍服务：已连接"
+        return if (ok) {
+            "$head\n微信界面：能读到 $textCount 条文字\n" +
+                "搜索入口：${if (hasSearch) "能找到" else "未识别到（可能被弹窗或更新页遮挡）"}\n" +
+                "主界面标签：${if (hasMainTabs) "能识别" else "未完全识别"}\n\n" +
+                "结论：微信正向本机无障碍开放真实界面，点微信通话磁贴应该能自动找家人。\n" +
+                "自检不会拨出电话；想验证某位家人，请回桌面点一次微信通话磁贴试拨。"
+        } else if (textCount > 0) {
+            "$head\n微信界面：读到了 $textCount 条文字，但没认出微信主界面或搜索入口。\n\n" +
+                "可能是微信停在加载页、更新说明或系统权限弹窗。请打开微信看有没有弹窗要点「允许」，关掉后再自检一次。"
+        } else {
+            "$head\n微信界面：没有读到任何文字${if (timedOut) "（等待超时）" else ""}。\n\n" +
+                "请到系统设置 → 无障碍，把「安心桌面 · 微信通话助手」关闭后重新打开一次；" +
+                "若仍失败，请到「运行日志」复制最近内容发给子女。"
+        }
+    }
+
+    companion object {
+        fun parse(raw: String): WxProbeOutcome? = try {
+            if (raw.isBlank()) null else {
+                val o = org.json.JSONObject(raw)
+                WxProbeOutcome(
+                    ok = o.optBoolean("ok", false),
+                    textCount = o.optInt("texts", 0).coerceAtLeast(0),
+                    hasSearch = o.optBoolean("search", false),
+                    hasMainTabs = o.optBoolean("tabs", false),
+                    timedOut = o.optBoolean("timeout", false),
+                )
+            }
+        } catch (_: Throwable) { null }
+
+        /** 根据读到的文字判断是否可算「自检通过」：有文字，且认出主界面标签或搜索入口 */
+        fun fromTexts(texts: Collection<String>, timedOut: Boolean): WxProbeOutcome {
+            val cleaned = texts.map { WeChatUiLogic.normalizeLabel(it) }.filter { it.isNotEmpty() }
+            val hasSearch = cleaned.any { it.contains("搜索") }
+            val tabCount = cleaned.count { it in WeChatUiLogic.MAIN_TAB_LABELS }
+            val hasTabs = tabCount >= 2
+            val ok = cleaned.isNotEmpty() && (hasSearch || hasTabs) && !timedOut
+            return WxProbeOutcome(
+                ok = ok,
+                textCount = cleaned.size,
+                hasSearch = hasSearch,
+                hasMainTabs = hasTabs,
+                timedOut = timedOut,
+            )
+        }
     }
 }

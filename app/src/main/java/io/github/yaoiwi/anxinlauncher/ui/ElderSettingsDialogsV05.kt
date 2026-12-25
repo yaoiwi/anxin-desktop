@@ -248,6 +248,8 @@ internal fun ElderSetupWizardDialog(
 @Composable
 internal fun ElderVoiceEngineDialog(
     diagnosis: String,
+    hourlyChime: Boolean,
+    onToggleHourlyChime: (Boolean) -> Unit,
     onOpenTtsSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -265,7 +267,23 @@ internal fun ElderVoiceEngineDialog(
                 fontSize = 13.sp, lineHeight = 20.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
+            // v0.8.0：整点自动报时（可选，默认关闭，7:00–21:00 整点）
+            Text("整点自动报时（可选）", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(3.dp))
+            Text(
+                if (hourlyChime) "已开启：每天 7:00–21:00 每个整点自动语音报时（仍可点时钟随时报时）"
+                else "未开启（默认）：只在点时钟时报时。开启后每天 7:00–21:00 每个整点自动报时",
+                fontSize = 13.sp, lineHeight = 19.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(6.dp))
+            AppButton(
+                text = if (hourlyChime) "关闭整点自动报时" else "开启整点自动报时",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onToggleHourlyChime(!hourlyChime) },
+            )
+            Spacer(Modifier.height(12.dp))
             AppButton(text = "文字转语音设置（点一下报时）", modifier = Modifier.fillMaxWidth(), onClick = onOpenTtsSettings)
             Spacer(Modifier.height(8.dp))
             AppButton(text = "完成", modifier = Modifier.fillMaxWidth(), onClick = onDismiss)

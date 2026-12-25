@@ -287,9 +287,87 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         handler.postDelayed(qrTicker, FIRST_DELAY_MS)
     }
 
+    // —— v0.8.0：微信通话助手自检（只读不点：读微信界面文字，判断微信是否开放真实节点） ——
+    @Volatile private var probeActive: Boolean = false
+    private var probeStartedAt: Long = 0L
+    private var probeBestTexts: Int = 0
+
+    private val probeTicker = object : Runnable {
+        override fun run() {
+            if (!probeActive) return
+            try { tickProbe() } catch (_: Throwable) { /* 页面切换瞬间节点可能回收 */ }
+            if (probeActive) handler.postDelayed(this, PROBE_TICK_MS)
+        }
+    }
+
+    /** 由子女设置页发起：只读检测微信界面，不点击、不输入、不拨出；结束后自动回桌面并回到设置页 */
+    fun startProbe(): Boolean {
+        if (instance !== this) return false
+        stopInternal()
+        probeActive = true
+        probeStartedAt = SystemClock.uptimeMillis()
+        probeBestTexts = 0
+        ElderLog.log(applicationContext, "WX", "自检开始：只读微信界面，不点击任何按钮")
+        handler.postDelayed(probeTicker, PROBE_FIRST_DELAY_MS)
+        return true
+    }
+
+    private fun tickProbe() {
+        val now = SystemClock.uptimeMillis()
+        val roots = findWeChatRoots()
+        val texts = ArrayList<String>(64)
+        var textCount = 0
+        if (roots != null) {
+            val nodes = ArrayList<AccessibilityNodeInfo>(256)
+            try {
+                for (r in roots) collectNodes(r, nodes, 0)
+                for (n in nodes) {
+                    val t = n.text?.toString()?.trim()
+                    val d = n.contentDescription?.toString()?.trim()
+                    if (!t.isNullOrEmpty()) texts.add(t)
+                    if (!d.isNullOrEmpty()) texts.add(d)
+                }
+                textCount = texts.size
+            } finally {
+                @Suppress("DEPRECATION")
+                nodes.forEach { n -> try { n.recycle() } catch (_: Throwable) {} }
+            }
+        }
+        if (textCount > probeBestTexts) probeBestTexts = textCount
+        val timedOut = now - probeStartedAt >= PROBE_TIMEOUT_MS
+        if (textCount > 0) {
+            val outcome = WxProbeOutcome.fromTexts(texts, timedOut = false)
+            if (outcome.ok || timedOut) {
+                completeProbe(if (outcome.ok) outcome else outcome.copy(textCount = probeBestTexts, timedOut = true))
+            }
+        } else if (timedOut) {
+            completeProbe(WxProbeOutcome.fromTexts(emptyList(), timedOut = true).copy(textCount = probeBestTexts))
+        }
+    }
+
+    private fun completeProbe(outcome: WxProbeOutcome) {
+        probeActive = false
+        handler.removeCallbacks(probeTicker)
+        val app = applicationContext
+        try {
+            val prefs = ElderPrefs(app)
+            prefs.wxProbeResult = outcome.toJson()
+            prefs.wxProbeResultAtMs = System.currentTimeMillis()
+        } catch (_: Throwable) {}
+        ElderLog.log(app, "WX", "自检完成：${outcome.toJson()}")
+        try { performGlobalAction(GLOBAL_ACTION_HOME) } catch (_: Throwable) {}
+        handler.postDelayed({
+            if (instance === this && task == null && !probeActive) {
+                WeChatCallLauncher.openSettingsBack(applicationContext)
+            }
+        }, 900L)
+    }
+
     private fun stopInternal() {
         task = null
         qrTask = null
+        probeActive = false
+        handler.removeCallbacks(probeTicker)
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(qrTicker)
     }
@@ -1014,6 +1092,8 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         val h = resources.displayMetrics.heightPixels
         // 通话已建立/呼叫中：立即停手，把挂断/接听完全留给老人
         if (t.clickedCallEntry && WeChatUiLogic.isInCall(texts)) {
+            // v0.8.0：记录最近一次成功进入拨出页的时间（设置页状态与自检展示用）
+            try { ElderPrefs(applicationContext).wxLastSuccessAtMs = System.currentTimeMillis() } catch (_: Throwable) {}
             finish(
                 if (t.mode.isVoice) "正在呼叫「${t.name}」（微信语音），请留意接听提醒"
                 else "正在呼叫「${t.name}」（微信视频），请留意接听提醒",
@@ -1513,5 +1593,9 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         private const val PHASE_MENU = 1
         /** 来电观察节奏：800ms 一次足够跟上微信来电弹窗 */
         private const val WATCHER_TICK_MS = 800L
+        /** v0.8.0：自检只读检测的轮询间隔与总超时（等微信冷启动完成） */
+        private const val PROBE_FIRST_DELAY_MS = 1_200L
+        private const val PROBE_TICK_MS = 500L
+        private const val PROBE_TIMEOUT_MS = 8_000L
     }
 }

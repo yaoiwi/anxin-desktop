@@ -80,8 +80,8 @@ internal fun elderCardDefaultLabel(context: Context, key: String): String {
         val contact = try {
             ElderFamilyStore(context).load().firstOrNull { it.id == wx.second }
         } catch (_: Throwable) { null }
-        val suffix = if (wx.first) "语音" else "视频"
-        return if (contact != null) (contact.name + suffix).take(12) else "微信$suffix"
+        // v0.8.0：专属卡主标题直接显示家人姓名，副标题再写「语音通话 / 视频通话」
+        return if (contact != null) contact.name.take(12) else (if (wx.first) "微信语音" else "微信视频")
     }
     return elderTileLabel(context, key)
 }

@@ -81,6 +81,7 @@ import io.github.yaoiwi.anxinlauncher.ElderLunar
 import io.github.yaoiwi.anxinlauncher.ElderMeds
 import io.github.yaoiwi.anxinlauncher.ElderMedsStore
 import io.github.yaoiwi.anxinlauncher.ElderMissedCalls
+import io.github.yaoiwi.anxinlauncher.ElderMissedReminders
 import io.github.yaoiwi.anxinlauncher.ElderPrefs
 import io.github.yaoiwi.anxinlauncher.ElderQrLauncher
 import io.github.yaoiwi.anxinlauncher.ElderReminderAlarm
@@ -209,6 +210,9 @@ fun ElderHomeScreen(
     // v0.7.9：二级页「添加联系人」直接复用家人管理弹窗；设置过 PIN 时先验证
     var showFamilyEdit by remember { mutableStateOf(false) }
     var showFamilyPin by remember { mutableStateOf(false) }
+    // v0.8.0：首页长按卡片编辑前先验证 PIN（设置过 PIN 且不在 5 分钟免密期时）
+    var pendingEditKey by remember { mutableStateOf<String?>(null) }
+    var showEditPin by remember { mutableStateOf(false) }
 
     // v0.7.0：Windows 磁贴主题下，二级页面（家人 / 微信 / 求助 / 信息卡 / 未接来电 / 拨号盘）同步使用磁贴色块
     val wpTiles = ElderHomeStyle.clamp(homeStyle) == ElderHomeStyle.WINDOWS
@@ -380,7 +384,14 @@ fun ElderHomeScreen(
                         onStartWxPerson = { c, voice ->
                             startWx(c, if (voice) WeChatCallMode.VOICE else WeChatCallMode.VIDEO)
                         },
-                        onEditCard = { key -> cardEditKey = key },
+                        onEditCard = { key ->
+                            if (prefs.needsGate()) {
+                                pendingEditKey = key
+                                showEditPin = true
+                            } else {
+                                cardEditKey = key
+                            }
+                        },
                         onRefreshTiles = onRefreshTiles,
                     )
                 }
@@ -531,6 +542,23 @@ fun ElderHomeScreen(
                 onDismiss = { showFamilyPin = false },
             )
         }
+        // v0.8.0：首页长按卡片编辑前的 PIN 验证（同一套失败计数与 5 分钟免密期）
+        if (showEditPin) {
+            ElderPinVerifyDialog(
+                title = "修改卡片前验证子女密码",
+                hintText = "输入 PIN 后可改名、调顺序或删除卡片",
+                onVerified = {
+                    showEditPin = false
+                    val key = pendingEditKey
+                    pendingEditKey = null
+                    if (key != null) cardEditKey = key
+                },
+                onDismiss = {
+                    showEditPin = false
+                    pendingEditKey = null
+                },
+            )
+        }
     }
 }
 
@@ -576,6 +604,29 @@ private fun HomeContent(
     val medsAll = remember(refreshTick) { ElderMedsStore(context).load() }
     val remindersAll = remember(refreshTick) { ElderRemindersStore(context).load() }
     val prefs = remember { ElderPrefs(context) }
+    // v0.8.0：错过提醒当天补提示 & 微信通话助手掉线提示（仅在桌面有微信相关卡片时提示）
+    var stateTick by remember { mutableStateOf(0) }
+    var showMissedDialog by remember { mutableStateOf(false) }
+    val todayKey = ElderMissedReminders.todayKey(now)
+    val wxHelperDown = remember(refreshTick, configuredTiles, now) {
+        configuredTiles.any { ElderGuard.isWeChatKey(it) } &&
+            WeChatCallLauncher.isAccessibilityEnabledInSettings(context) &&
+            !WeChatCallLauncher.isAccessibilityConnected(context)
+    }
+    val missedItems = remember(refreshTick, now, stateTick, medsAll, remindersAll) {
+        val dateKey = ElderMissedReminders.todayKey(now)
+        try {
+            ElderMissedReminders.collect(
+                meds = medsAll,
+                takenTodayIds = ElderMedsStore(context).takenToday(dateKey),
+                reminders = remindersAll,
+                ackedKeys = ElderPrefs(context).reminderAckKeys(),
+                nowMillis = now,
+            )
+        } catch (_: Throwable) { emptyList() }
+    }
+    val showMissedBanner = missedItems.isNotEmpty() && !showMissedDialog &&
+        prefs.missedBannerDismissedDay != todayKey
     val nextMedLine = remember(medsAll, now) {
         if (medsAll.isEmpty()) {
             null
@@ -781,6 +832,48 @@ private fun HomeContent(
                     maxLines = 1,
                 )
             }
+            // v0.8.0：微信通话助手被系统回收时，回到桌面给一条温和提示，点一下去系统无障碍重新开启
+            if (wxHelperDown) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(if (wpStyle) 0.dp else 14.dp))
+                        .background(ElderDanger.copy(alpha = 0.12f))
+                        .clickable(onClickLabel = "去重新开启微信通话助手") {
+                            WeChatCallLauncher.openAccessibilitySettings(context)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "微信通话助手被系统关闭了，点这里重新开启 ›",
+                        fontSize = tierSp(15, fontTier),
+                        fontWeight = FontWeight.SemiBold,
+                        color = ElderDanger,
+                    )
+                }
+            }
+            // v0.8.0：今天有到点超过 1 小时还没确认的吃药 / 日程提醒，提示一次，点开可确认
+            if (showMissedBanner) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(if (wpStyle) 0.dp else 14.dp))
+                        .background(ElderAccent.copy(alpha = 0.14f))
+                        .clickable(onClickLabel = "查看今天还没确认的提醒") { showMissedDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "今天有 ${missedItems.size} 项还没确认，点这里查看 ›",
+                        fontSize = tierSp(15, fontTier),
+                        fontWeight = FontWeight.SemiBold,
+                        color = ElderAccent,
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -833,6 +926,27 @@ private fun HomeContent(
             contentColor = if (wpStyle) ElderWpTiles.onTile else ElderOnAccent,
             corner = if (wpStyle) 0.dp else 20.dp,
             onClick = onOpenFamily,
+        )
+    }
+
+    // v0.8.0：错过提醒弹窗：逐项确认（吃药→已服用，日程→知道了），或当天稍后再说
+    if (showMissedDialog && missedItems.isNotEmpty()) {
+        ElderMissedDialog(
+            items = missedItems,
+            onConfirmMed = { item ->
+                try { ElderMedsStore(context).markTaken(item.id, todayKey) } catch (_: Throwable) {}
+                stateTick++
+            },
+            onConfirmReminder = { item ->
+                try { prefs.ackReminder(ElderMissedReminders.ackKey(todayKey, item.id), todayKey) } catch (_: Throwable) {}
+                stateTick++
+            },
+            onLater = {
+                prefs.missedBannerDismissedDay = todayKey
+                showMissedDialog = false
+                stateTick++
+            },
+            onDismiss = { showMissedDialog = false },
         )
     }
 }
@@ -1181,7 +1295,7 @@ private fun tileSubInfo(
     key == ElderGuard.ACTION_WX_SCAN || key == ElderGuard.ACTION_ALIPAY_SCAN -> "扫对方二维码"
     ElderGuard.callPersonPhone(key) != null -> "快捷拨号"
     ElderGuard.wxPersonTarget(key) != null ->
-        if (ElderGuard.wxPersonTarget(key)!!.first) "微信语音" else "微信视频"
+        if (ElderGuard.wxPersonTarget(key)!!.first) "语音通话" else "视频通话"
     else -> null
 }
 

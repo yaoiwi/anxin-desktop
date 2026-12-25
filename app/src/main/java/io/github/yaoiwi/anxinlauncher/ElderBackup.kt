@@ -10,14 +10,16 @@ import org.json.JSONObject
  * 安全边界：
  *  - PIN 及其哈希【不进备份】——防止备份文件泄露 PIN，也避免误导入把新手机锁死；
  *    导入只恢复桌面/界面/家人，本机 PIN 保持不变。
- *  - 家人头像图片不进备份（只有文件名）——导入到新手机后头像回落姓名首字，
- *    可在「管理家人」里重新选头像。
+ *  - v0.8.0 起家人头像也随备份走（avatars: 联系人 id -> base64 小图），换机恢复后头像直接还原；
+ *    导入时校验大小与图片头，坏图自动跳过回落姓名首字。
  * 全部纯函数，便于 JVM 单测。
  */
 object ElderBackup {
     const val BACKUP_TYPE = "anxin-elder-backup"
-    /** v3（0.5.0）起包含通用提醒与 SOS 自动短信开关；旧备份仍可导入，缺字段回落默认 */
-    const val BACKUP_VERSION = 3
+    /** v4（0.8.0）起包含家人头像 base64；旧备份缺字段回落默认，仍可导入 */
+    const val BACKUP_VERSION = 4
+    /** 单张头像 base64 上限（与 FamilyAvatars.MAX_B64_CHARS 对齐，纯逻辑层防坏备份） */
+    const val MAX_AVATAR_B64_CHARS = 940_000
 
     /** 随备份一起恢复的界面偏好（不含 PIN） */
     data class PrefsSnapshot(
@@ -42,6 +44,8 @@ object ElderBackup {
         val reminders: List<ElderReminder> = emptyList(),
         /** v0.5.0：磁贴自定义配色（key -> 0..7） */
         val tileColors: Map<String, Int> = emptyMap(),
+        /** v0.8.0：家人头像 base64（联系人 id -> PNG 小图），只保留在 family 里存在的 id */
+        val avatars: Map<String, String> = emptyMap(),
     )
 
     /** 构建备份 JSON（exportedAt 传"yyyy-MM-dd HH:mm"即可，仅用于人看） */
@@ -71,6 +75,20 @@ object ElderBackup {
             .put("family", JSONArray(ElderFamily.toJson(data.family)))
             .put("meds", JSONArray(ElderMeds.toJson(data.meds)))
             .put("reminders", JSONArray(ElderReminders.toJson(data.reminders)))
+            .put("avatars", avatarsObj(data.family, data.avatars))
+    }
+
+    /** v0.8.0：只写入有头像且 id 属于当前家人的项，并忽略空值 / 超长值，避免坏数据进备份 */
+    private fun avatarsObj(family: List<FamilyContact>, avatars: Map<String, String>): JSONObject {
+        val ids = ElderFamily.sanitizeContacts(family).map { it.id }.toSet()
+        val out = JSONObject()
+        for ((id, b64) in avatars) {
+            if (id !in ids) continue
+            val v = b64.trim()
+            if (v.isEmpty() || v.length > MAX_AVATAR_B64_CHARS) continue
+            out.put(id, v)
+        }
+        return out
     }
 
     /** 解析备份文本；类型不符或 JSON 损坏返回 null（调用方提示"不是有效的备份文件"） */
@@ -108,6 +126,19 @@ object ElderBackup {
                     if (k in tiles && v in 0..7) tileColors[k] = v
                 }
             }
+            // v0.8.0：只接收属于当前家人的头像；非 base64 形状或过大的一律丢弃（界面层还会再校验图片）
+            val ids = family.map { it.id }.toSet()
+            val avatars = mutableMapOf<String, String>()
+            o.optJSONObject("avatars")?.let { obj ->
+                obj.keys().forEach { k ->
+                    val v = obj.optString(k, "").trim()
+                    if (k in ids && v.isNotEmpty() && v.length <= MAX_AVATAR_B64_CHARS &&
+                        v.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+                    ) {
+                        avatars[k] = v
+                    }
+                }
+            }
             BackupData(
                 tiles = tiles,
                 labels = labels.filterKeys { it in tiles },
@@ -117,6 +148,7 @@ object ElderBackup {
                 meds = meds,
                 reminders = reminders,
                 tileColors = tileColors,
+                avatars = avatars,
             )
         } catch (_: Throwable) { null }
     }

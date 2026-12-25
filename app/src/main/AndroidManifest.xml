@@ -64,6 +64,8 @@
 
     <!-- v0.4.1 吃药提醒：开机重排闹钟；到点发全屏提醒通知（通知权限在设置里添加药物时运行时申请） -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- v0.8.0 整点自动报时（可选，默认关闭）：息屏报时短暂唤醒 CPU，读完即释放 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
@@ -149,5 +151,7 @@
             android:turnScreenOn="true"
             android:theme="@style/Theme.AnxinLauncher" />
         <receiver android:name=".ElderReminderAlarmReceiver" android:exported="false" />
+        <!-- v0.8.0 整点自动报时（可选，默认关闭）：与吃药提醒同一套 setAlarmClock 精确闹钟 -->
+        <receiver android:name=".ElderHourlyChimeReceiver" android:exported="false" />
     </application>
 </manifest>

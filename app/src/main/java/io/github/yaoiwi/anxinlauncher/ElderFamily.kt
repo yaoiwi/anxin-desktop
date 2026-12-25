@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Base64
 import android.provider.ContactsContract
 import org.json.JSONArray
 import org.json.JSONObject
@@ -89,6 +90,21 @@ object ElderFamily {
     /** 追加一位家人（纯函数）：自动去重、校验、封顶，结果可直接落盘 */
     fun addContact(current: List<FamilyContact>, contact: FamilyContact): List<FamilyContact> =
         sanitizeContacts(current + contact)
+
+    /**
+     * v0.8.0：调整家人顺序（纯函数）。把 [id] 对应的家人上移（delta=-1）或下移（delta=1），
+     * 越界时保持原顺序；未找到 id 也原样返回。家人页、微信选人页、磁贴头像都按这份顺序显示。
+     */
+    fun moveContact(list: List<FamilyContact>, id: String, delta: Int): List<FamilyContact> {
+        val from = list.indexOfFirst { it.id == id }
+        if (from < 0) return list
+        val to = (from + delta).coerceIn(0, list.lastIndex)
+        if (to == from) return list
+        val out = list.toMutableList()
+        val item = out.removeAt(from)
+        out.add(to, item)
+        return out
+    }
 
     fun toJson(list: List<FamilyContact>): String {
         val arr = JSONArray()
@@ -188,9 +204,47 @@ object FamilyAvatars {
         )
     }
 
+    /** v0.8.0：把本地头像读成 base64（写进备份）；文件不存在或过大返回 null */
+    fun readBase64(context: Context, name: String): String? {
+        val f = file(context, name) ?: return null
+        return try {
+            if (f.length() <= 0L || f.length() > MAX_B64_BYTES) return null
+            Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
+        } catch (_: Throwable) { null }
+    }
+
+    /**
+     * v0.8.0：从备份的 base64 恢复头像，写成新的本地 PNG 并返回文件名；坏数据或过大返回 null。
+     * 先按 base64 解码后的字节做尺寸校验（仅允许不超过 512px 的方形/矩形图），避免坏备份撑爆内存。
+     */
+    fun restoreFromBase64(context: Context, contactId: String, base64: String): String? {
+        if (base64.isBlank() || base64.length > MAX_B64_CHARS) return null
+        return try {
+            val bytes = Base64.decode(base64, Base64.NO_WRAP)
+            if (bytes.isEmpty() || bytes.size > MAX_B64_BYTES) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            if (bounds.outWidth > MAX_PX * 2 || bounds.outHeight > MAX_PX * 2) return null
+            val src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            if (src.width <= 0 || src.height <= 0) { src.recycle(); return null }
+            val scaled = scaleDown(src, MAX_PX)
+            val dir = File(context.filesDir, DIR).apply { mkdirs() }
+            val name = ElderFamily.avatarFileName(contactId, System.currentTimeMillis())
+            File(dir, name).outputStream().use { scaled.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            if (scaled !== src) scaled.recycle()
+            src.recycle()
+            name
+        } catch (_: Throwable) { null }
+    }
+
     fun delete(context: Context, name: String) {
         if (name.isNotBlank()) File(File(context.filesDir, DIR), name).delete()
     }
+
+    /** v0.8.0：单张头像备份体积上限（256px PNG 解码前原始字节 / base64 字符数） */
+    const val MAX_B64_BYTES = 700_000
+    const val MAX_B64_CHARS = 940_000
 }
 
 /**
