@@ -16,6 +16,11 @@ import javax.crypto.spec.PBEKeySpec
  *  - 不锁死用户：只保护「进入安心桌面子女设置」，不拦截家人页、求助页和紧急拨号；退出出口在子女设置与系统默认桌面设置里。
  */
 object ElderGuard {
+    /** v0.10.0：从长辈桌面「首次提醒」直达子女设置某个面板的 Intent extra 与取值 */
+    const val EXTRA_SETTINGS_PANEL = "open_panel"
+    const val PANEL_PERMISSIONS = "permissions"
+    const val PANEL_KEEPALIVE = "keepalive"
+
     // 内置动作磁贴的 key（用 @ 前缀与普通包名区分）
     const val ACTION_DIAL = "@action/dial"
     const val ACTION_SMS = "@action/sms"
@@ -409,6 +414,11 @@ class ElderPrefs(context: Context) {
     var setupWizardDone: Boolean
         get() = sp.getBoolean("setupWizardDone", false)
         set(v) { sp.edit { putBoolean("setupWizardDone", v) } }
+
+    /** v0.10.0：首次进入长辈桌面时的「权限与保活」提醒是否已弹出过（避免每次按 Home 都弹） */
+    var firstRunPromptShown: Boolean
+        get() = sp.getBoolean("firstRunPromptShown", false)
+        set(v) { sp.edit { putBoolean("firstRunPromptShown", v) } }
 
     /** v0.5.0：未接来电已读时间戳（打开未接来电浮层时更新） */
     var missedSeenAtMs: Long

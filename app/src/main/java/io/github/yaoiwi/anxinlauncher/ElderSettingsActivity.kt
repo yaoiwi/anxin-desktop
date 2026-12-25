@@ -37,6 +37,8 @@ class ElderSettingsActivity : ComponentActivity() {
                                 prefs.darkMode = it
                                 darkMode = it
                             },
+                            // v0.10.0：从桌面首次提醒可直达「给权限」或「保活」面板
+                            initialPanel = intent.getStringExtra(ElderGuard.EXTRA_SETTINGS_PANEL),
                         )
                     }
                 }

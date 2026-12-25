@@ -169,40 +169,52 @@ internal fun ElderRemindersDialog(
     }
 }
 
-/** 首次启动子女向导：权限 → 默认桌面 → 家人 → 磁贴 → PIN，可随时跳过 */
+/**
+ * 首次启动子女向导（v0.10.0 起 7 步）：欢迎 → 给权限 → 保持运行（保活）→ 默认桌面 → 家人 → 磁贴 → PIN。
+ * initialStep 支持从长辈桌面首次提醒直接跳到「给权限」（1）或「保活」（2）；可随时跳过。
+ */
 @Composable
 internal fun ElderSetupWizardDialog(
     permissionItems: List<io.github.yaoiwi.anxinlauncher.ElderPermissions.Item>,
     permissionStatus: Map<String, Boolean>,
+    keepAliveStatus: io.github.yaoiwi.anxinlauncher.ElderKeepAlive.Status,
     onGrantAllPermissions: () -> Unit,
     onGrantPermissionItem: (io.github.yaoiwi.anxinlauncher.ElderPermissions.Item) -> Unit,
     onOpenDefaultHome: () -> Unit,
+    onIgnoreBattery: () -> Unit,
+    onOpenAutoStart: () -> Unit,
+    onOpenAppDetails: () -> Unit,
     onOpenFamily: () -> Unit,
     onOpenTiles: () -> Unit,
     onOpenPin: () -> Unit,
     onFinish: () -> Unit,
     onDismiss: () -> Unit,
+    initialStep: Int = 0,
 ) {
-    var step by remember { mutableStateOf(0) }
+    val lastStep = 6
+    var step by remember(initialStep) { mutableStateOf(initialStep.coerceIn(0, lastStep)) }
     val titles = listOf(
         "欢迎使用安心桌面",
         "第 1 步：给权限（可跳过）",
-        "第 2 步：设为默认桌面",
-        "第 3 步：添加家人",
-        "第 4 步：挑桌面磁贴",
-        "第 5 步：设置 PIN（可选）",
+        "第 2 步：保持运行（保活）",
+        "第 3 步：设为默认桌面",
+        "第 4 步：添加家人",
+        "第 5 步：挑桌面磁贴",
+        "第 6 步：设置 PIN（可选）",
     )
     val bodies = listOf(
-        "花 2 分钟，把长辈桌面配好：给权限 → 设默认桌面 → 加家人 → 挑大磁贴 → 设密码。以后老人按 Home 键就能直接进桌面。",
+        "花 3 分钟，把长辈桌面配好：给权限 → 做保活 → 设默认桌面 → 加家人 → 挑大磁贴 → 设密码。以后老人按 Home 键就能直接进桌面。",
         "首次使用请按用途给权限：可一次全允许，也可只点需要的「允许」。不给权限不影响打电话、微信、家人等基础功能，以后在「权限管理」里随时补开。",
+        "国产手机常会自动清理后台。请把下面几项做好：忽略电池优化、允许自启动，再在最近任务里锁定安心桌面，这样提醒和微信助手才不会被杀掉。设为默认桌面后系统也会优先保留本应用。",
         "设为默认桌面后，老人按 Home 键直接进入大字桌面，不用再找 App 图标。",
         "添加 2~6 位家人并填好微信备注名，老人就能一键打电话、打微信视频。",
         "默认有打电话、微信、家人、支付宝、拍照；还能加收款码、扫一扫、吃药提醒、手电筒等，按习惯排顺序。",
         "设置 4~8 位数字密码，防止老人误改设置；长辈桌面本身永远不锁。也可以跳过。",
     )
-    val actions = listOf(
+    val actions: List<Pair<String, () -> Unit>> = listOf(
         "开始配置" to { step = 1 },
         "一次允许全部" to onGrantAllPermissions,
+        "去忽略电池优化" to onIgnoreBattery,
         "去设默认桌面" to onOpenDefaultHome,
         "去添加家人" to onOpenFamily,
         "去挑磁贴" to onOpenTiles,
@@ -217,7 +229,7 @@ internal fun ElderSetupWizardDialog(
             Spacer(Modifier.height(12.dp))
             Text(bodies[step], fontSize = 15.sp, lineHeight = 24.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             if (step == 0) {
                 AppButton(text = "开始配置", modifier = Modifier.fillMaxWidth(), onClick = { step = 1 })
                 Spacer(Modifier.height(8.dp))
@@ -235,20 +247,37 @@ internal fun ElderSetupWizardDialog(
                     }
                     Spacer(Modifier.height(10.dp))
                 }
-                // 每步只放一个主操作按钮，避免三个按钮挤一行被裁切
-                AppButton(
-                    text = actions[step].first,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = step != 1 || permissionItems.any {
-                        !io.github.yaoiwi.anxinlauncher.ElderPermissions.isGranted(it, permissionStatus)
-                    },
-                    onClick = actions[step].second,
-                )
-                Spacer(Modifier.height(8.dp))
+                if (step == 2) {
+                    // v0.10.0 保活步骤：每项自带操作按钮，不再放主按钮，避免重复
+                    LazyColumn(modifier = Modifier.heightIn(max = 330.dp)) {
+                        item {
+                            KeepAliveChecklist(
+                                status = keepAliveStatus,
+                                onOpenDefaultHome = onOpenDefaultHome,
+                                onIgnoreBattery = onIgnoreBattery,
+                                onOpenAutoStart = onOpenAutoStart,
+                                onOpenAppDetails = onOpenAppDetails,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (step != 2) {
+                    // 每步只放一个主操作按钮，避免三个按钮挤一行被裁切
+                    AppButton(
+                        text = actions[step].first,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = step != 1 || permissionItems.any {
+                            !io.github.yaoiwi.anxinlauncher.ElderPermissions.isGranted(it, permissionStatus)
+                        },
+                        onClick = actions[step].second,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppButton(text = "跳过向导", onClick = onDismiss)
                     Spacer(Modifier.weight(1f))
-                    if (step < 5) {
+                    if (step < lastStep) {
                         AppButton(text = "下一步", onClick = { step += 1 })
                     } else {
                         AppButton(text = "完成配置", onClick = { onFinish(); onDismiss() })

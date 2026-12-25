@@ -51,6 +51,7 @@ import io.github.yaoiwi.anxinlauncher.ElderGuard
 import io.github.yaoiwi.anxinlauncher.ElderHourlyChime
 import io.github.yaoiwi.anxinlauncher.ElderHomeActivity
 import io.github.yaoiwi.anxinlauncher.ElderInfoCardStore
+import io.github.yaoiwi.anxinlauncher.ElderKeepAlive
 import io.github.yaoiwi.anxinlauncher.ElderMedsStore
 import io.github.yaoiwi.anxinlauncher.ElderMedAlarm
 import io.github.yaoiwi.anxinlauncher.ElderMissedCalls
@@ -140,6 +141,7 @@ private fun openDefaultHomeSettings(
 fun ElderSettingsScreen(
     darkMode: Boolean,
     onDarkModeChange: (Boolean) -> Unit,
+    initialPanel: String? = null,
 ) {
     val context = LocalContext.current
     val prefs = remember { ElderPrefs(context) }
@@ -184,7 +186,18 @@ fun ElderSettingsScreen(
     var remindersCount by remember { mutableStateOf(remindersStore.load().size) }
     var sosAutoSms by remember { mutableStateOf(prefs.sosAutoSms) }
     var showReminders by remember { mutableStateOf(false) }
+    // v0.10.0：从长辈桌面「首次提醒」直达权限 / 保活（未完成向导时直接跳到对应步骤）
+    val requestedPanel = initialPanel
+    val wizardInitialStep = when {
+        !prefs.setupWizardDone && requestedPanel == ElderGuard.PANEL_PERMISSIONS -> 1
+        !prefs.setupWizardDone && requestedPanel == ElderGuard.PANEL_KEEPALIVE -> 2
+        else -> 0
+    }
     var showWizard by remember { mutableStateOf(!prefs.setupWizardDone) }
+    var keepAliveStatus by remember { mutableStateOf(ElderKeepAlive.status(context)) }
+    var showKeepAlive by remember {
+        mutableStateOf(prefs.setupWizardDone && requestedPanel == ElderGuard.PANEL_KEEPALIVE)
+    }
     // v0.5.4：首次使用权限引导（集中申请 + 设置页随时补开）
     var permissionVersion by remember { mutableStateOf(0) }
     val permissionItems = remember { ElderPermissions.itemsFor(Build.VERSION.SDK_INT) }
@@ -193,7 +206,9 @@ fun ElderSettingsScreen(
             context.checkSelfPermission(it.permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
         ) }
     }
-    var showPermissionGuide by remember { mutableStateOf(false) }
+    var showPermissionGuide by remember {
+        mutableStateOf(prefs.setupWizardDone && requestedPanel == ElderGuard.PANEL_PERMISSIONS)
+    }
     var showVoiceEngine by remember { mutableStateOf(false) }
     // v0.8.1：默认电话卡选择（-1 跟随系统 / 0 卡1 / 1 卡2）
     var showSimPick by remember { mutableStateOf(false) }
@@ -230,6 +245,7 @@ fun ElderSettingsScreen(
                 repeatUnconfirmed = prefs.repeatUnconfirmed
                 lastBackupAt = prefs.lastBackupAtMs
                 pinHintSaved = prefs.pinHint
+                keepAliveStatus = ElderKeepAlive.status(context)
                 val probeAt = prefs.wxProbeResultAtMs
                 if (probeAt > prefs.wxProbeShownAtMs) {
                     WxProbeOutcome.parse(prefs.wxProbeResult)?.let { wxProbeOutcome = it }
@@ -549,6 +565,15 @@ fun ElderSettingsScreen(
                     title = "权限管理（已允许 ${permissionStatus.values.count { it }}/${permissionItems.size} 项）",
                     summary = "首次使用时逐项申请的权限都在这里；可单独允许或到系统设置里关闭",
                     onClick = { showPermissionGuide = true },
+                )
+                SectionDivider()
+                ActionRow(
+                    title = "保持运行（保活检查）",
+                    summary = ElderKeepAlive.summary(keepAliveStatus),
+                    onClick = {
+                        keepAliveStatus = ElderKeepAlive.status(context)
+                        showKeepAlive = true
+                    },
                 )
                 SectionDivider()
                 ActionRow(
@@ -1104,6 +1129,24 @@ fun ElderSettingsScreen(
             onDismiss = { showReminders = false },
         )
     }
+    if (showKeepAlive) {
+        ElderKeepAliveDialog(
+            status = keepAliveStatus,
+            onOpenDefaultHome = { openDefaultHomeSettings(context, roleLauncher) },
+            onIgnoreBattery = {
+                if (!ElderKeepAlive.requestIgnoreBatteryOptimization(context)) {
+                    toast(context, "打不开电池优化页面，请到系统设置 → 电池 → 电池优化里把「安心桌面」设为「不限制」")
+                }
+            },
+            onOpenAutoStart = {
+                if (!ElderKeepAlive.openAutoStartSettings(context)) {
+                    toast(context, "已打开应用信息页，请在里面找「自启动 / 后台管理」允许安心桌面")
+                }
+            },
+            onOpenAppDetails = { ElderKeepAlive.openAppDetails(context) },
+            onDismiss = { showKeepAlive = false },
+        )
+    }
     if (showPermissionGuide) {
         ElderPermissionGuideDialog(
             items = permissionItems,
@@ -1161,12 +1204,25 @@ fun ElderSettingsScreen(
         ElderSetupWizardDialog(
             permissionItems = permissionItems,
             permissionStatus = permissionStatus,
+            keepAliveStatus = keepAliveStatus,
             onGrantAllPermissions = { permissionLauncher.launch(ElderPermissions.allPermissions(Build.VERSION.SDK_INT)) },
             onGrantPermissionItem = { permissionLauncher.launch(arrayOf(it.permission)) },
             onOpenDefaultHome = { openDefaultHomeSettings(context, roleLauncher) },
+            onIgnoreBattery = {
+                if (!ElderKeepAlive.requestIgnoreBatteryOptimization(context)) {
+                    toast(context, "打不开电池优化页面，请到系统设置 → 电池 → 电池优化里把「安心桌面」设为「不限制」")
+                }
+            },
+            onOpenAutoStart = {
+                if (!ElderKeepAlive.openAutoStartSettings(context)) {
+                    toast(context, "已打开应用信息页，请在里面找「自启动 / 后台管理」允许安心桌面")
+                }
+            },
+            onOpenAppDetails = { ElderKeepAlive.openAppDetails(context) },
             onOpenFamily = { showFamily = true },
             onOpenTiles = { showTiles = true },
             onOpenPin = { showPinEdit = true },
+            initialStep = wizardInitialStep,
             onFinish = {
                 prefs.setupWizardDone = true
                 showWizard = false

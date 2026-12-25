@@ -79,6 +79,7 @@ import io.github.yaoiwi.anxinlauncher.ElderFamily
 import io.github.yaoiwi.anxinlauncher.ElderFamilyStore
 import io.github.yaoiwi.anxinlauncher.ElderGuard
 import io.github.yaoiwi.anxinlauncher.ElderInfoCardStore
+import io.github.yaoiwi.anxinlauncher.ElderKeepAlive
 import io.github.yaoiwi.anxinlauncher.ElderLog
 import io.github.yaoiwi.anxinlauncher.ElderLunar
 import io.github.yaoiwi.anxinlauncher.ElderMeds
@@ -111,6 +112,19 @@ import java.util.Locale
 
 private fun toast(context: Context, msg: String) {
     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+}
+
+
+/** v0.10.0：打开子女设置并直达某个面板（未完成向导时由设置页跳到对应步骤） */
+private fun openSettingsPanel(context: Context, panel: String) {
+    try {
+        context.startActivity(
+            Intent(context, ElderSettingsActivity::class.java)
+                .putExtra(ElderGuard.EXTRA_SETTINGS_PANEL, panel)
+        )
+    } catch (_: Throwable) {
+        toast(context, "打不开子女设置，请再试一次")
+    }
 }
 
 /** v0.5.5：报时失败时明确提示原因，不再静默无声 */
@@ -215,6 +229,10 @@ fun ElderHomeScreen(
     // v0.8.0：首页长按卡片编辑前先验证 PIN（设置过 PIN 且不在 5 分钟免密期时）
     var pendingEditKey by remember { mutableStateOf<String?>(null) }
     var showEditPin by remember { mutableStateOf(false) }
+    // v0.10.0：安装后第一次进入桌面，先提醒子女把「权限」和「保活」配好（只弹一次）
+    var showFirstRun by remember {
+        mutableStateOf(ElderKeepAlive.shouldPromptFirstRun(prefs.setupWizardDone, prefs.firstRunPromptShown))
+    }
 
     // v0.7.0：Windows 磁贴主题下，二级页面（家人 / 微信 / 求助 / 信息卡 / 未接来电 / 拨号盘）同步使用磁贴色块
     val wpTiles = ElderHomeStyle.clamp(homeStyle) == ElderHomeStyle.WINDOWS
@@ -396,6 +414,50 @@ fun ElderHomeScreen(
                         },
                         onRefreshTiles = onRefreshTiles,
                     )
+                }
+            }
+        }
+
+        // v0.10.0：第一次进入桌面时，提醒子女先做「权限」和「保活」两件事
+        if (showFirstRun) {
+            val dismissFirstRun: () -> Unit = {
+                prefs.firstRunPromptShown = true
+                showFirstRun = false
+            }
+            Dialog(onDismissRequest = dismissFirstRun, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(0.92f).clip(RoundedCornerShape(24.dp))
+                        .background(MiuixTheme.colorScheme.surface).padding(20.dp),
+                ) {
+                    Text("第一次使用，请子女帮忙设置", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "为了让老人用着稳定，先完成两件事：\n" +
+                            "1. 给权限：按用途允许拨号、未接来电、吃药提醒等；\n" +
+                            "2. 做保活：设为默认桌面、忽略电池优化、允许自启动，避免被系统清理。\n\n" +
+                            "点下面按钮进入子女设置，向导会一步步带你完成。",
+                        fontSize = 14.sp, lineHeight = 22.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AppButton(
+                            text = "去设置权限",
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                dismissFirstRun()
+                                openSettingsPanel(context, ElderGuard.PANEL_PERMISSIONS)
+                            },
+                        )
+                        AppButton(
+                            text = "去设置保活",
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                dismissFirstRun()
+                                openSettingsPanel(context, ElderGuard.PANEL_KEEPALIVE)
+                            },
+                        )
+                        AppButton(text = "稍后再说", modifier = Modifier.fillMaxWidth(), onClick = dismissFirstRun)
+                    }
                 }
             }
         }
