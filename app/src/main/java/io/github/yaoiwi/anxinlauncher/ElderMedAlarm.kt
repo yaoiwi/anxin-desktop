@@ -8,23 +8,31 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * 吃药提醒闹钟（v0.4.1）：
+ * 吃药提醒闹钟（v0.4.1，v0.9.0 加未确认重复响铃）：
  *  - 用 AlarmManager.setAlarmClock 精确触发（免 SCHEDULE_EXACT_ALARM 特殊权限，系统把它当
  *    用户闹钟对待，锁定/省电下也尽量准时）；
  *  - 到点发「全屏提醒」通知（USE_FULL_SCREEN_INTENT）：锁屏亮屏直接进入
  *    [ElderMedReminderActivity] 全屏大字页面；
- *  - 触发后自动排下一个最近的服药时间；重启后由 [ElderBootReceiver] 重排。
+ *  - 触发后自动排下一个最近的服药时间；重启后由 [ElderBootReceiver] 重排；
+ *  - v0.9.0：「稍后提醒」与「未确认重复响铃」都走带药 id 的跟进闹钟，到点按 id 提醒
+ *    （不再依赖时间精确匹配，修复了「点稍后再提醒后到点不响」的问题）；
+ *    老人没点「已服用」就每 10 分钟再响一次，最多 3 次（含首次），可由设置页开关关闭。
  */
 object ElderMedAlarm {
     private const val REQUEST_CODE = 4001
+    private const val REQUEST_CODE_FOLLOW = 4002
     const val CHANNEL_ID = "med_reminder"
     const val EXTRA_SNOOZE_MINUTES = "snooze_minutes"
+    /** v0.9.0：跟进闹钟（稍后再提醒 / 未确认重复响铃） */
+    const val ACTION_FOLLOW = "io.github.yaoiwi.anxinlauncher.action.MED_FOLLOW"
+    const val EXTRA_IDS = "med_ids"
+    const val EXTRA_KEY = "follow_key"
+    const val EXTRA_FOLLOW = "follow_up"
 
     fun scheduleNext(context: Context, nowMillis: Long = System.currentTimeMillis()) {
         val app = context.applicationContext
@@ -61,13 +69,56 @@ object ElderMedAlarm {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             am.cancel(pi)
+            cancelFollowUp(app)
         } catch (_: Throwable) {}
     }
 
-    /** 稍后提醒：从现在起 [minutes] 分钟后再次全屏提醒 */
-    fun snooze(context: Context, minutes: Int) {
+    /** v0.9.0：排一个带药 id 的跟进闹钟（稍后再提醒 / 未确认重复响铃） */
+    fun scheduleFollowUp(context: Context, medIds: List<String>, atMs: Long, key: String) {
+        if (medIds.isEmpty()) return
+        val app = context.applicationContext
+        val intent = Intent(app, ElderMedAlarmReceiver::class.java).apply {
+            action = ACTION_FOLLOW
+            putStringArrayListExtra(EXTRA_IDS, ArrayList(medIds))
+            putExtra(EXTRA_KEY, key)
+        }
+        val pi = PendingIntent.getBroadcast(
+            app,
+            REQUEST_CODE_FOLLOW,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        try {
+            val am = app.getSystemService(AlarmManager::class.java) ?: return
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(atMs, pi), pi)
+        } catch (_: Throwable) {}
+    }
+
+    fun cancelFollowUp(context: Context) {
+        val app = context.applicationContext
+        try {
+            val am = app.getSystemService(AlarmManager::class.java) ?: return
+            val pi = PendingIntent.getBroadcast(
+                app,
+                REQUEST_CODE_FOLLOW,
+                Intent(app, ElderMedAlarmReceiver::class.java).apply { action = ACTION_FOLLOW },
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            )
+            if (pi != null) {
+                am.cancel(pi)
+                pi.cancel()
+            }
+        } catch (_: Throwable) {}
+    }
+
+    /** 稍后提醒：从现在起 [minutes] 分钟后再次全屏提醒（按药 id，不再依赖时间匹配） */
+    fun snooze(context: Context, minutes: Int, medIds: List<String> = emptyList(), key: String = "") {
         val app = context.applicationContext
         val fireAt = System.currentTimeMillis() + minutes.coerceIn(1, 120) * 60_000L
+        if (medIds.isNotEmpty()) {
+            scheduleFollowUp(app, medIds, fireAt, key)
+            return
+        }
         val pi = PendingIntent.getBroadcast(
             app,
             REQUEST_CODE,
@@ -81,7 +132,6 @@ object ElderMedAlarm {
     }
 
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
@@ -97,15 +147,47 @@ object ElderMedAlarm {
     }
 }
 
-/** 闹钟到点：发全屏提醒通知并排下一个 */
+/** 闹钟到点：发全屏提醒通知、按需排未确认重复响铃并排下一个 */
 class ElderMedAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
         val meds = try { ElderMedsStore(app).load() } catch (_: Throwable) { emptyList() }
-        if (meds.isNotEmpty()) {
+        val today = java.time.LocalDate.now().toString()
+        val store = ElderFollowStore(app)
+        val prefs = try { ElderPrefs(app) } catch (_: Throwable) { null }
+        val repeatOn = prefs?.repeatUnconfirmed ?: true
+        val isFollow = intent.action == ElderMedAlarm.ACTION_FOLLOW
+        if (isFollow) {
+            val ids = intent.getStringArrayListExtra(ElderMedAlarm.EXTRA_IDS)?.toList().orEmpty()
+            val key = intent.getStringExtra(ElderMedAlarm.EXTRA_KEY).orEmpty()
+            val taken = try { ElderMedsStore(app).takenToday(today) } catch (_: Throwable) { emptySet() }
+            val pending = ElderFollowUp.pendingIds(ids, taken)
+            val dueMeds = meds.filter { it.id in pending }
+            if (pending.isEmpty() || dueMeds.isEmpty()) {
+                store.clear(key)
+                ElderMedAlarm.cancelFollowUp(app)
+            } else {
+                val attempts = store.bump(key)
+                notifyFullScreen(app, dueMeds.map { it.name }, pending, key, followUp = true)
+                if (repeatOn && ElderFollowUp.shouldRepeat(attempts)) {
+                    ElderMedAlarm.scheduleFollowUp(app, pending, ElderFollowUp.nextFireAt(now), key)
+                } else {
+                    ElderMedAlarm.cancelFollowUp(app)
+                }
+            }
+        } else {
             val due = dueMedNames(meds, now)
-            if (due.isNotEmpty()) notifyFullScreen(app, due)
+            if (due.isNotEmpty()) {
+                val dueMeds = meds.filter { it.name in due }
+                val ids = dueMeds.map { it.id }.distinct()
+                val key = ElderFollowUp.medKey(today, dueMeds.firstOrNull()?.time ?: "")
+                store.start(key)
+                notifyFullScreen(app, due, ids, key, followUp = false)
+                if (repeatOn && ElderFollowUp.shouldRepeat(1)) {
+                    ElderMedAlarm.scheduleFollowUp(app, ids, ElderFollowUp.nextFireAt(now), key)
+                }
+            }
         }
         // 通知里已排「稍后提醒」；这里同时恢复常规节奏，防止用户忽略通知后链条断裂
         ElderMedAlarm.scheduleNext(app, now + 60_000L)
@@ -118,38 +200,37 @@ class ElderMedAlarmReceiver : BroadcastReceiver() {
             return meds.filter { it.time == time }.map { it.name }
         }
 
-        fun notifyFullScreen(context: Context, medNames: List<String>) {
+        fun notifyFullScreen(
+            context: Context,
+            medNames: List<String>,
+            medIds: List<String> = emptyList(),
+            key: String = "",
+            followUp: Boolean = false,
+        ) {
             ElderMedAlarm.ensureChannel(context)
+            val launchIntent = Intent(context, ElderMedReminderActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putStringArrayListExtra(ElderMedAlarm.EXTRA_IDS, ArrayList(medIds))
+                .putExtra(ElderMedAlarm.EXTRA_KEY, key)
+                .putExtra(ElderMedAlarm.EXTRA_FOLLOW, followUp)
             val launch = PendingIntent.getActivity(
                 context,
-                2001,
-                Intent(context, ElderMedReminderActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                if (followUp) 2002 else 2001,
+                launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val title = "该吃药了"
+            val title = if (followUp) "该吃药了（还没确认）" else "该吃药了"
             val text = "今天 ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())} 要吃：${medNames.joinToString("、")}"
-            val notification: Notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(context, ElderMedAlarm.CHANNEL_ID)
-                    .setContentTitle(title)
-                    .setContentText(text)
-                    .setStyle(Notification.BigTextStyle().bigText(text))
-                    .setSmallIcon(android.R.drawable.ic_notification_overlay)
-                    .setCategory(Notification.CATEGORY_ALARM)
-                    .setFullScreenIntent(launch, true)
-                    .setAutoCancel(true)
-                    .build()
-            } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(context)
-                    .setContentTitle(title)
-                    .setContentText(text)
-                    .setSmallIcon(android.R.drawable.ic_notification_overlay)
-                    .setPriority(Notification.PRIORITY_MAX)
-                    .setFullScreenIntent(launch, true)
-                    .setAutoCancel(true)
-                    .build()
-            }
+            // minSdk 26：直接用 NotificationChannel（App 自带渠道），无需旧版分支
+            val notification: Notification = Notification.Builder(context, ElderMedAlarm.CHANNEL_ID)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setSmallIcon(android.R.drawable.ic_notification_overlay)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setFullScreenIntent(launch, true)
+                .setAutoCancel(true)
+                .build()
             try {
                 context.getSystemService(NotificationManager::class.java)?.notify(3001, notification)
             } catch (_: Throwable) {}

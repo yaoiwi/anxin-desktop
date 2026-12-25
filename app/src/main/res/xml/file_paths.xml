@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- v0.9.0 只暴露应用缓存里的日志导出目录，供 FileProvider 分享日志给家属 -->
+    <cache-path name="exports" path="exports/" />
+</paths>

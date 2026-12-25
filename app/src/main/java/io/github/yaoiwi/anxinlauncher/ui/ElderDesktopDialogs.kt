@@ -46,6 +46,8 @@ fun ElderPinEditDialog(onSaved: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var p1 by remember { mutableStateOf("") }
     var p2 by remember { mutableStateOf("") }
+    // v0.9.0：PIN 提示（可选），验证页可点「查看提示」回忆，不直接写密码
+    var hintText by remember { mutableStateOf(ElderPrefs(context).pinHint) }
     var err by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -63,6 +65,18 @@ fun ElderPinEditDialog(onSaved: () -> Unit, onDismiss: () -> Unit) {
             TextField(value = p1, onValueChange = { p1 = it.filter { c -> c.isDigit() }.take(8) }, label = "输入 4~8 位数字密码", modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             TextField(value = p2, onValueChange = { p2 = it.filter { c -> c.isDigit() }.take(8) }, label = "再输入一次确认", modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            TextField(
+                value = hintText,
+                onValueChange = { hintText = it.take(ElderGuard.PIN_HINT_MAX) },
+                label = "密码提示（可选，最多 ${ElderGuard.PIN_HINT_MAX} 字，别直接写密码）",
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "忘记密码时可在验证页点「查看提示」回忆；提示只存在本机，不随备份导出。",
+                fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
             if (err.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Text(err, fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
@@ -78,6 +92,7 @@ fun ElderPinEditDialog(onSaved: () -> Unit, onDismiss: () -> Unit) {
                         else -> {
                             val prefs = ElderPrefs(context)
                             prefs.savePin(p1)
+                            prefs.pinHint = hintText
                             prefs.pinEnabled = true
                             // 刚设置完密码也视为已验证，避免子女立刻被挡在门外
                             ElderPrefs(context).verify(p1)

@@ -43,6 +43,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.yaoiwi.anxinlauncher.BuildConfig
 import io.github.yaoiwi.anxinlauncher.ElderBackup
+import io.github.yaoiwi.anxinlauncher.ElderBackupHint
 import io.github.yaoiwi.anxinlauncher.ElderCredits
 import io.github.yaoiwi.anxinlauncher.ElderFamily
 import io.github.yaoiwi.anxinlauncher.ElderFamilyStore
@@ -172,6 +173,12 @@ fun ElderSettingsScreen(
         )
     }
     var hourlyChime by remember { mutableStateOf(prefs.hourlyChime) }
+    // v0.9.0：家人来电播报 / 提醒重复响铃 / 上次备份时间 / 返回系统桌面 PIN 防误退 / PIN 提示
+    var announceCaller by remember { mutableStateOf(prefs.announceCaller) }
+    var repeatUnconfirmed by remember { mutableStateOf(prefs.repeatUnconfirmed) }
+    var lastBackupAt by remember { mutableStateOf(prefs.lastBackupAtMs) }
+    var showExitPin by remember { mutableStateOf(false) }
+    var pinHintSaved by remember { mutableStateOf(prefs.pinHint) }
     // v0.5.0：未接来电/SOS 自动短信/通用提醒/首次向导（v0.7.0 起移除语音交互）
     val remindersStore = remember { ElderRemindersStore(context) }
     var remindersCount by remember { mutableStateOf(remindersStore.load().size) }
@@ -219,6 +226,10 @@ fun ElderSettingsScreen(
                 // v0.8.0：刷新最近成功拨出时间、整点报时开关；自检完成回到本页时自动弹结果
                 wxLastSuccessAt = prefs.wxLastSuccessAtMs
                 hourlyChime = prefs.hourlyChime
+                announceCaller = prefs.announceCaller
+                repeatUnconfirmed = prefs.repeatUnconfirmed
+                lastBackupAt = prefs.lastBackupAtMs
+                pinHintSaved = prefs.pinHint
                 val probeAt = prefs.wxProbeResultAtMs
                 if (probeAt > prefs.wxProbeShownAtMs) {
                     WxProbeOutcome.parse(prefs.wxProbeResult)?.let { wxProbeOutcome = it }
@@ -255,6 +266,22 @@ fun ElderSettingsScreen(
         toast(context, if (granted) "已授权读取通话记录，桌面可显示未接来电磁贴" else "未授权通话记录，未接来电提醒不会显示")
     }
     // v0.8.1：选择默认电话卡前先确认读取电话状态权限（识别卡槽用）
+    val announcePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val ok = result[android.Manifest.permission.READ_PHONE_STATE] == true &&
+            result[android.Manifest.permission.READ_CALL_LOG] == true
+        permissionVersion++
+        if (ok) {
+            prefs.announceCaller = true
+            announceCaller = true
+            toast(context, "已开启家人来电播报：家人来电会报出姓名")
+        } else {
+            prefs.announceCaller = false
+            announceCaller = false
+            toast(context, "需要「读取电话状态」和「读取通话记录」才能识别来电号码，已保持关闭")
+        }
+    }
     val simPickPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -357,6 +384,9 @@ fun ElderSettingsScreen(
                 exportedAt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(now)),
             ).toString()
             context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            // v0.9.0：记录导出时间，用于备份超期提醒
+            prefs.lastBackupAtMs = System.currentTimeMillis()
+            lastBackupAt = prefs.lastBackupAtMs
             toast(context, "备份已导出（含家人头像；PIN 不在备份内）")
         } catch (_: Throwable) {
             toast(context, "导出失败，请重试或换一个位置保存")
@@ -440,8 +470,10 @@ fun ElderSettingsScreen(
                 SectionDivider()
                 ActionRow(
                     title = "返回系统桌面",
-                    summary = "临时切回手机原来的桌面；该出口放在这里，避免老人首屏误触离开",
-                    onClick = { returnToOriginalLauncher(context) },
+                    summary = "临时切回手机原来的桌面；该出口放在这里，避免老人首屏误触离开（设了 PIN 时需先验证）",
+                    onClick = {
+                        if (prefs.needsGate()) showExitPin = true else returnToOriginalLauncher(context)
+                    },
                 )
             }
         }
@@ -564,6 +596,29 @@ fun ElderSettingsScreen(
                     onClick = { showReminders = true },
                 )
                 SectionDivider()
+                // v0.9.0：提醒未确认重复响铃（吃药与日程共用）
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("提醒没确认就重复响铃", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            if (repeatUnconfirmed) "已开启：吃药 / 日程响铃后，没点「已服用」或「知道了」就每 10 分钟再响一次，最多 3 次"
+                            else "未开启：每项提醒只响一次，错过后只在桌面顶部提示",
+                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                        )
+                    }
+                    Spacer(Modifier.padding(start = 8.dp))
+                    AppButton(text = if (repeatUnconfirmed) "关闭" else "开启", onClick = {
+                        val next = !repeatUnconfirmed
+                        prefs.repeatUnconfirmed = next
+                        repeatUnconfirmed = next
+                        toast(context, if (next) "已开启：提醒未确认会每 10 分钟再响，最多 3 次" else "已关闭：提醒只响一次")
+                    })
+                }
+                SectionDivider()
                 ActionRow(
                     title = "语音引擎与报时（点一下报时 / 整点自动报时）",
                     summary = ElderSpeech.diagnose(context) +
@@ -628,6 +683,47 @@ fun ElderSettingsScreen(
                         }
                     },
                 )
+                SectionDivider()
+                // v0.9.0：家人来电语音播报（只播报「管理家人」里的号码）
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("家人来电语音播报", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            if (announceCaller) "已开启：家人打来电话时播报「XX 来电话了，快接电话」；只播报家人名单里的号码"
+                            else "未开启：来电时只响铃，不播报姓名",
+                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                        )
+                    }
+                    Spacer(Modifier.padding(start = 8.dp))
+                    AppButton(text = if (announceCaller) "关闭" else "开启", onClick = {
+                        if (announceCaller) {
+                            prefs.announceCaller = false
+                            announceCaller = false
+                            toast(context, "已关闭来电语音播报")
+                        } else {
+                            val ok = context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                                context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (ok) {
+                                prefs.announceCaller = true
+                                announceCaller = true
+                                toast(context, "已开启家人来电播报")
+                            } else {
+                                announcePermissionLauncher.launch(
+                                    arrayOf(
+                                        android.Manifest.permission.READ_PHONE_STATE,
+                                        android.Manifest.permission.READ_CALL_LOG,
+                                    )
+                                )
+                            }
+                        }
+                    })
+                }
                 SectionDivider()
                 val wxVersionText = remember(wxHelperOn) { WeChatCallLauncher.weChatVersion(context) }
                 val wxLastSuccessText = remember(wxLastSuccessAt) {
@@ -882,8 +978,8 @@ fun ElderSettingsScreen(
                 SectionDivider()
                 ActionRow(
                     title = "设置 / 修改 PIN 密码",
-                    summary = if (prefs.hasPin) "已设置（4~8 位数字）；修改后下次进设置生效"
-                    else "未设置密码（4~8 位数字）",
+                    summary = (if (prefs.hasPin) "已设置（4~8 位数字）" else "未设置密码（4~8 位数字）") +
+                        " · 密码提示：" + (if (pinHintSaved.isNotBlank()) pinHintSaved else "未设置（可顺手填一条帮自己回忆）"),
                     onClick = { showPinEdit = true },
                 )
             }
@@ -897,7 +993,7 @@ fun ElderSettingsScreen(
             Column {
                 ActionRow(
                     title = "导出备份",
-                    summary = "把桌面卡片、信息卡、家人列表和界面偏好存成一个 JSON 文件（不含 PIN），换手机/备份用",
+                    summary = ElderBackupHint.exportSummary(lastBackupAt, System.currentTimeMillis()),
                     onClick = {
                         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())
                         exportLauncher.launch("安心桌面备份-$stamp.json")
@@ -940,9 +1036,22 @@ fun ElderSettingsScreen(
         ElderPinEditDialog(
             onSaved = {
                 pinEnabled = true
+                pinHintSaved = prefs.pinHint
                 toast(context, "PIN 已保存并开启保护")
             },
             onDismiss = { showPinEdit = false },
+        )
+    }
+    // v0.9.0：返回系统桌面前的 PIN 验证（防老人误触离开桌面）
+    if (showExitPin) {
+        ElderPinVerifyDialog(
+            title = "返回系统桌面需验证子女密码",
+            hintText = "输入 PIN 后点「确认」返回系统桌面",
+            onVerified = {
+                showExitPin = false
+                returnToOriginalLauncher(context)
+            },
+            onDismiss = { showExitPin = false },
         )
     }
     if (showTiles) {
@@ -1142,113 +1251,44 @@ fun ElderSettingsScreen(
         }
     }
 
-    // v0.8.0：自检相关弹窗
+    // v0.9.0：自检相关弹窗抽到 ElderSettingsProbeDialogs.kt，本页只保留状态与触发
     if (showWxProbeNotReady) {
-        Dialog(onDismissRequest = { showWxProbeNotReady = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Column(
-                modifier = Modifier.fillMaxWidth(0.9f).clip(RoundedCornerShape(24.dp))
-                    .background(MiuixTheme.colorScheme.surface).padding(20.dp),
-            ) {
-                Text("微信通话助手还没开启", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "请先到系统设置 → 无障碍，把「安心桌面 · 微信通话助手」打开（从旧版升级要先关一下再打开），再回来点「微信通话助手自检」。",
-                    fontSize = 14.sp, lineHeight = 21.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    AppButton(text = "取消", onClick = { showWxProbeNotReady = false })
-                    Spacer(Modifier.width(8.dp))
-                    AppButton(text = "去开启", onClick = {
-                        showWxProbeNotReady = false
-                        WeChatCallLauncher.openAccessibilitySettings(context)
-                    })
-                }
-            }
-        }
+        WxProbeNotReadyDialog(
+            onDismiss = { showWxProbeNotReady = false },
+            onOpenSettings = {
+                showWxProbeNotReady = false
+                WeChatCallLauncher.openAccessibilitySettings(context)
+            },
+        )
     }
     if (showWxProbeConfirm) {
-        Dialog(onDismissRequest = { showWxProbeConfirm = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Column(
-                modifier = Modifier.fillMaxWidth(0.9f).clip(RoundedCornerShape(24.dp))
-                    .background(MiuixTheme.colorScheme.surface).padding(20.dp),
-            ) {
-                Text("开始微信通话助手自检？", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "将打开微信并停留最多约 8 秒：只读取界面文字，检查能否看到微信主页和搜索入口。不会输入文字、不会点任何按钮、不会搜人、不会拨出电话；结束后自动回到这里显示结果。",
-                    fontSize = 14.sp, lineHeight = 21.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    AppButton(text = "取消", onClick = { showWxProbeConfirm = false })
-                    Spacer(Modifier.width(8.dp))
-                    AppButton(text = "开始检测", onClick = {
-                        showWxProbeConfirm = false
-                        val started = try {
-                            WeChatCallAccessibilityService.instance?.startProbe() == true
-                        } catch (_: Throwable) { false }
-                        if (!started) {
-                            toast(context, "微信通话助手未连接，请先到系统无障碍关闭再重新打开")
-                            WeChatCallLauncher.openAccessibilitySettings(context)
-                        } else {
-                            prefs.wxProbeRequestedAtMs = System.currentTimeMillis()
-                            if (!WeChatCallLauncher.openWeChatHome(context)) {
-                                toast(context, "微信打不开，请确认已安装微信后再试")
-                            }
-                        }
-                    })
+        WxProbeConfirmDialog(
+            onDismiss = { showWxProbeConfirm = false },
+            onStart = {
+                showWxProbeConfirm = false
+                val started = try {
+                    WeChatCallAccessibilityService.instance?.startProbe() == true
+                } catch (_: Throwable) { false }
+                if (!started) {
+                    toast(context, "微信通话助手未连接，请先到系统无障碍关闭再重新打开")
+                    WeChatCallLauncher.openAccessibilitySettings(context)
+                } else {
+                    prefs.wxProbeRequestedAtMs = System.currentTimeMillis()
+                    if (!WeChatCallLauncher.openWeChatHome(context)) {
+                        toast(context, "微信打不开，请确认已安装微信后再试")
+                    }
                 }
-            }
-        }
+            },
+        )
     }
     wxProbeOutcome?.let { outcome ->
-        Dialog(onDismissRequest = { wxProbeOutcome = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Column(
-                modifier = Modifier.fillMaxWidth(0.92f).clip(RoundedCornerShape(24.dp))
-                    .background(MiuixTheme.colorScheme.surface).padding(20.dp),
-            ) {
-                Text("微信通话助手自检结果", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    outcome.describe(WeChatCallLauncher.weChatVersion(context)),
-                    fontSize = 14.sp, lineHeight = 22.sp,
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    AppButton(text = "完成", onClick = { wxProbeOutcome = null })
-                }
-            }
-        }
+        WxProbeResultDialog(
+            outcome = outcome,
+            onDismiss = { wxProbeOutcome = null },
+            onOpenWeChat = {
+                wxProbeOutcome = null
+                WeChatCallLauncher.openWeChatHome(context)
+            },
+        )
     }
-}
-
-@Composable
-private fun ActionRow(title: String, summary: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
-            Spacer(Modifier.height(3.dp))
-            Text(summary, fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk)
-        }
-        Spacer(Modifier.padding(start = 8.dp))
-        Text("›", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = SettingsAccent)
-    }
-}
-
-@Composable
-private fun SectionDivider() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp)
-            .height(1.dp)
-            .background(SettingsDivider),
-    )
 }

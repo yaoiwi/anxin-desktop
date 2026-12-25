@@ -63,9 +63,12 @@ class ElderMedReminderActivity : ComponentActivity() {
             )
         }
         val store = ElderMedsStore(this)
-        val meds = ElderMedsStore(this).load()
+        val meds = store.load()
+        // v0.9.0：稍后提醒 / 未确认重复响铃带药 id 进来，按 id 显示；普通到点仍按当前时间匹配
+        val ids = intent.getStringArrayListExtra(ElderMedAlarm.EXTRA_IDS)?.toList().orEmpty()
+        val followKey = intent.getStringExtra(ElderMedAlarm.EXTRA_KEY).orEmpty()
         val dueNames = ElderMedAlarmReceiver.dueMedNames(meds, System.currentTimeMillis()).toSet()
-        val dueMeds = meds.filter { it.name in dueNames }
+        val dueMeds = if (ids.isNotEmpty()) meds.filter { it.id in ids } else meds.filter { it.name in dueNames }
         val dateKey = java.time.LocalDate.now().toString()
 
         setContent {
@@ -74,11 +77,16 @@ class ElderMedReminderActivity : ComponentActivity() {
                 takenIds = store.takenToday(dateKey),
                 onTaken = { id -> store.markTaken(id, dateKey) },
                 onFinish = {
+                    // 已服用：清除本批重复响铃计数与待触发的跟进闹钟
+                    try { ElderFollowStore(this).clear(followKey) } catch (_: Throwable) {}
+                    try { ElderMedAlarm.cancelFollowUp(this) } catch (_: Throwable) {}
                     ElderMedAlarm.scheduleNext(this)
                     finish()
                 },
                 onSnooze = {
-                    ElderMedAlarm.snooze(this, 10)
+                    // 稍后提醒：重新计一轮，按药 id 在 10 分钟后再提醒（不再依赖时间精确匹配）
+                    try { ElderFollowStore(this).clear(followKey) } catch (_: Throwable) {}
+                    ElderMedAlarm.snooze(this, 10, dueMeds.map { it.id }, followKey)
                     finish()
                 },
             )

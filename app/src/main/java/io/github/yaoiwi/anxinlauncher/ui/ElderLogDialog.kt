@@ -3,6 +3,7 @@ package io.github.yaoiwi.anxinlauncher.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +74,33 @@ internal fun ElderLogDialog(onDismiss: () -> Unit) {
                 Text(content, fontSize = 11.sp, lineHeight = 16.sp, color = SettingsInk)
             }
             Spacer(Modifier.height(12.dp))
+            // v0.9.0：日志可一键导出为文本文件，通过系统分享（微信/QQ/邮件等）发给家属或开发者
+            AppButton(
+                text = "导出 / 分享日志文件",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val file = ElderLog.writeExport(context)
+                    if (file == null) {
+                        Toast.makeText(context, "导出日志失败，请重试", Toast.LENGTH_SHORT).show()
+                    } else {
+                        try {
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                context, context.packageName + ".fileprovider", file,
+                            )
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                putExtra(Intent.EXTRA_SUBJECT, "安心桌面运行日志")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(send, "把日志发给…"))
+                        } catch (_: Throwable) {
+                            Toast.makeText(context, "没有可用的分享应用，可先点「复制日志」", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+            )
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,

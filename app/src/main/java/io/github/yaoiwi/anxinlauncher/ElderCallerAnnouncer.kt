@@ -1,0 +1,101 @@
+package io.github.yaoiwi.anxinlauncher
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.telephony.TelephonyManager
+
+/**
+ * v0.9.0：家人来电语音播报。
+ *
+ * 系统来电响起（PHONE_STATE = RINGING）时，读取来电号码并与「管理家人」里的号码比对，
+ * 命中家人就用本机 TTS 播报「XX 来电话了，快接电话」；非家人、无号码（对方隐藏号码或未允许
+ * 读取通话记录）一律静默，不打扰也不泄露。纯本地，不联网。
+ */
+object ElderCallerAnnouncer {
+    /** 号码规整：只保留数字，去掉 +86 / 0086 前缀；不足 4 位视为无效 */
+    fun normalize(number: String?): String {
+        val digits = number?.filter { it.isDigit() }.orEmpty()
+        if (digits.length < 4) return ""
+        return when {
+            digits.startsWith("0086") && digits.length > 7 -> digits.drop(4)
+            digits.startsWith("86") && digits.length > 7 -> digits.drop(2)
+            else -> digits
+        }
+    }
+
+    /**
+     * 两个号码是否算同号：短号（<7 位）必须完全一致；
+     * 长号（手机 11 位 / 带区号座机）比较末 8 位，兼容 +86、区号写法差异。
+     */
+    fun matches(a: String?, b: String?): Boolean {
+        val x = normalize(a)
+        val y = normalize(b)
+        if (x.isEmpty() || y.isEmpty()) return false
+        if (x.length < 7 || y.length < 7) return x == y
+        return x.takeLast(8) == y.takeLast(8)
+    }
+
+    /** 到来电号码匹配家人，命中返回该家人（纯函数，便于单测） */
+    fun matchFamily(number: String?, contacts: List<FamilyContact>): FamilyContact? =
+        contacts.firstOrNull { it.phone.isNotBlank() && matches(it.phone, number) }
+
+    /** 播报文本；非家人或空名返回空串（不播） */
+    fun announcement(contact: FamilyContact?): String {
+        val name = contact?.name?.trim().orEmpty()
+        if (name.isEmpty()) return ""
+        return "${name.take(12)}来电话了，快接电话"
+    }
+}
+
+/** 来电状态广播：响铃时播报家人姓名（清单里只接收系统 PHONE_STATE） */
+class ElderCallerAnnounceReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
+        val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
+        if (state != TelephonyManager.EXTRA_STATE_RINGING) {
+            lastNumber = ""
+            return
+        }
+        val app = context.applicationContext
+        val prefs = try { ElderPrefs(app) } catch (_: Throwable) { return }
+        if (!prefs.announceCaller) return
+        val number = try {
+            @Suppress("DEPRECATION")
+            intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
+        } catch (_: Throwable) { null }
+        if (number.isNullOrBlank()) return
+        val now = System.currentTimeMillis()
+        // 同一次来电系统可能重复发 RINGING，1 分钟内同号只播一次
+        if (number == lastNumber && now - lastAt < 60_000L) return
+        val contacts = try { ElderFamilyStore(app).load() } catch (_: Throwable) { emptyList() }
+        val hit = ElderCallerAnnouncer.matchFamily(number, contacts) ?: return
+        val text = ElderCallerAnnouncer.announcement(hit)
+        if (text.isEmpty()) return
+        lastNumber = number
+        lastAt = now
+        ElderLog.log(app, "CALL", "家人来电播报：${hit.name}（号码尾号 ${number.filter { it.isDigit() }.takeLast(4)}）")
+        try {
+            val pending = goAsync()
+            // 来电时屏幕刚亮、系统可能正处于省电策略：短暂持有唤醒锁，避免 TTS 刚读一半被打断
+            val wakeLock = try {
+                (app.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)
+                    ?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "anxin:callerAnnounce")
+                    ?.apply { acquire(16_000L) }
+            } catch (_: Throwable) { null }
+            val done = {
+                try { wakeLock?.release() } catch (_: Throwable) {}
+                try { pending.finish() } catch (_: Throwable) {}
+            }
+            ElderSpeech.speak(app, text) {}
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ done() }, 15_000L)
+        } catch (_: Throwable) {
+            ElderSpeech.speak(app, text)
+        }
+    }
+
+    private companion object {
+        @Volatile private var lastNumber: String = ""
+        @Volatile private var lastAt: Long = 0L
+    }
+}

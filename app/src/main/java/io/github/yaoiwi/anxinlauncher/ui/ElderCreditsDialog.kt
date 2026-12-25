@@ -1,5 +1,7 @@
 package io.github.yaoiwi.anxinlauncher.ui
 
+import androidx.core.net.toUri
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -36,7 +38,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 开源致谢：点一项用系统浏览器打开项目仓库；打不开（无浏览器）时把地址显示出来 */
 internal fun openCreditLink(context: Context, url: String) {
     try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: Throwable) {
         Toast.makeText(context, "项目地址：$url", Toast.LENGTH_LONG).show()
     }

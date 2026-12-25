@@ -127,6 +127,21 @@ object ElderLog {
         }
     }
 
+    /**
+     * v0.9.0：把当前日志写成文本文件，放在应用缓存目录 `cache/exports/`，供「导出/分享日志」发给家属或开发者。
+     * 只写本机临时目录，不联网；失败返回 null。
+     */
+    fun writeExport(context: Context, nowMs: Long = System.currentTimeMillis()): File? {
+        return try {
+            val app = context.applicationContext
+            val dir = File(app.cacheDir, "exports").apply { mkdirs() }
+            val name = "anxin-log-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(nowMs))}.txt"
+            val f = File(dir, name)
+            f.writeText(readAll(app, 400_000), Charsets.UTF_8)
+            f
+        } catch (_: Throwable) { null }
+    }
+
     fun clear(context: Context) {
         synchronized(lock) {
             try {

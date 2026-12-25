@@ -1,5 +1,7 @@
 package io.github.yaoiwi.anxinlauncher
 
+import androidx.core.graphics.scale
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -50,8 +52,7 @@ object ElderMedPhotos {
         val h = src.height
         if (w <= max && h <= max) return src
         val ratio = max.toFloat() / maxOf(w, h)
-        return Bitmap.createScaledBitmap(
-            src,
+        return src.scale(
             (w * ratio).toInt().coerceAtLeast(1),
             (h * ratio).toInt().coerceAtLeast(1),
             true,

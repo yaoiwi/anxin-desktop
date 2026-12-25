@@ -1,5 +1,7 @@
 package io.github.yaoiwi.anxinlauncher.ui
 
+import androidx.core.graphics.drawable.toDrawable
+
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -28,7 +30,7 @@ import top.yukonga.miuix.kmp.theme.ThemeController
  */
 fun ComponentActivity.enableElderEdgeToEdge(dark: Boolean = false) {
     window.setBackgroundDrawable(
-        ColorDrawable((if (dark) DarkElderPalette else LightElderPalette).bg.toArgb())
+        (if (dark) DarkElderPalette else LightElderPalette).bg.toArgb().toDrawable()
     )
     enableEdgeToEdge(
         statusBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)

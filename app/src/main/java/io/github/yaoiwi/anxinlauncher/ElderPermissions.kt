@@ -47,7 +47,8 @@ object ElderPermissions {
         key = "notification",
         title = "提醒通知",
         reason = "吃药、复诊、缴费、生日到点在锁屏全屏大字提醒",
-        permission = Manifest.permission.POST_NOTIFICATIONS,
+        // API 33 常量被内联，写成字符串避免 InlinedApi 告警（值与系统常量一致）
+        permission = "android.permission.POST_NOTIFICATIONS",
         minSdk = Build.VERSION_CODES.TIRAMISU,
     )
     val SOS_SMS = Item(

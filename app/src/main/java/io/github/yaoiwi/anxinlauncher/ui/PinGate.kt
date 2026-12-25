@@ -60,6 +60,9 @@ fun PinGate(content: @Composable () -> Unit) {
     val p = elderColors
     var input by remember { mutableStateOf("") }
     var hint by remember { mutableStateOf("输入密码进入子女设置") }
+    // v0.9.0：PIN 提示（可选），忘了密码时可点开回忆
+    val savedHint = remember { prefs.pinHint }
+    var showPinHint by remember { mutableStateOf(false) }
     var failState by remember {
         mutableStateOf(ElderGuard.PinFailState(0, 0L))
     }
@@ -182,6 +185,24 @@ fun PinGate(content: @Composable () -> Unit) {
         }
 
         Spacer(Modifier.height(14.dp))
+        if (savedHint.isNotBlank()) {
+            if (showPinHint) {
+                Text("提示：$savedHint", fontSize = 16.sp, color = p.accent)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "收起提示",
+                    fontSize = 15.sp, color = p.subInk,
+                    modifier = Modifier.clickable { showPinHint = false },
+                )
+            } else {
+                Text(
+                    "忘记密码？点这里查看提示",
+                    fontSize = 15.sp, color = p.accent,
+                    modifier = Modifier.clickable { showPinHint = true },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         // 永不锁死：随时退出回桌面
         Box(
             modifier = Modifier
@@ -213,6 +234,8 @@ internal fun ElderPinVerifyDialog(
     val p = elderColors
     var input by remember { mutableStateOf("") }
     var hint by remember { mutableStateOf(hintText) }
+    var savedHint by remember { mutableStateOf(prefs.pinHint) }
+    var showPinHint by remember { mutableStateOf(false) }
     var failState by remember { mutableStateOf(ElderGuard.PinFailState(0, 0L)) }
     var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
 
@@ -295,6 +318,23 @@ internal fun ElderPinVerifyDialog(
                 }
             }
             Spacer(Modifier.height(10.dp))
+            if (savedHint.isNotBlank() && !showPinHint) {
+                Text(
+                    "忘记密码？点这里查看提示",
+                    fontSize = 13.sp, color = p.accent,
+                    modifier = Modifier
+                        .clickable { showPinHint = true }
+                        .padding(bottom = 6.dp),
+                )
+            } else if (showPinHint) {
+                Text(
+                    "提示：$savedHint",
+                    fontSize = 13.sp, color = p.accent,
+                    modifier = Modifier
+                        .clickable { showPinHint = false }
+                        .padding(bottom = 6.dp),
+                )
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 AppButton(text = "取消", onClick = onDismiss)
                 Spacer(Modifier.width(8.dp))

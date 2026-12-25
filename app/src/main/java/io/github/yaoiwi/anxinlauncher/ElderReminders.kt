@@ -1,5 +1,7 @@
 package io.github.yaoiwi.anxinlauncher
 
+import androidx.core.content.edit
+
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -162,7 +164,7 @@ class ElderRemindersStore(context: Context) {
 
     fun save(list: List<ElderReminder>): List<ElderReminder> {
         val clean = ElderReminders.sanitize(list)
-        sp.edit().putString("items", ElderReminders.toJson(clean)).apply()
+        sp.edit { putString("items", ElderReminders.toJson(clean)) }
         return clean
     }
 }

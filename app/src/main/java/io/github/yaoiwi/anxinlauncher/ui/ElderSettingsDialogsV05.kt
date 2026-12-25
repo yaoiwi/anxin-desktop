@@ -117,6 +117,21 @@ internal fun ElderRemindersDialog(
                     }
                     Spacer(Modifier.height(6.dp))
                     TextField(value = time, onValueChange = { time = it.take(5) }, label = "时间 HH:mm", modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(4.dp))
+                    // v0.9.0：早中晚快捷时间，点一下直接填好
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("08:00" to "早上 8 点", "12:00" to "中午 12 点", "18:00" to "傍晚 6 点", "21:00" to "晚上 9 点").forEach { (t, label) ->
+                            Box(
+                                modifier = Modifier.weight(1f).height(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (time == t) MiuixTheme.colorScheme.primaryContainer else MiuixTheme.colorScheme.surfaceVariant)
+                                    .clickable { time = t },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(label, fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
                     TextField(value = note, onValueChange = { note = it.take(ElderReminders.NOTE_MAX) },
                         label = "备注（选填）", modifier = Modifier.fillMaxWidth())

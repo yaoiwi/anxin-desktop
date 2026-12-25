@@ -1,5 +1,7 @@
 package io.github.yaoiwi.anxinlauncher.ui
 
+import androidx.core.net.toUri
+
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -50,7 +52,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun openHomeNavigation(context: Context, rawAddress: String): Boolean {
     val address = rawAddress.trim()
     if (address.isEmpty()) return false
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(address)))
+    val intent = Intent(Intent.ACTION_VIEW, ("geo:0,0?q=" + Uri.encode(address)).toUri())
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     return try {
         context.startActivity(intent)

@@ -1,5 +1,7 @@
 package io.github.yaoiwi.anxinlauncher
 
+import androidx.core.net.toUri
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -45,7 +47,7 @@ object ElderQrLauncher {
         var opened = false
         if (uri != null) {
             try {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(pkg)
+                val intent = Intent(Intent.ACTION_VIEW, uri.toUri()).setPackage(pkg)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (intent.resolveActivity(context.packageManager) != null) {
                     context.startActivity(intent)

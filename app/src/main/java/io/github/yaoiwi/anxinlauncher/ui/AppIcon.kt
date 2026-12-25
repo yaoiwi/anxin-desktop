@@ -1,5 +1,7 @@
 package io.github.yaoiwi.anxinlauncher.ui
 
+import androidx.core.graphics.createBitmap
+
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.Image
@@ -63,7 +65,7 @@ private fun appIcon(
             else -> {
                 val w = drawable.intrinsicWidth.coerceAtLeast(1)
                 val h = drawable.intrinsicHeight.coerceAtLeast(1)
-                val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                val bmp = createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
                 drawable.setBounds(0, 0, w, h)
                 drawable.draw(canvas)

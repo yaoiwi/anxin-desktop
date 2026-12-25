@@ -41,10 +41,22 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** 通用提醒闹钟（v0.5.0）：与吃药提醒一样用 setAlarmClock 精确触发，免特殊权限 */
+/**
+ * 通用提醒闹钟（v0.5.0，v0.9.0 加未确认重复响铃）：与吃药提醒一样用 setAlarmClock 精确触发，免特殊权限。
+ * v0.9.0：
+ *  - 点「知道了」会写入当天确认记录（首页「今天有 N 项没确认」随之消失）；
+ *  - 「10 分钟后再提醒」与「未确认重复响铃」走带提醒 id 的跟进闹钟，不再依赖时间精确匹配，
+ *    修复了原来点稍后提醒后到点不响的问题；
+ *  - 没确认就每 10 分钟再响一次，最多 3 次（含首次），可在设置页关闭。
+ */
 object ElderReminderAlarm {
     private const val REQUEST_CODE = 4101
+    private const val REQUEST_CODE_FOLLOW = 4104
     const val CHANNEL_ID = "general_reminder"
+    const val ACTION_FOLLOW = "io.github.yaoiwi.anxinlauncher.action.REMINDER_FOLLOW"
+    const val EXTRA_IDS = "reminder_ids"
+    const val EXTRA_KEY = "follow_key"
+    const val EXTRA_FOLLOW = "follow_up"
 
     fun scheduleNext(context: Context, nowMillis: Long = System.currentTimeMillis()) {
         val app = context.applicationContext
@@ -73,12 +85,52 @@ object ElderReminderAlarm {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             am.cancel(pi)
+            cancelFollowUp(app)
         } catch (_: Throwable) {}
     }
 
-    fun snooze(context: Context, minutes: Int) {
+    /** v0.9.0：排带提醒 id 的跟进闹钟（稍后再提醒 / 未确认重复响铃） */
+    fun scheduleFollowUp(context: Context, ids: List<String>, atMs: Long, key: String) {
+        if (ids.isEmpty()) return
+        val app = context.applicationContext
+        val intent = Intent(app, ElderReminderAlarmReceiver::class.java).apply {
+            action = ACTION_FOLLOW
+            putStringArrayListExtra(EXTRA_IDS, ArrayList(ids))
+            putExtra(EXTRA_KEY, key)
+        }
+        val pi = PendingIntent.getBroadcast(
+            app, REQUEST_CODE_FOLLOW, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        try {
+            val am = app.getSystemService(AlarmManager::class.java) ?: return
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(atMs, pi), pi)
+        } catch (_: Throwable) {}
+    }
+
+    fun cancelFollowUp(context: Context) {
+        val app = context.applicationContext
+        try {
+            val am = app.getSystemService(AlarmManager::class.java) ?: return
+            val pi = PendingIntent.getBroadcast(
+                app, REQUEST_CODE_FOLLOW,
+                Intent(app, ElderReminderAlarmReceiver::class.java).apply { action = ACTION_FOLLOW },
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            )
+            if (pi != null) {
+                am.cancel(pi)
+                pi.cancel()
+            }
+        } catch (_: Throwable) {}
+    }
+
+    fun snooze(context: Context, minutes: Int, ids: List<String> = emptyList(), key: String = "") {
         val app = context.applicationContext
         val fireAt = System.currentTimeMillis() + minutes.coerceIn(1, 120) * 60_000L
+        if (ids.isNotEmpty()) {
+            scheduleFollowUp(app, ids, fireAt, key)
+            return
+        }
         val pi = PendingIntent.getBroadcast(
             app, REQUEST_CODE, Intent(app, ElderReminderAlarmReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -89,8 +141,21 @@ object ElderReminderAlarm {
         } catch (_: Throwable) {}
     }
 
+    /** 此刻到点的提醒（按「HH:mm + 重复规则」匹配；纯函数便于单测） */
+    fun dueAt(list: List<ElderReminder>, nowMillis: Long): List<ElderReminder> {
+        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis))
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(nowMillis))
+        val mmDd = today.substring(5)
+        return list.filter { r ->
+            r.time == time && when (r.repeat) {
+                ReminderRepeat.DAILY -> true
+                ReminderRepeat.ONCE -> r.date == today
+                ReminderRepeat.MONTHLY, ReminderRepeat.YEARLY -> r.date == mmDd
+            }
+        }
+    }
+
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return
         nm.createNotificationChannel(
@@ -108,51 +173,74 @@ class ElderReminderAlarmReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
         val list = try { ElderRemindersStore(app).load() } catch (_: Throwable) { emptyList() }
-        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now))
+        val prefs = try { ElderPrefs(app) } catch (_: Throwable) { null }
+        val repeatOn = prefs?.repeatUnconfirmed ?: true
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(now))
-        val mmDd = today.substring(5)
-        val due = list.filter { r ->
-            r.time == time && when (r.repeat) {
-                ReminderRepeat.DAILY -> true
-                ReminderRepeat.ONCE -> r.date == today
-                ReminderRepeat.MONTHLY, ReminderRepeat.YEARLY -> r.date == mmDd
+        val store = ElderFollowStore(app)
+        if (intent.action == ElderReminderAlarm.ACTION_FOLLOW) {
+            val ids = intent.getStringArrayListExtra(ElderReminderAlarm.EXTRA_IDS)?.toList().orEmpty()
+            val key = intent.getStringExtra(ElderReminderAlarm.EXTRA_KEY).orEmpty()
+            val acked = prefs?.reminderAckKeys() ?: emptySet()
+            val done = ids.filter { ElderMissedReminders.ackKey(today, it) in acked }.toSet()
+            val pending = ElderFollowUp.pendingIds(ids, done)
+            val due = list.filter { it.id in pending }
+            if (pending.isEmpty() || due.isEmpty()) {
+                store.clear(key)
+                ElderReminderAlarm.cancelFollowUp(app)
+            } else {
+                val attempts = store.bump(key)
+                notifyFullScreen(app, due, pending, key, followUp = true)
+                if (repeatOn && ElderFollowUp.shouldRepeat(attempts)) {
+                    ElderReminderAlarm.scheduleFollowUp(app, pending, ElderFollowUp.nextFireAt(now), key)
+                } else {
+                    ElderReminderAlarm.cancelFollowUp(app)
+                }
+            }
+        } else {
+            val due = ElderReminderAlarm.dueAt(list, now)
+            if (due.isNotEmpty()) {
+                val ids = due.map { it.id }
+                val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now))
+                val key = ElderFollowUp.reminderKey(today, time)
+                store.start(key)
+                notifyFullScreen(app, due, ids, key, followUp = false)
+                if (repeatOn && ElderFollowUp.shouldRepeat(1)) {
+                    ElderReminderAlarm.scheduleFollowUp(app, ids, ElderFollowUp.nextFireAt(now), key)
+                }
             }
         }
-        if (due.isNotEmpty()) notifyFullScreen(app, due)
         ElderReminderAlarm.scheduleNext(app, now + 60_000L)
     }
 
-    private fun notifyFullScreen(context: Context, due: List<ElderReminder>) {
+    private fun notifyFullScreen(
+        context: Context,
+        due: List<ElderReminder>,
+        ids: List<String> = emptyList(),
+        key: String = "",
+        followUp: Boolean = false,
+    ) {
         ElderReminderAlarm.ensureChannel(context)
+        val launchIntent = Intent(context, ElderReminderAlarmActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putStringArrayListExtra(ElderReminderAlarm.EXTRA_IDS, ArrayList(ids))
+            .putExtra(ElderReminderAlarm.EXTRA_KEY, key)
+            .putExtra(ElderReminderAlarm.EXTRA_FOLLOW, followUp)
         val launch = PendingIntent.getActivity(
-            context, 4102,
-            Intent(context, ElderReminderAlarmActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            context, if (followUp) 4105 else 4102, launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val title = due.first().title
         val text = if (due.size == 1) "该「$title」了" else "有 ${due.size} 项提醒：${due.joinToString("、") { it.title }}"
-        val notification: Notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(context, ElderReminderAlarm.CHANNEL_ID)
-                .setContentTitle("日程提醒：$title")
-                .setContentText(text)
-                .setStyle(Notification.BigTextStyle().bigText(text))
-                .setSmallIcon(android.R.drawable.ic_notification_overlay)
-                .setCategory(Notification.CATEGORY_ALARM)
-                .setFullScreenIntent(launch, true)
-                .setAutoCancel(true)
-                .build()
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(context)
-                .setContentTitle("日程提醒：$title")
-                .setContentText(text)
-                .setSmallIcon(android.R.drawable.ic_notification_overlay)
-                .setPriority(Notification.PRIORITY_MAX)
-                .setFullScreenIntent(launch, true)
-                .setAutoCancel(true)
-                .build()
-        }
+        // minSdk 26：直接用 NotificationChannel（App 自带渠道），无需旧版分支
+        val notification: Notification = Notification.Builder(context, ElderReminderAlarm.CHANNEL_ID)
+            .setContentTitle(if (followUp) "日程提醒（还没确认）：$title" else "日程提醒：$title")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setSmallIcon(android.R.drawable.ic_notification_overlay)
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setFullScreenIntent(launch, true)
+            .setAutoCancel(true)
+            .build()
         try {
             context.getSystemService(NotificationManager::class.java)?.notify(4103, notification)
         } catch (_: Throwable) {}
@@ -175,16 +263,11 @@ class ElderReminderAlarmActivity : ComponentActivity() {
         }
         val list = try { ElderRemindersStore(this).load() } catch (_: Throwable) { emptyList() }
         val now = System.currentTimeMillis()
+        // v0.9.0：稍后提醒 / 未确认重复响铃带提醒 id 进来，按 id 显示；普通到点仍按时间匹配
+        val ids = intent.getStringArrayListExtra(ElderReminderAlarm.EXTRA_IDS)?.toList().orEmpty()
+        val followKey = intent.getStringExtra(ElderReminderAlarm.EXTRA_KEY).orEmpty()
+        val due = if (ids.isNotEmpty()) list.filter { it.id in ids } else ElderReminderAlarm.dueAt(list, now)
         val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now))
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(now))
-        val mmDd = today.substring(5)
-        val due = list.filter { r ->
-            r.time == time && when (r.repeat) {
-                ReminderRepeat.DAILY -> true
-                ReminderRepeat.ONCE -> r.date == today
-                ReminderRepeat.MONTHLY, ReminderRepeat.YEARLY -> r.date == mmDd
-            }
-        }
         setContent {
             val context = LocalContext.current
             DisposableEffect(Unit) {
@@ -230,6 +313,16 @@ class ElderReminderAlarmActivity : ComponentActivity() {
                             modifier = Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
                                 .background(Color(0xFF2E7D46))
                                 .clickable {
+                                    // v0.9.0：点「知道了」写入当天确认记录，首页未确认提示随之消失
+                                    try {
+                                        val prefs = ElderPrefs(this@ElderReminderAlarmActivity)
+                                        val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                                        for (r in due) {
+                                            prefs.ackReminder(ElderMissedReminders.ackKey(dateKey, r.id), dateKey)
+                                        }
+                                        if (followKey.isNotEmpty()) ElderFollowStore(this@ElderReminderAlarmActivity).clear(followKey)
+                                        ElderReminderAlarm.cancelFollowUp(this@ElderReminderAlarmActivity)
+                                    } catch (_: Throwable) {}
                                     ElderReminderAlarm.scheduleNext(this@ElderReminderAlarmActivity)
                                     finish()
                                 }
@@ -242,7 +335,9 @@ class ElderReminderAlarmActivity : ComponentActivity() {
                             modifier = Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
                                 .background(Color(0xFF2A3039))
                                 .clickable {
-                                    ElderReminderAlarm.snooze(this@ElderReminderAlarmActivity, 10)
+                                    // 稍后提醒：重新计一轮，按提醒 id 在 10 分钟后再提醒
+                                    try { if (followKey.isNotEmpty()) ElderFollowStore(this@ElderReminderAlarmActivity).clear(followKey) } catch (_: Throwable) {}
+                                    ElderReminderAlarm.snooze(this@ElderReminderAlarmActivity, 10, due.map { it.id }, followKey)
                                     finish()
                                 }
                                 .padding(vertical = 22.dp),

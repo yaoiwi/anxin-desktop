@@ -1,5 +1,7 @@
 package io.github.yaoiwi.anxinlauncher.ui
 
+import androidx.core.net.toUri
+
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -71,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.yaoiwi.anxinlauncher.ElderBackupHint
 import io.github.yaoiwi.anxinlauncher.ElderCallSim
 import io.github.yaoiwi.anxinlauncher.ElderFamily
 import io.github.yaoiwi.anxinlauncher.ElderFamilyStore
@@ -105,7 +108,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val SOS_HOLD_MS = 2_000L
 
 private fun toast(context: Context, msg: String) {
     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -134,8 +136,8 @@ internal fun elderTileLabel(context: Context, key: String): String =
 
 private fun launchElderTile(context: Context, key: String) {
     val intent: Intent = when (key) {
-        ElderGuard.ACTION_DIAL -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))
-        ElderGuard.ACTION_SMS -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
+        ElderGuard.ACTION_DIAL -> Intent(Intent.ACTION_DIAL, "tel:".toUri())
+        ElderGuard.ACTION_SMS -> Intent(Intent.ACTION_SENDTO, "smsto:".toUri())
         ElderGuard.ACTION_CAMERA -> Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
         else -> context.packageManager.getLaunchIntentForPackage(key)
             ?: Intent(Intent.ACTION_VIEW).apply { setPackage(key) }
@@ -627,6 +629,12 @@ private fun HomeContent(
     }
     val showMissedBanner = missedItems.isNotEmpty() && !showMissedDialog &&
         prefs.missedBannerDismissedDay != todayKey
+    // v0.9.0：备份超期提醒（超过 7 天没导出，或已有数据但从未导出）——点一下去子女设置导出
+    val backupOverdue = remember(refreshTick, now, familyList, medsAll, remindersAll, infoCardName) {
+        val hasData = familyList.isNotEmpty() || medsAll.isNotEmpty() ||
+            remindersAll.isNotEmpty() || infoCardName.isNotBlank()
+        try { ElderBackupHint.shouldRemind(prefs.lastBackupAtMs, now, hasData) } catch (_: Throwable) { false }
+    }
     val nextMedLine = remember(medsAll, now) {
         if (medsAll.isEmpty()) {
             null
@@ -874,6 +882,29 @@ private fun HomeContent(
                     )
                 }
             }
+            // v0.9.0：备份超期提示（只提示、不挡操作），点一下进子女设置导出备份
+            if (backupOverdue) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(if (wpStyle) 0.dp else 14.dp))
+                        .background(ElderSubInk.copy(alpha = 0.10f))
+                        .clickable(onClickLabel = "去子女设置导出备份") {
+                            onRefreshTiles()
+                            context.startActivity(Intent(context, ElderSettingsActivity::class.java))
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        ElderBackupHint.bannerText(prefs.lastBackupAtMs, now),
+                        fontSize = tierSp(15, fontTier),
+                        fontWeight = FontWeight.SemiBold,
+                        color = ElderSubInk,
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -948,520 +979,5 @@ private fun HomeContent(
             },
             onDismiss = { showMissedDialog = false },
         )
-    }
-}
-
-/**
- * v0.7.9：合并后的「微信通话」选人浮层：默认打语音，顶部可切到「打视频」，再点家人即拨出。
- * 网格末尾有「添加联系人」轻量磁贴；无家人时中央直接给添加按钮。不弹键盘、不让老人打字。
- */
-@Composable
-private fun WxChooserOverlay(
-    contacts: List<FamilyContact>,
-    fontTier: Int,
-    wpTiles: Boolean,
-    onPick: (FamilyContact, WeChatCallMode) -> Unit,
-    onAddContact: () -> Unit,
-    onBack: () -> Unit,
-) {
-    var mode by remember { mutableStateOf(WeChatCallMode.VOICE) }
-    Column(
-        modifier = Modifier.fillMaxSize().background(ElderBg).padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Text("微信通话", fontSize = tierSp(32, fontTier), fontWeight = FontWeight.Bold, color = ElderInk)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            if (contacts.isEmpty()) "还没有添加家人"
-            else "先选打语音还是打视频，再点家人；默认打语音",
-            fontSize = tierSp(16, fontTier),
-            color = ElderSubInk,
-        )
-        Spacer(Modifier.height(10.dp))
-
-        // 语音默认选中；要用视频时点一下「打视频」再选人，不靠小图标或颜色单独传意
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (wpTiles) 8.dp else 12.dp),
-        ) {
-            WxModeButton(
-                label = "打语音（默认）",
-                selected = mode == WeChatCallMode.VOICE,
-                fontTier = fontTier,
-                wpTiles = wpTiles,
-                modifier = Modifier.weight(1f),
-                onClick = { mode = WeChatCallMode.VOICE },
-            )
-            WxModeButton(
-                label = "打视频",
-                selected = mode == WeChatCallMode.VIDEO,
-                fontTier = fontTier,
-                wpTiles = wpTiles,
-                modifier = Modifier.weight(1f),
-                onClick = { mode = WeChatCallMode.VIDEO },
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-
-        if (contacts.isEmpty()) {
-            Box(
-                modifier = Modifier.weight(1f).fillMaxWidth()
-                    .clip(RoundedCornerShape(if (wpTiles) 0.dp else 24.dp))
-                    .background(if (wpTiles) ElderWpTiles.back else ElderCard).padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "还没有家人。\n点下面「添加联系人」，添加后选一位家人就能打微信电话。\n也可以请子女在「子女设置 → 管理家人」里添加。",
-                        fontSize = tierSp(19, fontTier),
-                        lineHeight = tierSp(30, fontTier),
-                        color = if (wpTiles) ElderWpTiles.onTileMuted else ElderInk,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    AppButton(text = "添加联系人", onClick = onAddContact)
-                }
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(if (wpTiles) 8.dp else 12.dp),
-                verticalArrangement = Arrangement.spacedBy(if (wpTiles) 8.dp else 12.dp),
-            ) {
-                items(contacts, key = { it.id }) { c ->
-                    val avatar = when (fontTier) {
-                        ElderFontTier.XLARGE -> 72.dp
-                        ElderFontTier.LARGE -> 68.dp
-                        else -> 64.dp
-                    }
-                    val cardHeight = when (fontTier) {
-                        ElderFontTier.XLARGE -> 206.dp
-                        ElderFontTier.LARGE -> 194.dp
-                        else -> 182.dp
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(cardHeight)
-                            .clip(RoundedCornerShape(if (wpTiles) 0.dp else 24.dp))
-                            .background(if (wpTiles) ElderWpTiles.wx else ElderCard)
-                            .clickable(onClickLabel = "微信${mode.label}给${c.name}") { onPick(c, mode) }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        FamilyAvatar(contact = c, size = avatar, textSize = tierSp(28, fontTier))
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            c.name,
-                            fontSize = tierSp(24, fontTier),
-                            fontWeight = FontWeight.Bold,
-                            color = if (wpTiles) ElderWpTiles.onTile else ElderInk,
-                            maxLines = 1,
-                        )
-                        Text(
-                            if (mode.isVoice) "微信语音" else "微信视频",
-                            fontSize = tierSp(15, fontTier),
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (wpTiles) ElderWpTiles.onTileMuted else ElderAccent,
-                        )
-                    }
-                }
-                item(key = "__add_contact__") {
-                    AddContactTile(fontTier = fontTier, wpTiles = wpTiles, onClick = onAddContact)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        BigActionButton(
-            text = "返回桌面",
-            fontTier = fontTier,
-            background = if (wpTiles) ElderWpTiles.back else ElderAccentFill,
-            contentColor = if (wpTiles) ElderWpTiles.onTile else ElderOnAccent,
-            corner = if (wpTiles) 0.dp else 20.dp,
-            onClick = onBack,
-        )
-    }
-}
-
-@Composable
-private fun WxModeButton(
-    label: String,
-    selected: Boolean,
-    fontTier: Int,
-    wpTiles: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val bg = when {
-        selected && wpTiles -> ElderWpTiles.wx
-        selected -> ElderAccentFill
-        wpTiles -> ElderWpTiles.back
-        else -> ElderCard
-    }
-    val fg = when {
-        selected && wpTiles -> ElderWpTiles.onTile
-        selected -> ElderOnAccent
-        wpTiles -> ElderWpTiles.onTileMuted
-        else -> ElderSubInk
-    }
-    Box(
-        modifier = modifier
-            .height(if (fontTier == ElderFontTier.XLARGE) 62.dp else 56.dp)
-            .clip(RoundedCornerShape(if (wpTiles) 0.dp else 18.dp))
-            .background(bg)
-            .clickable(onClickLabel = if (selected) "$label，已选中" else "切换到$label", onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = if (selected) "✓ $label" else label,
-            fontSize = tierSp(20, fontTier),
-            fontWeight = FontWeight.Bold,
-            color = fg,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-internal fun SosHoldButton(
-    modifier: Modifier,
-    fontTier: Int,
-    corner: Dp = 20.dp,
-    onTrigger: () -> Unit,
-) {
-    val haptics = LocalHapticFeedback.current
-    var pressed by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf(0f) }
-    val trigger by rememberUpdatedState(onTrigger)
-
-    LaunchedEffect(pressed) {
-        if (!pressed) {
-            progress = 0f
-            return@LaunchedEffect
-        }
-        val start = SystemClock.uptimeMillis()
-        while (true) {
-            val elapsed = SystemClock.uptimeMillis() - start
-            progress = (elapsed / SOS_HOLD_MS.toFloat()).coerceIn(0f, 1f)
-            if (elapsed >= SOS_HOLD_MS) {
-                progress = 1f
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                trigger()
-                break
-            }
-            delay(24L)
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(corner))
-            .background(ElderDangerFill)
-            .pointerInput(Unit) {
-                detectTapGestures(onPress = {
-                    pressed = true
-                    tryAwaitRelease()
-                    pressed = false
-                })
-            }
-            .semantics {
-                role = Role.Button
-                contentDescription = "紧急求助，长按两秒打开"
-                onClick(label = "打开紧急求助") {
-                    trigger()
-                    true
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (progress > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(progress)
-                    .background(Color(0x40FFFFFF)),
-            )
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "紧急求助",
-                fontSize = tierSp(21, fontTier),
-                fontWeight = FontWeight.Bold,
-                color = ElderOnDanger,
-                maxLines = 1,
-            )
-            Text(
-                text = if (pressed) "继续按住…" else "长按 2 秒",
-                fontSize = tierSp(12, fontTier),
-                color = ElderOnDanger,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-/**
- * 简约卡片主题（v0.4.3 恢复 v0.4.1 样式）：白底圆角、一行一张；徽标走圆底，
- * 绑定家人的微信卡显示头像。动态副标题以小字跟在名称下面，两个主题能力一致。
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ElderTileCardClassic(
-    tileKey: String,
-    label: String,
-    sub: String?,
-    avatar: FamilyContact?,
-    fontTier: Int,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    val iconSize = tileIconDp(fontTier)
-    val horizontalPadding = when (ElderFontTier.clamp(fontTier)) {
-        ElderFontTier.XLARGE -> 10.dp
-        ElderFontTier.LARGE -> 12.dp
-        else -> 14.dp
-    }
-    val gap = if (ElderFontTier.clamp(fontTier) == ElderFontTier.STANDARD) 12.dp else 10.dp
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(tileClassicHeightDp(fontTier))
-            .clip(RoundedCornerShape(24.dp))
-            .background(ElderCard)
-            .combinedClickable(
-                onClickLabel = "打开$label",
-                onLongClickLabel = "编辑这张卡片",
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
-            .padding(horizontal = horizontalPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        when {
-            avatar != null -> FamilyAvatar(contact = avatar, size = iconSize, textSize = tierSp(24, fontTier))
-            ElderGuard.isActionKey(tileKey) -> {
-                Box(
-                    modifier = Modifier.size(iconSize).clip(CircleShape).background(ElderAccentFill),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = ElderGuard.tileBadge(tileKey),
-                        fontSize = (iconSize.value * 0.5f).sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ElderOnAccent,
-                        maxLines = 1,
-                    )
-                }
-            }
-            else -> AppIcon(packageName = tileKey, size = iconSize)
-        }
-        Spacer(Modifier.width(gap))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = label,
-                fontSize = tierSp(23, fontTier),
-                fontWeight = FontWeight.Bold,
-                color = ElderInk,
-                maxLines = 2,
-                lineHeight = tierSp(29, fontTier),
-            )
-            if (sub != null) {
-                Text(
-                    text = sub,
-                    fontSize = 13.sp,
-                    color = ElderSubInk,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-/** 磁贴动态副标题：家人数量 / 信息卡姓名 / 未接来电 / 快捷拨号 / 微信方式（纯函数，无状态） */
-private fun tileSubInfo(
-    key: String,
-    family: List<FamilyContact>,
-    infoName: String,
-    missedCount: Int = 0,
-): String? = when {
-    key == ElderGuard.ACTION_FAMILY -> if (family.isEmpty()) "还没有家人" else "共 ${family.size} 位家人"
-    key == ElderGuard.ACTION_INFO -> if (infoName.isBlank()) "还没填写信息" else infoName
-    key == ElderGuard.ACTION_MISSED -> if (missedCount > 0) "$missedCount 个未接来电" else "暂无未接"
-    key == ElderGuard.ACTION_DIALPAD -> "大字按键，点一下就拨"
-    key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> "出示我的收款码"
-    key == ElderGuard.ACTION_WX_SCAN || key == ElderGuard.ACTION_ALIPAY_SCAN -> "扫对方二维码"
-    ElderGuard.callPersonPhone(key) != null -> "快捷拨号"
-    ElderGuard.wxPersonTarget(key) != null ->
-        if (ElderGuard.wxPersonTarget(key)!!.first) "语音通话" else "视频通话"
-    else -> null
-}
-
-/** 绑定了具体家人的微信磁贴直接显示头像（动态磁贴的一部分） */
-private fun tileAvatarContact(key: String, family: List<FamilyContact>): FamilyContact? =
-    ElderGuard.wxPersonTarget(key)?.let { target ->
-        family.firstOrNull { it.id == target.second }
-    }
-
-/** 磁贴左上角的引导元素：家人头像 > 动作徽标大字 > 应用图标 */
-@Composable
-private fun TileLead(tileKey: String, avatar: FamilyContact?, wide: Boolean, fontTier: Int, content: Color) {
-    if (avatar != null) {
-        FamilyAvatar(contact = avatar, size = 52.dp, textSize = tierSp(24, fontTier))
-    } else if (ElderGuard.isActionKey(tileKey)) {
-        // WP 磁贴：徽标单字直接平铺在色块上，不再套圆底。
-        // 字号与标签保持同一量级，避免挤掉下方的动态副标题。
-        Text(
-            text = ElderGuard.tileBadge(tileKey),
-            fontSize = if (wide) tierSp(30, fontTier) else tierSp(34, fontTier),
-            fontWeight = FontWeight.Bold,
-            color = content,
-            maxLines = 1,
-        )
-    } else {
-        AppIcon(packageName = tileKey, size = tileIconDp(fontTier))
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ElderTileCard(
-    tileKey: String,
-    label: String,
-    sub: String?,
-    avatar: FamilyContact?,
-    wide: Boolean,
-    single: Boolean = false,
-    colorOverride: Int? = null,
-    fontTier: Int,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    val skin = elderTileSkin(tileKey, colorOverride)
-    val horizontal = wide || single
-    // v0.4.2 Windows 磁贴风 + v0.5.0 大字单列：纯平色块、直角、无阴影、无圆底
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(
-                if (single) tileSingleHeightDp(fontTier)
-                else if (wide) tileWideHeightDp(fontTier)
-                else tileHeightDp(fontTier)
-            )
-            .background(skin.bg)
-            .combinedClickable(
-                onClickLabel = "打开$label",
-                onLongClickLabel = "编辑这张卡片",
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        if (horizontal) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TileLead(tileKey, avatar, wide = true, fontTier, skin.content)
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = label,
-                        fontSize = tierSp(if (single) 32 else 26, fontTier),
-                        fontWeight = FontWeight.Bold,
-                        color = skin.content,
-                        maxLines = 1,
-                    )
-                    if (sub != null) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = sub,
-                            fontSize = if (single) 15.sp else 13.sp,
-                            color = skin.content.copy(alpha = 0.85f),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                TileLead(tileKey, avatar, wide = false, fontTier, skin.content)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = label,
-                    fontSize = tierSp(23, fontTier),
-                    fontWeight = FontWeight.Bold,
-                    color = skin.content,
-                    maxLines = 2,
-                    lineHeight = tierSp(27, fontTier),
-                )
-                if (sub != null) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = sub,
-                        fontSize = 12.sp,
-                        color = skin.content.copy(alpha = 0.85f),
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * 夜灯浮层（v0.4.1，参考乐龄桌面/BaldPhone）：全屏暖光，晚上起夜当柔光灯用。
- * - 暖琥珀色不刺眼，比手电筒柔、比摸黑亮；
- * - 期间保持亮屏、亮度拉满（暖色下不晃眼）；
- * - 退出时恢复原亮度，不留下系统层副作用。
- */
-@Composable
-private fun NightLightOverlay(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val activity = context as? Activity
-    DisposableEffect(Unit) {
-        val window = activity?.window
-        val original = window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window?.attributes = window?.attributes?.apply {
-            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
-        }
-        onDispose {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            window?.attributes = window?.attributes?.apply { screenBrightness = original }
-        }
-    }
-    BackHandler(enabled = true) { onBack() }
-
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color(0xFFE8964F)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("🌙", fontSize = 96.sp)
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "夜灯已点亮",
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF4A2E52),
-            )
-            Text(
-                "按住手机或放在床头；不用了点下面按钮关掉",
-                fontSize = 17.sp,
-                color = Color(0xFF6B4472),
-            )
-        }
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 40.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF4A2E52))
-                .clickable(onClickLabel = "关闭夜灯") { onBack() }
-                .padding(horizontal = 48.dp, vertical = 18.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("关闭夜灯", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFE3B8))
-        }
     }
 }

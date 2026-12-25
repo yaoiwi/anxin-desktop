@@ -1,5 +1,11 @@
 package io.github.yaoiwi.anxinlauncher
 
+import androidx.core.graphics.scale
+
+import androidx.core.net.toUri
+
+import androidx.core.content.edit
+
 import android.content.ContentResolver
 import android.content.Context
 import android.database.Cursor
@@ -152,7 +158,7 @@ class ElderFamilyStore(context: Context) {
     /** 保存并返回清洗后的列表，调用方用返回值刷新界面即可 */
     fun save(list: List<FamilyContact>): List<FamilyContact> {
         val clean = ElderFamily.sanitizeContacts(list)
-        sp.edit().putString("contacts", ElderFamily.toJson(clean)).apply()
+        sp.edit { putString("contacts", ElderFamily.toJson(clean)) }
         return clean
     }
 }
@@ -196,8 +202,7 @@ object FamilyAvatars {
         val h = src.height
         if (w <= max && h <= max) return src
         val ratio = max.toFloat() / maxOf(w, h)
-        return Bitmap.createScaledBitmap(
-            src,
+        return src.scale(
             (w * ratio).toInt().coerceAtLeast(1),
             (h * ratio).toInt().coerceAtLeast(1),
             true,
@@ -282,7 +287,7 @@ fun readPickedContact(context: Context, uri: Uri): FamilyContact? {
     if (!ElderFamily.isValidPhone(phone)) return null
     val id = UUID.randomUUID().toString().replace("-", "").take(12)
     val avatar = photoUri?.takeIf { it.isNotBlank() }?.let {
-        FamilyAvatars.importFromUri(context, id, Uri.parse(it))
+        FamilyAvatars.importFromUri(context, id, it.toUri())
     }.orEmpty()
     val label = name.trim().ifEmpty { phone }
     return FamilyContact(id = id, name = label, phone = phone, avatarFile = avatar)

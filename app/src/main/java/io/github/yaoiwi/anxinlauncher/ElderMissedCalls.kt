@@ -1,5 +1,6 @@
 package io.github.yaoiwi.anxinlauncher
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.provider.CallLog
 import java.text.SimpleDateFormat
@@ -38,6 +39,8 @@ object ElderMissedCalls {
         SimpleDateFormat("M月d日 HH:mm", Locale.CHINESE).format(Date(atMs))
 
     /** 查询 [sinceMs] 之后的未接来电，按号码聚合；异常时返回空列表（绝不崩桌面） */
+    // cursor 已在下方 use{} 中关闭；Lint 对 ?: return 链式调用误报 Recycle
+    @SuppressLint("Recycle")
     fun query(context: Context, sinceMs: Long): List<MissedCall> {
         val records = ArrayList<Pair<String, Long>>(32)
         try {

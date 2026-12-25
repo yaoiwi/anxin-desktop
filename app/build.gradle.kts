@@ -10,10 +10,10 @@ fun signingValue(env: String, prop: String): String? =
     System.getenv(env)?.takeIf { it.isNotBlank() }
         ?: signingProps.getProperty(prop)?.takeIf { it.isNotBlank() }
 
-// 安心桌面 / AnxinLauncher（长辈桌面）独立源码工程 0.8.1
+// 安心桌面 / AnxinLauncher（长辈桌面）独立源码工程 0.9.0
 // 包名 io.github.yaoiwi.anxinlauncher，无 root / 无 Xposed / 无网络依赖
-val appVersionCode = 29
-val appVersionName = "0.8.1"
+val appVersionCode = 30
+val appVersionName = "0.9.0"
 
 val storePath = signingValue("KEYSTORE_FILE", "storeFile")
 val storePwd = signingValue("KEYSTORE_PASSWORD", "storePassword")
@@ -74,6 +74,12 @@ android {
     }
     packaging {
         resources.excludes += listOf("META-INF/*.kotlin_module")
+    }
+
+    lint {
+        // 版本升级提示（依赖/工具/Gradle）与启动图标形状提示交由人工评审，不作为构建告警；
+        // 其余 Lint 警告保持为 0，新代码引入真实问题会直接暴露出来。
+        disable += setOf("NewerVersionAvailable", "AndroidGradlePluginVersion", "IconLauncherShape")
     }
 }
 

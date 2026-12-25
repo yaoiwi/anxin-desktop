@@ -1,5 +1,7 @@
 package io.github.yaoiwi.anxinlauncher
 
+import androidx.core.content.edit
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -154,7 +156,7 @@ class ElderMedsStore(context: android.content.Context) {
     /** 保存并返回清洗后的列表，调用方保存后应调用 ElderMedAlarm.scheduleNext 重排闹钟 */
     fun save(list: List<ElderMed>): List<ElderMed> {
         val clean = ElderMeds.sanitize(list)
-        sp.edit().putString("meds", ElderMeds.toJson(clean)).apply()
+        sp.edit { putString("meds", ElderMeds.toJson(clean)) }
         return clean
     }
 
@@ -171,7 +173,7 @@ class ElderMedsStore(context: android.content.Context) {
     fun saveTaken(log: Map<String, Set<String>>) {
         val o = JSONObject()
         log.forEach { (d, ids) -> o.put(d, JSONArray(ids.toList())) }
-        sp.edit().putString("taken", o.toString()).apply()
+        sp.edit { putString("taken", o.toString()) }
     }
 
     /** 记录一次已服用（含裁剪），返回当天已服集合 */

@@ -1,5 +1,7 @@
 package io.github.yaoiwi.anxinlauncher.ui
 
+import androidx.core.net.toUri
+
 import android.content.Context
 import android.content.Intent
 import android.provider.MediaStore
@@ -54,13 +56,13 @@ internal fun canResolveIntent(context: Context, intent: Intent): Boolean =
 internal fun availableElderActions(context: Context): Set<String> {
     val wxInstalled = WeChatCallLauncher.isWeChatInstalled(context)
     return setOfNotNull(
-        if (canResolveIntent(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))) ElderGuard.ACTION_DIAL else null,
+        if (canResolveIntent(context, Intent(Intent.ACTION_DIAL, "tel:".toUri()))) ElderGuard.ACTION_DIAL else null,
         if (canResolveIntent(context, Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))) ElderGuard.ACTION_CONTACT_PICK else null,
         if (wxInstalled) ElderGuard.ACTION_WX_CALL else null,
         ElderGuard.ACTION_INFO,
         ElderGuard.ACTION_NIGHT,
         if (ElderTorch.hasFlash(context)) ElderGuard.ACTION_TORCH else null,
-        if (canResolveIntent(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))) ElderGuard.ACTION_SMS else null,
+        if (canResolveIntent(context, Intent(Intent.ACTION_SENDTO, "smsto:".toUri()))) ElderGuard.ACTION_SMS else null,
         if (canResolveIntent(context, Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) ElderGuard.ACTION_CAMERA else null,
         ElderGuard.ACTION_FAMILY,
         // v0.5.0：未接来电、大字拨号盘，以及按安装情况出现的收款码/扫一扫

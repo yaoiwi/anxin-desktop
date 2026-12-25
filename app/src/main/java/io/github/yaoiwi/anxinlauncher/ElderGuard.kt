@@ -1,5 +1,7 @@
 package io.github.yaoiwi.anxinlauncher
 
+import androidx.core.content.edit
+
 import android.content.Context
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -258,6 +260,7 @@ object ElderGuard {
 
     const val PIN_MIN_LEN = 4
     const val PIN_MAX_LEN = 8
+    const val PIN_HINT_MAX = 20
     const val PIN_MAX_FAILURES = 5
     const val PIN_LOCKOUT_MS = 60_000L
     /** 验证通过后 5 分钟内重进子女设置免重复输 PIN（子女连续调几项设置不用反复输） */
@@ -349,27 +352,27 @@ class ElderPrefs(context: Context) {
 
     var pinEnabled: Boolean
         get() = sp.getBoolean("pinEnabled", false)
-        set(v) { sp.edit().putBoolean("pinEnabled", v).apply() }
+        set(v) { sp.edit { putBoolean("pinEnabled", v) } }
 
     /** 长辈桌面字号档位：0 标准 / 1 大 / 2 特大（ElderFontTier 负责解释） */
     var fontTier: Int
         get() = sp.getInt("elderFontTier", 0).coerceIn(0, 2)
-        set(v) { sp.edit().putInt("elderFontTier", v.coerceIn(0, 2)).apply() }
+        set(v) { sp.edit { putInt("elderFontTier", v.coerceIn(0, 2)) } }
 
     /** 深色模式：true 时桌面、家人页、求助页、子女设置与 PIN 页一并切换；默认关闭，避免老人一装上就是暗底 */
     var darkMode: Boolean
         get() = sp.getBoolean("elderDarkMode", false)
-        set(v) { sp.edit().putBoolean("elderDarkMode", v).apply() }
+        set(v) { sp.edit { putBoolean("elderDarkMode", v) } }
 
     /** 一键直拨：默认 false（打开系统拨号盘并预填号码，老人再按绿色拨号键）；true 时请求 CALL_PHONE 后直接呼出 */
     var directDial: Boolean
         get() = sp.getBoolean("directDial", false)
-        set(v) { sp.edit().putBoolean("directDial", v).apply() }
+        set(v) { sp.edit { putBoolean("directDial", v) } }
 
     /** v0.7.3：首次拨号时是否已自动问过「读取电话状态」（用于沿用系统默认电话卡） */
     var simPermissionPrompted: Boolean
         get() = sp.getBoolean("simPermissionPrompted", false)
-        set(v) { sp.edit().putBoolean("simPermissionPrompted", v).apply() }
+        set(v) { sp.edit { putBoolean("simPermissionPrompted", v) } }
 
     /**
      * v0.8.1：默认电话卡卡槽。-1 = 跟随系统默认卡（默认），0 = 卡1，1 = 卡2。
@@ -377,7 +380,7 @@ class ElderPrefs(context: Context) {
      */
     var preferredSimSlot: Int
         get() = sp.getInt("preferredSimSlot", -1).coerceIn(-1, 1)
-        set(v) { sp.edit().putInt("preferredSimSlot", v.coerceIn(-1, 1)).apply() }
+        set(v) { sp.edit { putInt("preferredSimSlot", v.coerceIn(-1, 1)) } }
 
     /**
      * v0.4.1：微信来电自动接听（默认关闭，参考银杏 OldLauncher，只认「管理家人」里的
@@ -386,7 +389,7 @@ class ElderPrefs(context: Context) {
      */
     var wxAutoAnswer: Boolean
         get() = sp.getBoolean("wxAutoAnswer", false)
-        set(v) { sp.edit().putBoolean("wxAutoAnswer", v).apply() }
+        set(v) { sp.edit { putBoolean("wxAutoAnswer", v) } }
 
     /**
      * v0.4.3：首页磁贴主题。0 = 简约卡片（白底圆角、一行一张，v0.4.1 及之前的样子）；
@@ -395,41 +398,52 @@ class ElderPrefs(context: Context) {
      */
     var homeStyle: Int
         get() = sp.getInt("homeStyle", 1).coerceIn(0, 2)
-        set(v) { sp.edit().putInt("homeStyle", v.coerceIn(0, 2)).apply() }
+        set(v) { sp.edit { putInt("homeStyle", v.coerceIn(0, 2)) } }
 
     /** v0.5.0：紧急求助时自动给家人发含位置的求助短信（默认关，需显式授权） */
     var sosAutoSms: Boolean
         get() = sp.getBoolean("sosAutoSms", false)
-        set(v) { sp.edit().putBoolean("sosAutoSms", v).apply() }
+        set(v) { sp.edit { putBoolean("sosAutoSms", v) } }
 
     /** v0.5.0：首次子女设置向导是否已完成（或已跳过） */
     var setupWizardDone: Boolean
         get() = sp.getBoolean("setupWizardDone", false)
-        set(v) { sp.edit().putBoolean("setupWizardDone", v).apply() }
+        set(v) { sp.edit { putBoolean("setupWizardDone", v) } }
 
     /** v0.5.0：未接来电已读时间戳（打开未接来电浮层时更新） */
     var missedSeenAtMs: Long
         get() = sp.getLong("missedSeenAtMs", 0L)
-        set(v) { sp.edit().putLong("missedSeenAtMs", v).apply() }
+        set(v) { sp.edit { putLong("missedSeenAtMs", v) } }
+
+    /** v0.9.0：PIN 提示语（可选，最多 20 字），验证页可点「查看提示」，帮助子女回忆但不直接写密码 */
+    var pinHint: String
+        get() = sp.getString("pinHint", "").orEmpty()
+        set(v) { sp.edit { putString("pinHint", v.trim().take(ElderGuard.PIN_HINT_MAX)) } }
+
+    /** v0.9.0：最近一次导出备份的时间（0 表示从未导出过），用于备份超期提醒 */
+    var lastBackupAtMs: Long
+        get() = sp.getLong("lastBackupAtMs", 0L)
+        set(v) { sp.edit { putLong("lastBackupAtMs", v) } }
+
+    /** v0.9.0：家人来电语音播报（默认开启；只播报家人名单里的号码，非家人不播） */
+    var announceCaller: Boolean
+        get() = sp.getBoolean("announceCaller", true)
+        set(v) { sp.edit { putBoolean("announceCaller", v) } }
+
+    /** v0.9.0：提醒未确认重复响铃（默认开启）：首次响后仍未确认，每 10 分钟再响，最多 3 次 */
+    var repeatUnconfirmed: Boolean
+        get() = sp.getBoolean("repeatUnconfirmed", true)
+        set(v) { sp.edit { putBoolean("repeatUnconfirmed", v) } }
 
     val hasPin: Boolean get() = sp.getString("pinHash", "").orEmpty().isNotEmpty()
 
     fun savePin(pin: String) {
         val salt = ElderGuard.randomSaltHex()
-        sp.edit()
-            .putString("pinSalt", salt)
-            .putString("pinHash", ElderGuard.hashPinPbkdf2(pin, salt))
-            .putString("pinAlgo", ElderGuard.PIN_ALGO_PBKDF2)
-            .putInt("failCount", 0)
-            .putLong("lockUntilMs", 0L)
-            .apply()
+        sp.edit { putString("pinSalt", salt) ; putString("pinHash", ElderGuard.hashPinPbkdf2(pin, salt)) ; putString("pinAlgo", ElderGuard.PIN_ALGO_PBKDF2) ; putInt("failCount", 0) ; putLong("lockUntilMs", 0L) }
     }
 
     fun clearPin() {
-        sp.edit()
-            .remove("pinSalt").remove("pinHash").remove("pinAlgo")
-            .putInt("failCount", 0).putLong("lockUntilMs", 0L)
-            .apply()
+        sp.edit { remove("pinSalt") ; remove("pinHash") ; remove("pinAlgo") ; putInt("failCount", 0) ; putLong("lockUntilMs", 0L) }
     }
 
     private fun failState() = ElderGuard.PinFailState(sp.getInt("failCount", 0), sp.getLong("lockUntilMs", 0L))
@@ -457,20 +471,22 @@ class ElderPrefs(context: Context) {
             ElderGuard.verifyPin(pin, salt, hash)
         }
         if (ok) {
-            val ed = sp.edit().putInt("failCount", 0).putLong("lockUntilMs", 0L)
-            // 老版本的单次 SHA-256 哈希在验证通过时静默升级为 PBKDF2，用户无感
-            if (algo != ElderGuard.PIN_ALGO_PBKDF2) {
-                val newSalt = ElderGuard.randomSaltHex()
-                ed.putString("pinSalt", newSalt)
-                    .putString("pinHash", ElderGuard.hashPinPbkdf2(pin, newSalt))
-                    .putString("pinAlgo", ElderGuard.PIN_ALGO_PBKDF2)
+            sp.edit {
+                putInt("failCount", 0)
+                putLong("lockUntilMs", 0L)
+                // 老版本的单次 SHA-256 哈希在验证通过时静默升级为 PBKDF2，用户无感
+                if (algo != ElderGuard.PIN_ALGO_PBKDF2) {
+                    val newSalt = ElderGuard.randomSaltHex()
+                    putString("pinSalt", newSalt)
+                    putString("pinHash", ElderGuard.hashPinPbkdf2(pin, newSalt))
+                    putString("pinAlgo", ElderGuard.PIN_ALGO_PBKDF2)
+                }
             }
-            ed.apply()
             sessionUnlockedUntilMs = nowMs + ElderGuard.SESSION_UNLOCK_MS
             return VerifyResult.Unlocked
         }
         val next = ElderGuard.nextFailState(prev, nowMs)
-        sp.edit().putInt("failCount", next.failCount).putLong("lockUntilMs", next.lockUntilMs).apply()
+        sp.edit { putInt("failCount", next.failCount) ; putLong("lockUntilMs", next.lockUntilMs) }
         val remainLock = ElderGuard.lockoutRemainingMs(next, nowMs)
         return if (remainLock > 0L) VerifyResult.LockedOut(remainLock)
         else VerifyResult.Wrong(ElderGuard.PIN_MAX_FAILURES - next.failCount)
@@ -487,34 +503,34 @@ class ElderPrefs(context: Context) {
     /** 最近一次微信通话成功进入拨出页的时间（0 表示还没有成功记录），用于设置页状态与自检 */
     var wxLastSuccessAtMs: Long
         get() = sp.getLong("wxLastSuccessAtMs", 0L)
-        set(v) { sp.edit().putLong("wxLastSuccessAtMs", v).apply() }
+        set(v) { sp.edit { putLong("wxLastSuccessAtMs", v) } }
 
     /** 整点自动报时（7:00–21:00），默认关闭 */
     var hourlyChime: Boolean
         get() = sp.getBoolean("hourlyChime", false)
-        set(v) { sp.edit().putBoolean("hourlyChime", v).apply() }
+        set(v) { sp.edit { putBoolean("hourlyChime", v) } }
 
     /** 微信通话助手自检：请求时间 / 结果时间 / 结果 JSON / 已展示时间 */
     var wxProbeRequestedAtMs: Long
         get() = sp.getLong("wxProbeRequestedAtMs", 0L)
-        set(v) { sp.edit().putLong("wxProbeRequestedAtMs", v).apply() }
+        set(v) { sp.edit { putLong("wxProbeRequestedAtMs", v) } }
 
     var wxProbeResultAtMs: Long
         get() = sp.getLong("wxProbeResultAtMs", 0L)
-        set(v) { sp.edit().putLong("wxProbeResultAtMs", v).apply() }
+        set(v) { sp.edit { putLong("wxProbeResultAtMs", v) } }
 
     var wxProbeResult: String
         get() = sp.getString("wxProbeResult", "").orEmpty()
-        set(v) { sp.edit().putString("wxProbeResult", v).apply() }
+        set(v) { sp.edit { putString("wxProbeResult", v) } }
 
     var wxProbeShownAtMs: Long
         get() = sp.getLong("wxProbeShownAtMs", 0L)
-        set(v) { sp.edit().putLong("wxProbeShownAtMs", v).apply() }
+        set(v) { sp.edit { putLong("wxProbeShownAtMs", v) } }
 
     /** 错过提醒横幅当天「稍后再说」的日期（yyyy-MM-dd）；等于今天则当天不再显示 */
     var missedBannerDismissedDay: String
         get() = sp.getString("missedBannerDismissedDay", "").orEmpty()
-        set(v) { sp.edit().putString("missedBannerDismissedDay", v).apply() }
+        set(v) { sp.edit { putString("missedBannerDismissedDay", v) } }
 
     /** 通用提醒的「知道了」记录（键 "yyyy-MM-dd|提醒id"），只留最近 60 天 */
     fun isReminderAcked(key: String): Boolean =
@@ -529,7 +545,7 @@ class ElderPrefs(context: Context) {
             java.time.LocalDate.parse(todayKey).minusDays(60).toString()
         } catch (_: Throwable) { todayKey }
         val kept = old.filter { it.length > 10 && it.substring(0, 10) >= cutoff }
-        sp.edit().putStringSet("reminderAcks", (kept + key).toSet()).apply()
+        sp.edit { putStringSet("reminderAcks", (kept + key).toSet()) }
     }
 
     companion object {
