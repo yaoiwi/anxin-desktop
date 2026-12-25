@@ -69,6 +69,7 @@ internal fun availableElderActions(context: Context): Set<String> {
         // v0.5.0：未接来电、大字拨号盘，以及按安装情况出现的收款码/扫一扫
         ElderGuard.ACTION_MISSED,
         ElderGuard.ACTION_DIALPAD,
+        ElderGuard.ACTION_TODAY,
         if (WeChatCallLauncher.isWeChatInstalled(context)) ElderGuard.ACTION_WX_RECEIVE_QR else null,
         if (WeChatCallLauncher.isWeChatInstalled(context)) ElderGuard.ACTION_WX_SCAN else null,
         if (ElderQrLauncher.isInstalled(context, ElderGuard.ACTION_ALIPAY_RECEIVE_QR)) ElderGuard.ACTION_ALIPAY_RECEIVE_QR else null,
@@ -109,6 +110,9 @@ internal fun ElderCardEditDialog(
     onReplaceKey: (String) -> Unit,
     /** v0.5.0：按色板序号改这张磁贴的颜色；null 恢复默认 */
     onColorChange: (Int?) -> Unit,
+    /** v0.14.0：单卡尺寸覆盖（0 自动 / 1 小方 / 2 宽条 / 3 大方块）；为 null 时不显示尺寸区 */
+    spanSize: Int = 0,
+    onSpanSizeChange: ((Int) -> Unit)? = null,
     onMove: (Int) -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
@@ -218,6 +222,51 @@ internal fun ElderCardEditDialog(
                         }
                         Spacer(Modifier.height(6.dp))
                         AppButton(text = "恢复默认颜色", onClick = { onColorChange(null) })
+                    }
+
+                    val onSpanChange = onSpanSizeChange
+                    if (onSpanChange != null) {
+                        item {
+                            var currentSpan by remember(tileKey, spanSize) { mutableStateOf(spanSize) }
+                            Spacer(Modifier.height(12.dp))
+                            Text("磁贴大小（Windows 开始屏幕主题）", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "在「大小混排」模式下按所选大小显示；「统一大磁贴」模式下所有磁贴等大。名称超 4 字或特大字号时小方会自动加宽，保证名字看得清。",
+                                fontSize = 12.sp, lineHeight = 18.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                listOf(
+                                    0 to "自动",
+                                    1 to "小方",
+                                    2 to "宽条",
+                                    3 to "大方块",
+                                ).forEach { (spVal, spName) ->
+                                    val current = io.github.yaoiwi.anxinlauncher.ElderStartScreenLogic
+                                        .normalizeSpanOverride(currentSpan)
+                                    val selected = current == spVal
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(42.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceVariant)
+                                            .clickable { currentSpan = spVal; onSpanChange(spVal) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (selected) "$spName ✓" else spName,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (selected) androidx.compose.ui.graphics.Color.White else MiuixTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     if (isWxTile) {

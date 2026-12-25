@@ -48,6 +48,8 @@ object ElderGuard {
     const val ACTION_WX_SCAN = "@action/wx_scan"
     const val ACTION_ALIPAY_RECEIVE_QR = "@action/alipay_receive_qr"
     const val ACTION_ALIPAY_SCAN = "@action/alipay_scan"
+    /** v0.14.0：「今日提醒」动态磁贴——上半区轮播下次吃药/日程，底部名称常驻 */
+    const val ACTION_TODAY = "@action/today_remind"
 
     /** 绑定到具体人的卡片 key 前缀（参数化内置动作，键里只存号码或家人 id，姓名放标签覆盖表） */
     private const val PREFIX_CALL_PERSON = "@action/call_person/"
@@ -89,6 +91,7 @@ object ElderGuard {
         ACTION_WX_SCAN -> "微信扫一扫"
         ACTION_ALIPAY_RECEIVE_QR -> "支付宝收款码"
         ACTION_ALIPAY_SCAN -> "支付宝扫一扫"
+        ACTION_TODAY -> "今日提醒"
         else -> callPersonPhone(key)
             ?: wxPersonTarget(key)?.let { if (it.first) "微信语音" else "微信视频" }
             ?: labelResolver(key).ifBlank { key }
@@ -112,6 +115,7 @@ object ElderGuard {
         ACTION_WX_SCAN -> "扫"
         ACTION_ALIPAY_RECEIVE_QR -> "收"
         ACTION_ALIPAY_SCAN -> "扫"
+        ACTION_TODAY -> "醒"
         else -> when {
             callPersonPhone(key) != null -> "拨"
             wxPersonTarget(key) != null -> if (wxPersonTarget(key)?.first == true) "语" else "视"
@@ -137,6 +141,7 @@ object ElderGuard {
         ACTION_WX_SCAN,
         ACTION_ALIPAY_RECEIVE_QR,
         ACTION_ALIPAY_SCAN,
+        ACTION_TODAY,
     )
 
     /** v0.5.0：哪些动作属于微信/支付宝收款码与扫一扫 */
@@ -550,6 +555,28 @@ class ElderPrefs(context: Context) {
     var lockHomeLayout: Boolean
         get() = sp.getBoolean("lockHomeLayout", false)
         set(v) { sp.edit { putBoolean("lockHomeLayout", v) } }
+
+    /** v0.14.0：Windows 开始屏幕磁贴大小模式：0 统一大磁贴（默认）/ 1 大小混排 */
+    var tileSizeMode: Int
+        get() = ElderStartScreenLogic.normalizeSizeMode(sp.getInt("tileSizeMode", 0))
+        set(v) { sp.edit { putInt("tileSizeMode", ElderStartScreenLogic.normalizeSizeMode(v)) } }
+
+    /** v0.14.0：动态磁贴上半区慢速轮播（默认开；关闭后固定显示正面图标，底部名称不变） */
+    var liveTileRotate: Boolean
+        get() = sp.getBoolean("liveTileRotate", true)
+        set(v) { sp.edit { putBoolean("liveTileRotate", v) } }
+
+    /** 单卡尺寸覆盖表（key → SPAN_SMALL/WIDE/LARGE），只保存显式设置的项 */
+    fun tileSpanOverrides(): Map<String, Int> =
+        ElderStartScreenLogic.parseSpans(sp.getString("tileSpanOverrides", null))
+
+    fun tileSpanOverride(key: String): Int =
+        ElderStartScreenLogic.normalizeSpanOverride(tileSpanOverrides()[key] ?: 0)
+
+    fun setTileSpanOverride(key: String, span: Int) {
+        val next = ElderStartScreenLogic.withSpanOverride(tileSpanOverrides(), key, span)
+        sp.edit { putString("tileSpanOverrides", ElderStartScreenLogic.formatSpans(next)) }
+    }
 
     val hasPin: Boolean get() = sp.getString("pinHash", "").orEmpty().isNotEmpty()
 

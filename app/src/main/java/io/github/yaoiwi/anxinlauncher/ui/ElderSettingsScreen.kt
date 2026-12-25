@@ -198,6 +198,8 @@ fun ElderSettingsScreen(
     var lastBackupAt by remember { mutableStateOf(prefs.lastBackupAtMs) }
     // v0.13.0：锁定桌面布局 / 设置页搜索 / 备份口令加密
     var lockLayout by remember { mutableStateOf(prefs.lockHomeLayout) }
+    var tileSizeMode by remember { mutableStateOf(prefs.tileSizeMode) }
+    var liveTileRotate by remember { mutableStateOf(prefs.liveTileRotate) }
     var settingsQuery by remember { mutableStateOf("") }
     var showExportDialog by remember { mutableStateOf(false) }
     var exportPassword by remember { mutableStateOf<String?>(null) }
@@ -280,6 +282,8 @@ fun ElderSettingsScreen(
                 notificationAccess = ElderRemoteSms.hasNotificationAccess(context)
                 lastBackupAt = prefs.lastBackupAtMs
                 lockLayout = prefs.lockHomeLayout
+                tileSizeMode = prefs.tileSizeMode
+                liveTileRotate = prefs.liveTileRotate
                 pinHintSaved = prefs.pinHint
                 keepAliveStatus = ElderKeepAlive.status(context)
                 val probeAt = prefs.wxProbeResultAtMs
@@ -452,6 +456,9 @@ fun ElderSettingsScreen(
                     quietHours = prefs.quietHours,
                     returnHomeAfterCall = prefs.returnHomeAfterCall,
                     lockHomeLayout = prefs.lockHomeLayout,
+                    tileSizeMode = prefs.tileSizeMode,
+                    liveTileRotate = prefs.liveTileRotate,
+                    tileSpanOverrides = prefs.tileSpanOverrides(),
                 ),
             )
             val now = System.currentTimeMillis()
@@ -1403,7 +1410,7 @@ fun ElderSettingsScreen(
                         Text("磁贴主题", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            "当前：${ElderHomeStyle.label(homeStyle)}。Windows 磁贴：纯平大色块、大小混排；简约卡片：白底圆角一行一张；大字单列：整行一块超大磁贴。长按卡片可单独换颜色。",
+                            "当前：${ElderHomeStyle.label(homeStyle)}。Windows 开始屏幕：顶部固定大时钟 + 纯平色块动态磁贴，底部名称常驻；简约卡片：白底圆角一行一张；大字单列：整行一块超大磁贴。长按卡片可换颜色、调单卡大小。",
                             fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                         )
                         Spacer(Modifier.height(10.dp))
@@ -1439,6 +1446,69 @@ fun ElderSettingsScreen(
                                     )
                                 }
                             }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SettingsDivider))
+                        Spacer(Modifier.height(14.dp))
+
+                        Text("磁贴大小", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            "仅「Windows 开始屏幕」主题生效。统一大磁贴：每块都一样大，最好点；大小混排：小方、宽条、大方块自由组合，长按桌面卡片还能单独调大小。",
+                            fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(0 to "统一大磁贴", 1 to "大小混排").forEach { (modeVal, modeName) ->
+                                val selected = tileSizeMode == modeVal
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (selected) SettingsAccentFill else SettingsSegmentOff)
+                                        .clickable {
+                                            prefs.tileSizeMode = modeVal
+                                            tileSizeMode = prefs.tileSizeMode
+                                            toast(context, "磁贴大小已设为「${modeName}」，回桌面即生效")
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (selected) "$modeName ✓" else modeName,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (selected) SettingsOnAccent else SettingsInk,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SettingsDivider))
+                        Spacer(Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("动态磁贴轮播", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    if (liveTileRotate) "已开启：吃药时间、未接来电、家人名字等会在磁贴上半区慢速切换；底部名称永远不动"
+                                    else "已关闭：磁贴上半区固定显示图标，不再自动切换",
+                                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            AppButton(text = if (liveTileRotate) "关闭" else "开启", onClick = {
+                                val next = !liveTileRotate
+                                prefs.liveTileRotate = next
+                                liveTileRotate = next
+                            })
                         }
 
                         shownLook = true
@@ -1894,6 +1964,11 @@ fun ElderSettingsScreen(
                             returnHomeAfterCall = data.prefs.returnHomeAfterCall
                             prefs.lockHomeLayout = data.prefs.lockHomeLayout
                             lockLayout = prefs.lockHomeLayout
+                            prefs.tileSizeMode = data.prefs.tileSizeMode
+                            tileSizeMode = prefs.tileSizeMode
+                            prefs.liveTileRotate = data.prefs.liveTileRotate
+                            liveTileRotate = prefs.liveTileRotate
+                            data.prefs.tileSpanOverrides.forEach { (k, v) -> prefs.setTileSpanOverride(k, v) }
                             if (data.prefs.darkModeMode != prefs.darkThemeMode) onDarkModeChange(data.prefs.darkModeMode)
                             toast(context, "已恢复备份：${saved.tiles.size} 张卡片、${data.family.size} 位家人")
                         } catch (_: Throwable) {

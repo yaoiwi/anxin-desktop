@@ -187,7 +187,7 @@ internal object ElderHomeStyle {
 
     fun label(value: Int): String = when (clamp(value)) {
         CLASSIC -> "简约卡片"
-        WINDOWS -> "Windows 磁贴"
+        WINDOWS -> "Windows 开始屏幕"
         else -> "大字单列"
     }
 }
@@ -215,14 +215,14 @@ internal data class ElderTileSkin(val bg: Color, val content: Color)
 
 /** v0.5.0 自定义磁贴色板：全部配白字（黄色配深字），对比度均 >= 4.5:1 */
 internal val ElderTilePalette: List<ElderTileSkin> = listOf(
-    ElderTileSkin(Color(0xFF1565C0), Color.White),        // 0 蓝
-    ElderTileSkin(Color(0xFF007E43), Color.White),        // 1 绿
-    ElderTileSkin(Color(0xFFD84315), Color.White),        // 2 橙红
-    ElderTileSkin(Color(0xFFF9A825), Color(0xFF3E2C00)),  // 3 黄
-    ElderTileSkin(Color(0xFF6A1B9A), Color.White),        // 4 紫
-    ElderTileSkin(Color(0xFF00838F), Color.White),        // 5 青
-    ElderTileSkin(Color(0xFFAD1457), Color.White),        // 6 玫红
-    ElderTileSkin(Color(0xFF37474F), Color.White),        // 7 石板灰
+    ElderTileSkin(Color(0xFF0074D2), Color.White),        // 0 微软蓝
+    ElderTileSkin(Color(0xFF107C10), Color.White),        // 1 微软绿
+    ElderTileSkin(Color(0xFFD83B01), Color.White),        // 2 橙红
+    ElderTileSkin(Color(0xFFFFB900), Color(0xFF3E2C00)),  // 3 琥珀黄（配深字）
+    ElderTileSkin(Color(0xFF5C2D91), Color.White),        // 4 紫
+    ElderTileSkin(Color(0xFF007E73), Color.White),        // 5 深青
+    ElderTileSkin(Color(0xFFB4009E), Color.White),        // 6 玫红
+    ElderTileSkin(Color(0xFF596870), Color.White),        // 7 石板灰
 )
 
 internal fun elderTileSkin(key: String, colorOverride: Int? = null): ElderTileSkin {
@@ -230,26 +230,30 @@ internal fun elderTileSkin(key: String, colorOverride: Int? = null): ElderTileSk
         return ElderTilePalette[colorOverride]
     }
     return when {
-    // 电话类：蓝（快捷拨号、找联系人、发短信同色系）
+    // 电话类：微软蓝
     key == ElderGuard.ACTION_DIAL || key == ElderGuard.ACTION_SMS ||
         key == ElderGuard.ACTION_CONTACT_PICK || ElderGuard.callPersonPhone(key) != null ->
-        ElderTileSkin(Color(0xFF1565C0), Color.White)
-    // 微信类：绿
-    key == ElderGuard.ACTION_WX_CALL || ElderGuard.isLegacyWxTile(key) ||
+        ElderTileSkin(Color(0xFF0074D2), Color.White)
+    // 微信类：微软绿
+    key == "com.tencent.mm" || key == ElderGuard.ACTION_WX_CALL || ElderGuard.isLegacyWxTile(key) ||
         ElderGuard.wxPersonTarget(key) != null ->
-        ElderTileSkin(Color(0xFF007E43), Color.White)
-    key == ElderGuard.ACTION_FAMILY -> ElderTileSkin(Color(0xFFD84315), Color.White)   // 家人：橙红
-    key == ElderGuard.ACTION_TORCH -> ElderTileSkin(Color(0xFFF9A825), Color(0xFF3E2C00)) // 手电筒：黄
-    key == ElderGuard.ACTION_NIGHT -> ElderTileSkin(Color(0xFF6A1B9A), Color.White)    // 夜灯：紫
-    key == ElderGuard.ACTION_BRIGHTNESS -> ElderTileSkin(Color(0xFFF9A825), Color(0xFF3E2C00)) // 亮度：黄
-    key == ElderGuard.ACTION_INFO -> ElderTileSkin(Color(0xFF00838F), Color.White)     // 信息卡：青
-    key == ElderGuard.ACTION_CAMERA -> ElderTileSkin(Color(0xFF546E7A), Color.White)   // 拍照：蓝灰
-    key == ElderGuard.ACTION_MISSED -> ElderTileSkin(Color(0xFFC62828), Color.White)   // 未接来电：红
-    key == ElderGuard.ACTION_DIALPAD -> ElderTileSkin(Color(0xFF0D47A1), Color.White)  // 大字拨号：深蓝
-    key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_WX_SCAN ||
-        key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_SCAN ->
-        ElderTileSkin(Color(0xFF00838F), Color.White)                                  // 收款码/扫码：青
-    else -> ElderTileSkin(Color(0xFF37474F), Color.White)                              // 普通应用：石板灰
+        ElderTileSkin(Color(0xFF107C10), Color.White)
+    // 支付宝主包：微软蓝
+    key == "com.eg.android.AlipayGphone" -> ElderTileSkin(Color(0xFF0074D2), Color.White)
+    key == ElderGuard.ACTION_TODAY -> ElderTileSkin(Color(0xFF0074D2), Color.White)
+    key == ElderGuard.ACTION_FAMILY -> ElderTileSkin(Color(0xFFD83B01), Color.White)   // 家人：橙红
+    key == ElderGuard.ACTION_TORCH -> ElderTileSkin(Color(0xFFFFB900), Color(0xFF3E2C00)) // 手电筒：琥珀黄
+    key == ElderGuard.ACTION_NIGHT -> ElderTileSkin(Color(0xFF5C2D91), Color.White)     // 夜灯：紫
+    key == ElderGuard.ACTION_BRIGHTNESS -> ElderTileSkin(Color(0xFFFFB900), Color(0xFF3E2C00)) // 亮度：黄
+    key == ElderGuard.ACTION_INFO -> ElderTileSkin(Color(0xFF007E73), Color.White)      // 信息卡：深青
+    key == ElderGuard.ACTION_CAMERA -> ElderTileSkin(Color(0xFF596870), Color.White)    // 拍照：石板灰
+    key == ElderGuard.ACTION_MISSED -> ElderTileSkin(Color(0xFFD83B01), Color.White)    // 未接来电：橙红
+    key == ElderGuard.ACTION_DIALPAD -> ElderTileSkin(Color(0xFF0074D2), Color.White)   // 大字拨号：蓝
+    key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_WX_SCAN ->
+        ElderTileSkin(Color(0xFF107C10), Color.White)                                    // 微信收款码/扫一扫：绿
+    key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_SCAN ->
+        ElderTileSkin(Color(0xFF0074D2), Color.White)                                    // 支付宝收款码/扫一扫：蓝
+    else -> ElderTileSkin(Color(0xFF596870), Color.White)                               // 其他普通应用：石板灰
     }
 }
 

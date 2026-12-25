@@ -23,8 +23,8 @@ import javax.crypto.spec.SecretKeySpec
  */
 object ElderBackup {
     const val BACKUP_TYPE = "anxin-elder-backup"
-    /** v7（0.13.0）新增锁定桌面布局；旧备份缺字段回落关闭 */
-    const val BACKUP_VERSION = 7
+    /** v8（0.14.0）新增磁贴大小模式 / 动态轮播开关 / 单卡尺寸覆盖；旧备份缺字段回落默认值 */
+    const val BACKUP_VERSION = 8
     /** 单张头像 base64 上限（与 FamilyAvatars.MAX_B64_CHARS 对齐，纯逻辑层防坏备份） */
     const val MAX_AVATAR_B64_CHARS = 940_000
 
@@ -45,6 +45,10 @@ object ElderBackup {
         val returnHomeAfterCall: Boolean = true,
         /** v0.13.0：锁定桌面布局（防老人误改卡片）；旧备份缺字段回落关闭 */
         val lockHomeLayout: Boolean = false,
+        /** v0.14.0：磁贴大小模式（0 统一大磁贴 / 1 大小混排）、动态轮播、单卡尺寸覆盖 */
+        val tileSizeMode: Int = 0,
+        val liveTileRotate: Boolean = true,
+        val tileSpanOverrides: Map<String, Int> = emptyMap(),
     )
 
     data class BackupData(
@@ -89,7 +93,10 @@ object ElderBackup {
                     .put("speakReminders", data.prefs.speakReminders)
                     .put("quietHours", data.prefs.quietHours)
                     .put("returnHomeAfterCall", data.prefs.returnHomeAfterCall)
-                    .put("lockHomeLayout", data.prefs.lockHomeLayout),
+                    .put("lockHomeLayout", data.prefs.lockHomeLayout)
+                    .put("tileSizeMode", ElderStartScreenLogic.normalizeSizeMode(data.prefs.tileSizeMode))
+                    .put("liveTileRotate", data.prefs.liveTileRotate)
+                    .put("tileSpanOverrides", JSONObject(ElderStartScreenLogic.formatSpans(data.prefs.tileSpanOverrides))),
             )
             .put("tiles", JSONArray(sanitizeTiles(data.tiles)))
             .put("tileLabels", labelsObj)
@@ -137,6 +144,11 @@ object ElderBackup {
                 quietHours = prefsObj.optBoolean("quietHours", true),
                 returnHomeAfterCall = prefsObj.optBoolean("returnHomeAfterCall", true),
                 lockHomeLayout = prefsObj.optBoolean("lockHomeLayout", false),
+                tileSizeMode = ElderStartScreenLogic.normalizeSizeMode(prefsObj.optInt("tileSizeMode", 0)),
+                liveTileRotate = prefsObj.optBoolean("liveTileRotate", true),
+                tileSpanOverrides = ElderStartScreenLogic.parseSpans(
+                    prefsObj.optJSONObject("tileSpanOverrides")?.toString()
+                ),
             )
             val tiles = sanitizeTiles(
                 (0 until o.optJSONArray("tiles")?.length().let { len -> len ?: 0 })

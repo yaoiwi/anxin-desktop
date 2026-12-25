@@ -41,7 +41,7 @@ class ElderV08LogicTest {
 
     @Test
     fun `v0_8_0_备份带家人头像往返_越界与非法数据被过滤`() {
-        assertEquals(7, ElderBackup.BACKUP_VERSION)
+        assertEquals(8, ElderBackup.BACKUP_VERSION)
         val b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
         val data = ElderBackup.BackupData(
             tiles = listOf(ElderGuard.ACTION_DIAL, ElderGuard.ACTION_FAMILY),

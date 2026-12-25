@@ -28,6 +28,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -103,6 +104,7 @@ import io.github.yaoiwi.anxinlauncher.ElderRemoteSms
 import io.github.yaoiwi.anxinlauncher.ElderSettingsActivity
 import io.github.yaoiwi.anxinlauncher.ElderSosSms
 import io.github.yaoiwi.anxinlauncher.ElderSpeech
+import io.github.yaoiwi.anxinlauncher.ElderStartScreenLogic
 import io.github.yaoiwi.anxinlauncher.ElderTileStore
 import io.github.yaoiwi.anxinlauncher.ElderTorch
 import io.github.yaoiwi.anxinlauncher.FamilyContact
@@ -608,6 +610,11 @@ fun ElderHomeScreen(
                     tileStore.saveColor(editKey, idx)
                     onRefreshTiles()
                 },
+                spanSize = prefs.tileSpanOverride(editKey),
+                onSpanSizeChange = { spVal ->
+                    prefs.setTileSpanOverride(editKey, spVal)
+                    onRefreshTiles()
+                },
                 onMove = { delta -> saveNow(ElderGuard.moveTile(configuredTiles, editKey, delta), tileLabels) },
                 onDelete = if (configuredTiles.size > 1) {
                     {
@@ -693,10 +700,10 @@ private fun HomeContent(
     val style = ElderHomeStyle.clamp(homeStyle)
     val wpStyle = style == ElderHomeStyle.WINDOWS
     val singleStyle = style == ElderHomeStyle.SINGLE
-    LaunchedEffect(Unit) {
+    LaunchedEffect(style) {
         while (true) {
             now = System.currentTimeMillis()
-            delay(15_000L)
+            delay(if (wpStyle) 1_000L else 15_000L)
         }
     }
 
@@ -748,6 +755,7 @@ private fun HomeContent(
     // 短信看护的通知使用权；掉线才提示，点一下直达对应系统设置
     var stateTick by remember { mutableStateOf(0) }
     var showMissedDialog by remember { mutableStateOf(false) }
+    var showTodayDialog by remember { mutableStateOf(false) }
     val todayKey = ElderMissedReminders.todayKey(now)
     val serviceWarnings = remember(refreshTick, configuredTiles, now) {
         try {
@@ -795,6 +803,14 @@ private fun HomeContent(
             }
         }
     }
+    val nextMedPair = remember(medsAll, now) {
+        val taken = ElderMedsStore(context).takenToday(java.time.LocalDate.now().toString())
+        val pending = medsAll.filter { it.id !in taken }
+        pending.minByOrNull { ElderMeds.nextFireAt(it.time, now) ?: Long.MAX_VALUE }
+            ?.let { it.time to it.name }
+    }
+    val medsAllDone = medsAll.isNotEmpty() && nextMedPair == null
+    val nextReminderObj = remember(remindersAll, now) { ElderReminders.soonest(remindersAll, now)?.first }
     val nextReminderLine = remember(remindersAll, now) {
         ElderReminders.soonest(remindersAll, now)?.let { (r, _) ->
             "下个提醒 ${r.title} ${r.time}"
@@ -839,6 +855,9 @@ private fun HomeContent(
 
     val handleTile: (String) -> Unit = { key ->
         when {
+            key == ElderGuard.ACTION_TODAY -> {
+                if (missedItems.isNotEmpty()) showMissedDialog = true else showTodayDialog = true
+            }
             key == ElderGuard.ACTION_FAMILY -> onOpenFamily()
             key == ElderGuard.ACTION_WX_CALL || ElderGuard.isLegacyWxTile(key) -> onOpenWx()
             key == ElderGuard.ACTION_CONTACT_PICK -> openContactPicker()
@@ -908,6 +927,18 @@ private fun HomeContent(
     ) {
         // v0.5.3：时钟区独占整行，操作按钮另起一行——避免按钮与时钟文字争宽、遮挡「点一下报时」
         Column(modifier = Modifier.fillMaxWidth()) {
+            if (wpStyle) {
+                // v0.14.0 开始屏幕：顶部固定时间带（不滚动、不翻面），右上角「开始」+ 报时/设置小色块
+                StartClockHeader(
+                    nowMillis = now,
+                    fontTier = fontTier,
+                    onSpeakTime = { speakTime(context, now) },
+                    onOpenSettings = {
+                        onRefreshTiles()
+                        context.startActivity(Intent(context, ElderSettingsActivity::class.java))
+                    },
+                )
+            } else {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1002,6 +1033,7 @@ private fun HomeContent(
                     color = if (wpStyle) ElderWpTiles.onTile else ElderAccent,
                     maxLines = 1,
                 )
+            }
             }
             // v0.12.0 低电量提醒：电量不足时在桌面顶部显示红条（平时不出现）
             if (batteryTier > 0) {
@@ -1143,6 +1175,98 @@ private fun HomeContent(
 
         Spacer(Modifier.height(12.dp))
 
+        if (wpStyle) {
+            // v0.14.0 Windows 开始屏幕：窄缝 8dp，统一大磁贴 / 大小混排可切换，底部名称固定
+            val labelMap = remember(tiles, tileLabels) {
+                tiles.associateWith { elderCardLabel(context, it, tileLabels) }
+            }
+            val placements = remember(
+                tiles, prefs.tileSizeMode, prefs.tileSpanOverrides(), refreshTick, fontTier, labelMap,
+            ) {
+                ElderStartScreenLogic.placements(
+                    keys = tiles,
+                    sizeMode = prefs.tileSizeMode,
+                    overrides = prefs.tileSpanOverrides(),
+                    labelLengths = labelMap.mapValues { it.value.length },
+                    fontTier = fontTier,
+                )
+            }
+            val rotateOn = prefs.liveTileRotate
+            val familyNames = remember(familyList) { familyList.map { it.name } }
+            val hasTodayInfo = nextMedPair != null || nextReminderObj != null || medsAllDone
+
+            Spacer(Modifier.height(6.dp))
+            BoxWithConstraints(modifier = Modifier.weight(1f, fill = true).fillMaxWidth()) {
+                val cellW = ElderStartScreenLogic.cellWidthDp(maxWidth.value)
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    itemsIndexed(tiles, key = { _, key -> key }, span = { index, _ ->
+                        GridItemSpan(placements[index].spanW)
+                    }) { index, key ->
+                        val p = placements[index]
+                        val h = ElderStartScreenLogic.heightDpFor(p.heightRatio, cellW).dp
+                        val sub = tileSubInfo(key, familyList, infoCardName, missedCount)
+                        val todayLive = ElderStartScreenLogic.liveText(
+                            key = ElderGuard.ACTION_TODAY,
+                            missedCallCount = missedCount,
+                            familyNames = familyNames,
+                            nextMedTime = nextMedPair?.first,
+                            nextMedName = nextMedPair?.second,
+                            nextReminderTime = nextReminderObj?.time,
+                            nextReminderTitle = nextReminderObj?.title,
+                            medsAllDone = medsAllDone,
+                        )
+                        val live = if (key == ElderGuard.ACTION_TODAY) todayLive else ElderStartScreenLogic.liveText(
+                            key = key,
+                            missedCallCount = missedCount,
+                            familyNames = familyNames,
+                            nextMedTime = null, nextMedName = null,
+                            nextReminderTime = null, nextReminderTitle = null,
+                            medsAllDone = medsAllDone,
+                        )
+                        val hasLive = if (key == ElderGuard.ACTION_TODAY) todayLive != null && hasTodayInfo
+                            else ElderStartScreenLogic.hasLiveContent(key, missedCount, familyNames, false)
+                        StartTileCard(
+                            tileKey = key,
+                            label = labelMap[key] ?: key,
+                            height = h,
+                            skin = elderTileSkin(key, tileColors[key]),
+                            fontTier = fontTier,
+                            avatar = tileAvatarContact(key, familyList),
+                            sub = sub,
+                            showLiveFace = ElderStartScreenLogic.isLiveFaceVisible(key, now, rotateOn, hasLive),
+                            live = live,
+                            badgeCount = ElderStartScreenLogic.badgeCount(key, missedCount, missedItems.size),
+                            onClick = { handleTile(key) },
+                            onLongClick = { onEditCard(key) },
+                        )
+                    }
+                    // 若用户未把「家人」卡放进桌面，末尾补一张满行家人宽磁贴（并入网格，不再是固定底栏按钮）
+                    if (ElderGuard.ACTION_FAMILY !in tiles) {
+                        item(key = "start_family_fallback", span = { GridItemSpan(2) }) {
+                            StartTileCard(
+                                tileKey = ElderGuard.ACTION_FAMILY,
+                                label = "家人",
+                                height = ElderStartScreenLogic.heightDpFor(0.62f, cellW).dp,
+                                skin = elderTileSkin(ElderGuard.ACTION_FAMILY),
+                                fontTier = fontTier,
+                                avatar = null,
+                                sub = if (familyList.isEmpty()) "还没有家人" else "共 ${familyList.size} 位家人",
+                                showLiveFace = false,
+                                live = null,
+                                badgeCount = 0,
+                                onClick = onOpenFamily,
+                                onLongClick = onOpenFamily,
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
         LazyVerticalGrid(
             columns = GridCells.Fixed(if (singleStyle) 1 else 2),
             modifier = Modifier.weight(1f, fill = true),
@@ -1192,6 +1316,49 @@ private fun HomeContent(
             corner = if (wpStyle) 0.dp else 20.dp,
             onClick = onOpenFamily,
         )
+        }
+    }
+
+    // v0.14.0：「今日提醒」磁贴点开看今天的药与日程（有未确认提醒时走上面的逐项确认弹窗）
+    if (showTodayDialog) {
+        val takenToday = remember(todayKey, stateTick, refreshTick) {
+            try { ElderMedsStore(context).takenToday(todayKey) } catch (_: Throwable) { emptySet() }
+        }
+        Dialog(onDismissRequest = { showTodayDialog = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(0.9f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(ElderCard)
+                    .padding(20.dp),
+            ) {
+                Text("今日提醒", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ElderInk)
+                Spacer(Modifier.height(10.dp))
+                if (medsAll.isEmpty() && remindersAll.isEmpty()) {
+                    Text("今天还没有设置吃药或日程提醒", fontSize = 17.sp, color = ElderSubInk)
+                }
+                medsAll.forEach { m ->
+                    val done = m.id in takenToday
+                    Text(
+                        "${m.time}  ${m.name}（${if (done) "已服用" else "未服用"}）",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (done) ElderSubInk else ElderInk,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
+                remindersAll.forEach { r ->
+                    Text(
+                        "${r.time}  ${r.title}",
+                        fontSize = 18.sp,
+                        color = ElderInk,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                AppButton(text = "知道了", modifier = Modifier.fillMaxWidth(), onClick = { showTodayDialog = false })
+            }
+        }
     }
 
     // v0.8.0：错过提醒弹窗：逐项确认（吃药→已服用，日程→知道了），或当天稍后再说

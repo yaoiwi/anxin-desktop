@@ -82,7 +82,7 @@ object ElderSettingsKeywords {
     const val REMOTE_SMS = "短信报平安 找手机 报平安 远程看护 短信 定位 通知使用权 看护"
     const val FONT = "桌面字号 字号 字体 大字 特大 大小"
     const val DARK_MODE = "界面颜色 深色模式 深色 浅色 夜间 跟随系统 颜色 主题 暗色 黑色"
-    const val HOME_STYLE = "磁贴主题 主题 卡片 风格 windows 简约 大字单列 样式"
+    const val HOME_STYLE = "磁贴主题 主题 卡片 风格 windows 开始屏幕 简约 大字单列 样式 磁贴大小 统一大磁贴 大小混排 动态磁贴 轮播"
     const val PIN = "pin 密码 保护 子女设置 设置密码 修改密码 开启密码 关闭密码"
     const val EXPORT_BACKUP = "导出备份 备份 导出 加密 口令 文件"
     const val IMPORT_BACKUP = "导入恢复 导入 恢复 备份 口令 文件"
