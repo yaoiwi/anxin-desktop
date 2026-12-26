@@ -58,6 +58,97 @@ object ElderAppTileIcons {
         listOf("com.netease.cloudmusic") to Spec(
             "com.netease.cloudmusic", Kind.GLYPH, "@mark/ncm", 0xFFC20C0CL, WHITE,
         ),
+        // v0.15.14：更多老人常用应用（社交 / 购物 / 地图出行 / 视频 / 音乐 / 新闻 / 银行金融 / 浏览器）
+        listOf("com.tencent.mobileqq") to Spec(
+            "com.tencent.mobileqq", Kind.CHAR, "Q", 0xFF12B7F5L, WHITE,
+        ),
+        listOf("com.jingdong.app.mall") to Spec(
+            "com.jingdong.app.mall", Kind.CHAR, "京", 0xFFE1251BL, WHITE,
+        ),
+        listOf("com.baidu.searchbox") to Spec(
+            "com.baidu.searchbox", Kind.CHAR, "百", 0xFF2932E1L, WHITE,
+        ),
+        listOf("com.baidu.BaiduMap") to Spec(
+            "com.baidu.BaiduMap", Kind.GLYPH, "@mark/pin", 0xFFEA382FL, WHITE,
+        ),
+        listOf("com.tencent.map") to Spec(
+            "com.tencent.map", Kind.GLYPH, "@mark/pin", 0xFF3080F8L, WHITE,
+        ),
+        listOf("com.sdu.didi.psng") to Spec(
+            "com.sdu.didi.psng", Kind.CHAR, "滴", 0xFFFC9153L, WHITE,
+        ),
+        listOf("com.smile.gifmaker", "com.kuaishou.nebula") to Spec(
+            "com.smile.gifmaker", Kind.GLYPH, "@mark/play", 0xFFFE3666L, WHITE,
+        ),
+        listOf("com.qiyi.video") to Spec(
+            "com.qiyi.video", Kind.GLYPH, "@mark/play", 0xFF00BE06L, WHITE,
+        ),
+        listOf("com.tencent.qqlive") to Spec(
+            "com.tencent.qqlive", Kind.GLYPH, "@mark/play", 0xFFFF7A21L, WHITE,
+        ),
+        listOf("com.youku.phone") to Spec(
+            "com.youku.phone", Kind.GLYPH, "@mark/play", 0xFF00B7EFL, WHITE,
+        ),
+        listOf("com.tencent.qqmusic") to Spec(
+            "com.tencent.qqmusic", Kind.GLYPH, "@mark/note", 0xFF31C27CL, WHITE,
+        ),
+        listOf("com.kugou.android") to Spec(
+            "com.kugou.android", Kind.CHAR, "酷", 0xFF2FA7DCL, WHITE,
+        ),
+        listOf("com.tencent.karaoke") to Spec(
+            "com.tencent.karaoke", Kind.GLYPH, "@mark/mic", 0xFFFCC725L, 0xFF4A3200L,
+        ),
+        listOf("cn.xuexi.frontend.android") to Spec(
+            "cn.xuexi.frontend.android", Kind.CHAR, "学", 0xFFE60012L, WHITE,
+        ),
+        listOf("com.cctv.news") to Spec(
+            "com.cctv.news", Kind.CHAR, "视", 0xFFC40000L, WHITE,
+        ),
+        listOf("com.tencent.news") to Spec(
+            "com.tencent.news", Kind.CHAR, "讯", 0xFF1B6EF3L, WHITE,
+        ),
+        listOf("com.icbc") to Spec(
+            "com.icbc", Kind.CHAR, "工", 0xFFC7000BL, WHITE,
+        ),
+        listOf("com.chinamworld.main") to Spec(
+            "com.chinamworld.main", Kind.CHAR, "建", 0xFF0066B3L, WHITE,
+        ),
+        listOf("com.android.bankabc") to Spec(
+            "com.android.bankabc", Kind.CHAR, "农", 0xFF00925BL, WHITE,
+        ),
+        listOf("com.chinamworld.bocmbci") to Spec(
+            "com.chinamworld.bocmbci", Kind.CHAR, "中", 0xFFA6001AL, WHITE,
+        ),
+        listOf("cmb.pb") to Spec(
+            "cmb.pb", Kind.CHAR, "招", 0xFFCB0017L, WHITE,
+        ),
+        listOf("com.psbc") to Spec(
+            "com.psbc", Kind.CHAR, "邮", 0xFF007A33L, WHITE,
+        ),
+        listOf("com.unionpay") to Spec(
+            "com.unionpay", Kind.CHAR, "云", 0xFFE4002BL, WHITE,
+        ),
+        listOf("com.MobileTicket") to Spec(
+            "com.MobileTicket", Kind.CHAR, "票", 0xFF3A66F0L, WHITE,
+        ),
+        listOf("ctrip.android.view") to Spec(
+            "ctrip.android.view", Kind.GLYPH, "@mark/plane", 0xFF2577E3L, WHITE,
+        ),
+        listOf("me.ele") to Spec(
+            "me.ele", Kind.CHAR, "e", 0xFF0085FFL, WHITE,
+        ),
+        listOf("com.jingyao.easybike") to Spec(
+            "com.jingyao.easybike", Kind.CHAR, "哈", 0xFF00B5D9L, WHITE,
+        ),
+        listOf("com.huawei.health") to Spec(
+            "com.huawei.health", Kind.GLYPH, "@mark/heart", 0xFF00BFA5L, WHITE,
+        ),
+        listOf("com.UCMobile") to Spec(
+            "com.UCMobile", Kind.GLYPH, "@mark/globe", 0xFFFF6E00L, WHITE,
+        ),
+        listOf("com.tencent.mtt") to Spec(
+            "com.tencent.mtt", Kind.GLYPH, "@mark/globe", 0xFF12B7F5L, WHITE,
+        ),
         listOf(
             "com.moji.mjweather",
             "com.miui.weather2",

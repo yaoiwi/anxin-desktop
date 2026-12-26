@@ -282,6 +282,64 @@ private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
             }, tint, style = stroke)
         }
 
+        // v0.15.14：新增通用图形（定位针 / 播放键 / 麦克风 / 心形 / 地球 / 纸飞机），
+        // 供百度地图、腾讯地图、快手爱奇艺优酷腾讯视频、全民K歌、华为运动健康、UC/QQ 浏览器、携程等共用
+        key == "@mark/pin" -> {
+            drawPath(Path().apply {
+                moveTo(12f, 21f)
+                cubicTo(12f, 21f, 6.9f, 14.6f, 6.9f, 9.6f)
+                // 圆头用两段贝塞尔近似上半圆弧（左上 + 右上）
+                cubicTo(6.9f, 6.0f, 9.4f, 4.5f, 12f, 4.5f)
+                cubicTo(14.6f, 4.5f, 17.1f, 6.0f, 17.1f, 9.6f)
+                cubicTo(17.1f, 14.6f, 12f, 21f, 12f, 21f)
+            }, tint, style = stroke)
+            circle(12f, 9.6f, 1.8f)
+        }
+
+        key == "@mark/play" -> {
+            rrect(4.5f, 5.5f, 15f, 13f, 4.2f)
+            drawPath(Path().apply {
+                moveTo(10.4f, 9f); lineTo(15.2f, 12f); lineTo(10.4f, 15f); close()
+            }, tint, style = stroke)
+        }
+
+        key == "@mark/mic" -> {
+            rrect(9.3f, 3.8f, 5.4f, 9.6f, 2.7f)
+            drawPath(Path().apply {
+                moveTo(6.3f, 12.2f)
+                cubicTo(6.3f, 15.8f, 8.8f, 17.8f, 12f, 17.8f)
+                cubicTo(15.2f, 17.8f, 17.7f, 15.8f, 17.7f, 12.2f)
+            }, tint, style = stroke)
+            line(12f, 17.8f, 12f, 20.4f)
+            line(8.8f, 20.4f, 15.2f, 20.4f)
+        }
+
+        key == "@mark/heart" -> {
+            drawPath(Path().apply {
+                moveTo(12f, 20f)
+                cubicTo(12f, 20f, 4.5f, 14.8f, 4.5f, 9.8f)
+                cubicTo(4.5f, 6.8f, 6.9f, 5f, 9.2f, 5f)
+                cubicTo(10.5f, 5f, 11.4f, 5.6f, 12f, 6.6f)
+                cubicTo(12.6f, 5.6f, 13.5f, 5f, 14.8f, 5f)
+                cubicTo(17.1f, 5f, 19.5f, 6.8f, 19.5f, 9.8f)
+                cubicTo(19.5f, 14.8f, 12f, 20f, 12f, 20f)
+                close()
+            }, tint, style = stroke)
+        }
+
+        key == "@mark/globe" -> {
+            circle(12f, 12f, 8.3f)
+            drawOval(tint, Offset(8.7f, 3.7f), Size(6.6f, 16.6f), style = fine)
+            line(3.7f, 12f, 20.3f, 12f)
+        }
+
+        key == "@mark/plane" -> {
+            drawPath(Path().apply {
+                moveTo(3.6f, 11.6f); lineTo(20.4f, 4.2f); lineTo(14.2f, 20.2f); lineTo(11.2f, 13.6f); close()
+            }, tint, style = stroke)
+            line(20.4f, 4.2f, 11.2f, 13.6f)
+        }
+
         key == "@mark/nav" -> {
             drawPath(Path().apply {
                 moveTo(20.5f, 3.5f); lineTo(3.5f, 10.8f); lineTo(10.4f, 13.6f); lineTo(13.2f, 20.5f)
