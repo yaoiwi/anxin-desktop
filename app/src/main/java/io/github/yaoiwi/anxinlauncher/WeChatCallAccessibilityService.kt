@@ -178,16 +178,17 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         override fun run() {
             if (!wxReturnTracker.active) return
             try {
-                var fg = try { liveForegroundPackage() } catch (_: Throwable) { null }
+                val fg = try { liveForegroundPackage() } catch (_: Throwable) { null }
                 val neutral = fg != null && (isImePackage(fg) || ElderCallReturn.isNeutralSystemOrPhonePkg(fg))
                 var inCall = false
-                var uiReadable = true
+                // v0.15.2 修复：默认 false。只有前台确为微信、成功读到微信窗口根节点且有非空文字时才算「界面可读」；
+                // 之前默认 true 导致找不到根节点的过渡帧被当成「已挂断的非通话页」累计。
+                // 同时不再把 fg=null 强行改写成微信包名（避免在锁屏/未知前台下拿后台微信窗口冒充前台）。
+                var uiReadable = false
                 var isFloating = false
-                // 前台不在已知第三方应用（或前台仍是微信）时，读微信窗口确认通话状态
-                if (fg == WeChatCallLauncher.PKG || fg == null) {
+                if (fg == WeChatCallLauncher.PKG) {
                     val roots = try { findWeChatRoots() } catch (_: Throwable) { null }
                     if (!roots.isNullOrEmpty()) {
-                        if (fg == null) fg = WeChatCallLauncher.PKG
                         val texts = ArrayList<String>(128)
                         var maxRootW = 0
                         for (r in roots) {
@@ -424,6 +425,18 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         hintView = null
         hintWm = null
         super.onDestroy()
+    }
+
+    /**
+     * v0.15.2：系统解绑无障碍服务时可能先走 onUnbind 而暂不销毁实例，
+     * 必须在这里同步清掉 instance，否则「服务已解绑」会被误判成仍连接。
+     */
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        ElderLog.log(applicationContext, "WX", "无障碍服务已解绑（onUnbind）")
+        if (instance === this) instance = null
+        handler.removeCallbacks(wxReturnWatcher)
+        wxReturnTracker.reset()
+        return super.onUnbind(intent)
     }
 
     override fun onInterrupt() {

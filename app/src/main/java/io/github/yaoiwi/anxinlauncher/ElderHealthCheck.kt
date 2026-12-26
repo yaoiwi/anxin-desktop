@@ -179,7 +179,8 @@ data class FamilyChecklist(
     val recDone: Int get() = recommended.count { it.ok }
     val recTotal: Int get() = recommended.size
     val doneItems: List<ChecklistItem> get() = (essential + recommended).filter { it.ok }
-    val pendingCount: Int get() = essential.count { !it.ok } + recommended.count { !it.ok }
+    val recPendingCount: Int get() = recommended.count { !it.ok }
+    val pendingCount: Int get() = essential.count { !it.ok } + recPendingCount
     val essentialReady: Boolean get() = essentialDone >= essentialTotal
 
     val summaryText: String
@@ -199,7 +200,7 @@ data class FamilyChecklist(
 
     val headline: String
         get() = if (pendingCount == 0) "全部配置已完成，老人可以直接使用"
-        else "必要设置 $essentialDone/$essentialTotal 已完成 · 建议项还差 $pendingCount 项"
+        else "必要设置 $essentialDone/$essentialTotal 已完成 · 建议项还差 $recPendingCount 项"
 }
 
 fun buildFamilyChecklist(input: ElderHealthCheck.Input, contactCount: Int, canOpenDialer: Boolean): FamilyChecklist {

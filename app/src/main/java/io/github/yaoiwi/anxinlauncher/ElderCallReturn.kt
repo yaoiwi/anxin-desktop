@@ -76,6 +76,24 @@ object ElderCallReturn {
         try { ElderPrefs(context).callFromHomeAtMs = 0L } catch (_: Throwable) {}
     }
 
+    /** 持久化接通记录的最长合理通话时长（防异常时间戳导致隔天误触发） */
+    const val PERSISTED_CALL_MAX_MS = 12 * 60 * 60_000L
+
+    /**
+     * v0.15.2：进程在通话中途被杀、挂断广播拉起新进程时，用持久化的 OFFHOOK 时间判断这是否是一次
+     * 「从桌面拨出且已接通」的电话挂断。纯函数便于单测。
+     */
+    fun shouldReturnForPersistedCall(offhookAtMs: Long, idleAtMs: Long, enabled: Boolean): Boolean =
+        enabled && offhookAtMs > 0L && idleAtMs >= offhookAtMs && idleAtMs - offhookAtMs <= PERSISTED_CALL_MAX_MS
+
+    fun markCallConnectedFromHome(context: Context) {
+        try { ElderPrefs(context).callFromHomeOffhookAtMs = System.currentTimeMillis() } catch (_: Throwable) {}
+    }
+
+    fun clearCallConnected(context: Context) {
+        try { ElderPrefs(context).callFromHomeOffhookAtMs = 0L } catch (_: Throwable) {}
+    }
+
     fun enabled(context: Context): Boolean =
         try { ElderPrefs(context).returnHomeAfterCall } catch (_: Throwable) { false }
 

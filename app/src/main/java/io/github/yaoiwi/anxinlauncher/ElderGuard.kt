@@ -567,10 +567,15 @@ class ElderPrefs(context: Context) {
         get() = sp.getString("weatherLastStatus", "") ?: ""
         set(v) { sp.edit { putString("weatherLastStatus", v) } }
 
-    /** v0.12.0：最近一次从安心桌面发起拨号的时间（用于挂断后 15 分钟内自动回桌面） */
+    /** v0.12.0：最近一次从安心桌面发起拨号的时间（接通校验窗口见 ElderCallReturn.DIAL_LINK_MS） */
     var callFromHomeAtMs: Long
         get() = sp.getLong("callFromHomeAtMs", 0L)
         set(v) { sp.edit { putLong("callFromHomeAtMs", v) } }
+
+    /** v0.15.2：从桌面拨出的电话已接通（OFFHOOK）时间；持久化保存，防通话中进程被系统杀掉后挂断丢状态 */
+    var callFromHomeOffhookAtMs: Long
+        get() = sp.getLong("callFromHomeOffhookAtMs", 0L)
+        set(v) { sp.edit { putLong("callFromHomeOffhookAtMs", v) } }
 
     /** v0.12.0：短信报平安 / 找手机（默认关闭，需先授予通知使用权与短信权限） */
     var remoteSms: Boolean

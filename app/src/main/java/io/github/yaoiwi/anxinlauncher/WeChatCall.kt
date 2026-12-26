@@ -1,11 +1,9 @@
 package io.github.yaoiwi.anxinlauncher
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
-import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import java.util.Locale
 
@@ -328,18 +326,15 @@ object WeChatCallLauncher {
         } catch (_: Throwable) { false }
     }
 
+    /**
+     * 服务当前是否真正处于系统绑定连接中。
+     * v0.15.2 修复：原来在 instance 为空时回退查 getEnabledAccessibilityServiceList()，
+     * 但系统该接口返回的是「开关已启用」的服务（未绑定/掉线时也在里面），导致开关开着就永远返回 true，
+     * 「连接中」状态、首页掉线提示与自检拦截全部被架空。现在只认 onServiceConnected 建立、
+     * onUnbind / onDestroy 清除的活实例。
+     */
     fun isAccessibilityConnected(context: Context): Boolean {
-        if (WeChatCallAccessibilityService.instance != null) return true
-        if (!isAccessibilityEnabledInSettings(context)) return false
-        return try {
-            val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-            am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
-                it.resolveInfo?.serviceInfo?.let { si ->
-                    si.packageName == context.packageName &&
-                        (si.name == ACCESSIBILITY_SERVICE_CLASS || si.name == ".SelectToSpeakService")
-                } == true
-            }
-        } catch (_: Throwable) { false }
+        return try { WeChatCallAccessibilityService.instance != null } catch (_: Throwable) { false }
     }
 
     fun openAccessibilitySettings(context: Context) {

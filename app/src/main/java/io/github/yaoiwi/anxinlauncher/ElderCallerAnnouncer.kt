@@ -88,19 +88,37 @@ class ElderCallerAnnounceReceiver : BroadcastReceiver() {
             lastCallFromLauncher = ElderCallReturn.isLauncherCall(
                 ElderCallReturn.dialAtMs(app), System.currentTimeMillis(), ElderCallReturn.enabled(app)
             )
+            // v0.15.2：持久化本次接通记录，通话中途进程被杀后挂断广播仍能恢复「从桌面拨出」状态
+            if (lastCallFromLauncher) ElderCallReturn.markCallConnectedFromHome(app)
+            else ElderCallReturn.clearCallConnected(app)
             ElderCallReturn.clear(app)
             return
         }
         if (state == TelephonyManager.EXTRA_STATE_IDLE) {
             lastCallState = state
             lastNumber = ""
-            if (lastCallFromLauncher) {
-                lastCallFromLauncher = false
-                val app = context.applicationContext
+            val app = context.applicationContext
+            val nowMs = System.currentTimeMillis()
+            // v0.15.2：进程被杀后内存 lastCallFromLauncher 丢失，用持久化 OFFHOOK 记录兜底；
+            // 同时无论本次是否拉回，都清掉拨号/接通标记（修复未接通就取消拨号时 dialAtMs 残留 10 分钟的漏洞）
+            val persistedMatch = ElderCallReturn.shouldReturnForPersistedCall(
+                try { ElderPrefs(app).callFromHomeOffhookAtMs } catch (_: Throwable) { 0L },
+                nowMs,
+                true,
+            )
+            val shouldHandle = try { ElderCallReturn.enabled(app) && (lastCallFromLauncher || persistedMatch) } catch (_: Throwable) { false }
+            lastCallFromLauncher = false
+            ElderCallReturn.clear(app)
+            ElderCallReturn.clearCallConnected(app)
+            if (shouldHandle) {
                 try {
                     val pending = goAsync()
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                         try {
+                            if (!ElderCallReturn.enabled(app)) {
+                                pending.finish()
+                                return@postDelayed
+                            }
                             // v0.15.1：挂断后 1 秒从服务实时窗口读取前台包名（服务未连时回退 3 秒内新鲜缓存）
                             val fg = WeChatCallAccessibilityService.instance?.recentForegroundPackage()
                             if (ElderCallReturn.shouldPullHomeForCallEnd(fg, app.packageName)) {
@@ -121,6 +139,7 @@ class ElderCallerAnnounceReceiver : BroadcastReceiver() {
         lastCallFromLauncher = false // 有新来电，之前的标记作废
         val app = context.applicationContext
         ElderCallReturn.clear(app)
+        ElderCallReturn.clearCallConnected(app)
         val prefs = try { ElderPrefs(app) } catch (_: Throwable) { return }
         // v0.11.1：家人播报和陌生提醒任一开启都需要读取来电号码
         if (!prefs.announceCaller && !prefs.warnStranger) return
