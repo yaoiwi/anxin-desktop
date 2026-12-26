@@ -50,6 +50,9 @@ class ElderFindPhoneActivity : ComponentActivity() {
     private var fallbackRingtone: android.media.Ringtone? = null
     /** v0.13.0：是否已开启提醒音量提升与持续震动 */
     private var alertStarted = false
+    /** v0.15.7：找手机临时调大的闹钟音量原值与目标值，停止响铃时恢复（原代码只拉满不恢复） */
+    private var savedAlarmVolume: Int = -1
+    private var maxAlarmVolumeSet: Int = -1
     private val handler = Handler(Looper.getMainLooper())
     private val autoStop = Runnable {
         if (!isFinishing) {
@@ -129,8 +132,11 @@ class ElderFindPhoneActivity : ComponentActivity() {
             val am = getSystemService(AudioManager::class.java)
             try {
                 val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-                if (am.getStreamVolume(AudioManager.STREAM_ALARM) < max) {
+                val cur = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                if (cur < max) {
                     am.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)
+                    savedAlarmVolume = cur
+                    maxAlarmVolumeSet = max
                 }
             } catch (_: Throwable) { /* 勿扰 / 音量策略限制时继续尝试播放 */ }
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
@@ -172,6 +178,22 @@ class ElderFindPhoneActivity : ComponentActivity() {
         player = null
         try { fallbackRingtone?.stop() } catch (_: Throwable) {}
         fallbackRingtone = null
+        // v0.15.7：恢复找手机前的闹钟音量（若期间用户自己调过音量则不覆盖）
+        val saved = savedAlarmVolume
+        val target = maxAlarmVolumeSet
+        savedAlarmVolume = -1
+        maxAlarmVolumeSet = -1
+        if (saved >= 0 && target >= 0) {
+            try {
+                val am = getSystemService(AudioManager::class.java)
+                if (am != null && ElderAlertLogic.shouldRestore(
+                        am.getStreamVolume(AudioManager.STREAM_ALARM), target,
+                    )
+                ) {
+                    am.setStreamVolume(AudioManager.STREAM_ALARM, saved, 0)
+                }
+            } catch (_: Throwable) {}
+        }
     }
 
     override fun onDestroy() {

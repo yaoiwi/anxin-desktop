@@ -41,6 +41,21 @@ object ElderFollowUp {
         val parts = key.split('|')
         return if (parts.size >= 3 && parts[1].length == 10) parts[1] else ""
     }
+
+    /**
+     * v0.15.7：按批次 key 生成独立 PendingIntent requestCode，避免所有批次共用同一个 requestCode 时
+     * 后一个「稍后提醒 / 未确认跟进」把前一个的 PendingIntent extras 和触发时间覆盖掉。
+     */
+    fun followRequestCode(base: Int, key: String): Int =
+        base + Math.floorMod(key.hashCode(), 20_000)
+
+    /** 精确取消某批次后剩余需要保留的活跃 key；targetKey 为空表示取消全部 */
+    fun activeKeysAfterCancel(current: Set<String>, targetKey: String?): Set<String> =
+        if (targetKey.isNullOrEmpty()) emptySet() else current - targetKey
+
+    /** 空 key 时按 id 列表生成稳定兜底批次 key，避免空 key 无法清除计数 */
+    fun effectiveKey(key: String, ids: List<String>): String =
+        key.trim().ifEmpty { "ids:" + ids.map { it.trim() }.filter { it.isNotEmpty() }.sorted().joinToString(",") }
 }
 
 /** 每批提醒已响次数（只存本机 SharedPreferences） */
@@ -67,6 +82,26 @@ class ElderFollowStore(context: Context) {
     fun clear(key: String) {
         if (key.isEmpty()) return
         sp.edit { remove(key) }
+    }
+
+    // —— v0.15.7：跟进闹钟活跃批次 key 注册表（供按批次精确取消 PendingIntent） ——
+
+    @Synchronized
+    fun activeFollowKeys(tag: String): Set<String> =
+        sp.getStringSet("activeFollowKeys|$tag", emptySet())?.toSet() ?: emptySet()
+
+    @Synchronized
+    fun addActiveFollowKey(tag: String, key: String) {
+        if (key.isEmpty()) return
+        val next = HashSet(activeFollowKeys(tag))
+        next.add(key)
+        sp.edit { putStringSet("activeFollowKeys|$tag", next) }
+    }
+
+    @Synchronized
+    fun removeActiveFollowKey(tag: String, key: String?) {
+        val next = HashSet(ElderFollowUp.activeKeysAfterCancel(activeFollowKeys(tag), key))
+        sp.edit { putStringSet("activeFollowKeys|$tag", next) }
     }
 
     private fun pruneOld() {

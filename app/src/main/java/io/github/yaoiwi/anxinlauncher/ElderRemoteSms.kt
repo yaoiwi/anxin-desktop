@@ -27,7 +27,14 @@ object ElderRemoteSms {
     /** 通知标题 + 正文 → (发送人, 指令正文)。兼容「标题=号码/姓名、正文=指令」与「正文=姓名：指令」两种样式 */
     data class ParsedMessage(val sender: String, val body: String)
 
-    /** 解析指令（纯函数）：只认很短的指令短信，普通聊天内容不会误触发 */
+    private val STATUS_COMMANDS = setOf("报平安", "报个平安", "查状态", "查一下状态", "状态")
+    private val FIND_COMMANDS = setOf("找手机", "找一下手机", "帮我找手机", "响铃", "让手机响铃")
+
+    /**
+     * 解析指令（纯函数）：只认明确的短指令白名单，普通聊天内容不会误触发。
+     * v0.15.7：去掉 startsWith 宽泛匹配——原先把「找手机的时候别挂电话」误判为找手机、
+     * 把「报平安短信怎么收费」误判为查状态并自动回短信，惊扰家人与扣话费。
+     */
     fun parseCommand(text: String?): Command? {
         val raw = text?.trim().orEmpty()
         if (raw.isEmpty()) return null
@@ -36,12 +43,20 @@ object ElderRemoteSms {
             .replace("　", "")
             .trimEnd('!', '！', '。', '.', '~', '～')
         if (normalized.isEmpty() || normalized.length > MAX_COMMAND_LEN) return null
-        return when {
-            normalized == "报平安" || normalized == "查状态" || normalized == "状态" ||
-                normalized.startsWith("报平安") || normalized.startsWith("查状态") -> Command.STATUS
-            normalized == "找手机" || normalized == "响铃" || normalized.startsWith("找手机") -> Command.FIND
+        return when (normalized) {
+            in STATUS_COMMANDS -> Command.STATUS
+            in FIND_COMMANDS -> Command.FIND
             else -> null
         }
+    }
+
+    /** 报平安回复号码（纯函数）：优先回复实际发来短信的手机号，标题只有姓名时回落通讯录档案号码 */
+    fun resolveReplyPhone(sender: String?, fallbackPhone: String): String {
+        val raw = sender.orEmpty()
+        val p = ElderFamily.normalizePhone(raw)
+        // 防止把「号码+其他数字文本」拼错：sender 本身需以数字/+ 开头且整体像号码
+        val looksLikeNumber = raw.trim().let { it.isNotEmpty() && (it.first() == '+' || it.first().isDigit()) }
+        return if (looksLikeNumber && ElderFamily.isValidPhone(p)) p else ElderFamily.normalizePhone(fallbackPhone)
     }
 
     /** 从通知标题 / 正文里拆出发送人和指令正文（纯函数） */

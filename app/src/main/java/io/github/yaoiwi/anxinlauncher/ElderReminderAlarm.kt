@@ -52,6 +52,8 @@ import java.util.Locale
 object ElderReminderAlarm {
     private const val REQUEST_CODE = 4101
     private const val REQUEST_CODE_FOLLOW = 4104
+    private const val FOLLOW_REQUEST_BASE = 60_000
+    private const val FOLLOW_TAG = "rem"
     const val CHANNEL_ID = "general_reminder"
     const val ACTION_FOLLOW = "io.github.yaoiwi.anxinlauncher.action.REMINDER_FOLLOW"
     const val EXTRA_IDS = "reminder_ids"
@@ -93,33 +95,49 @@ object ElderReminderAlarm {
     fun scheduleFollowUp(context: Context, ids: List<String>, atMs: Long, key: String) {
         if (ids.isEmpty()) return
         val app = context.applicationContext
+        val realKey = ElderFollowUp.effectiveKey(key, ids)
         val intent = Intent(app, ElderReminderAlarmReceiver::class.java).apply {
             action = ACTION_FOLLOW
             putStringArrayListExtra(EXTRA_IDS, ArrayList(ids))
-            putExtra(EXTRA_KEY, key)
+            putExtra(EXTRA_KEY, realKey)
         }
         val pi = PendingIntent.getBroadcast(
-            app, REQUEST_CODE_FOLLOW, intent,
+            app, ElderFollowUp.followRequestCode(FOLLOW_REQUEST_BASE, realKey), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         try {
             val am = app.getSystemService(AlarmManager::class.java) ?: return
             am.setAlarmClock(AlarmManager.AlarmClockInfo(atMs, pi), pi)
+            try { ElderFollowStore(app).addActiveFollowKey(FOLLOW_TAG, realKey) } catch (_: Throwable) {}
         } catch (_: Throwable) {}
     }
 
-    fun cancelFollowUp(context: Context) {
+    /** v0.15.7：传 key 只取消该批次跟进闹钟；key 为空才取消全部（兼容清空数据场景） */
+    fun cancelFollowUp(context: Context, key: String? = null) {
         val app = context.applicationContext
         try {
             val am = app.getSystemService(AlarmManager::class.java) ?: return
-            val pi = PendingIntent.getBroadcast(
-                app, REQUEST_CODE_FOLLOW,
-                Intent(app, ElderReminderAlarmReceiver::class.java).apply { action = ACTION_FOLLOW },
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-            )
-            if (pi != null) {
-                am.cancel(pi)
-                pi.cancel()
+            val store = try { ElderFollowStore(app) } catch (_: Throwable) { null }
+            fun cancelOne(k: String?) {
+                val rc = if (k.isNullOrEmpty()) REQUEST_CODE_FOLLOW
+                    else ElderFollowUp.followRequestCode(FOLLOW_REQUEST_BASE, k)
+                val pi = PendingIntent.getBroadcast(
+                    app, rc,
+                    Intent(app, ElderReminderAlarmReceiver::class.java).apply { action = ACTION_FOLLOW },
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+                )
+                if (pi != null) {
+                    am.cancel(pi)
+                    try { pi.cancel() } catch (_: Throwable) {}
+                }
+            }
+            if (!key.isNullOrEmpty()) {
+                cancelOne(key)
+                store?.removeActiveFollowKey(FOLLOW_TAG, key)
+            } else {
+                for (k in store?.activeFollowKeys(FOLLOW_TAG).orEmpty()) cancelOne(k)
+                cancelOne(null)
+                store?.removeActiveFollowKey(FOLLOW_TAG, null)
             }
         } catch (_: Throwable) {}
     }
@@ -188,7 +206,7 @@ class ElderReminderAlarmReceiver : BroadcastReceiver() {
             val due = list.filter { it.id in pending }
             if (pending.isEmpty() || due.isEmpty()) {
                 store.clear(key)
-                ElderReminderAlarm.cancelFollowUp(app)
+                ElderReminderAlarm.cancelFollowUp(app, key)
             } else if (morningAt > now) {
                 // v0.12.0 夜间勿扰：不响铃，推迟到早上 7:00（不计入重复次数）
                 ElderReminderAlarm.scheduleFollowUp(app, pending, morningAt, key)
@@ -198,7 +216,7 @@ class ElderReminderAlarmReceiver : BroadcastReceiver() {
                 if (repeatOn && ElderFollowUp.shouldRepeat(attempts)) {
                     ElderReminderAlarm.scheduleFollowUp(app, pending, ElderFollowUp.nextFireAt(now), key)
                 } else {
-                    ElderReminderAlarm.cancelFollowUp(app)
+                    ElderReminderAlarm.cancelFollowUp(app, key)
                 }
             }
         } else {
@@ -342,8 +360,12 @@ class ElderReminderAlarmActivity : ComponentActivity() {
                                         for (r in due) {
                                             prefs.ackReminder(ElderMissedReminders.ackKey(dateKey, r.id), dateKey)
                                         }
-                                        if (followKey.isNotEmpty()) ElderFollowStore(this@ElderReminderAlarmActivity).clear(followKey)
-                                        ElderReminderAlarm.cancelFollowUp(this@ElderReminderAlarmActivity)
+                                        if (followKey.isNotEmpty()) {
+                                            ElderFollowStore(this@ElderReminderAlarmActivity).clear(followKey)
+                                            ElderReminderAlarm.cancelFollowUp(this@ElderReminderAlarmActivity, followKey)
+                                        } else {
+                                            ElderReminderAlarm.cancelFollowUp(this@ElderReminderAlarmActivity)
+                                        }
                                     } catch (_: Throwable) {}
                                     ElderReminderAlarm.scheduleNext(this@ElderReminderAlarmActivity)
                                     finish()

@@ -90,7 +90,10 @@ class ElderMedReminderActivity : ComponentActivity() {
                 onFinish = {
                     // 已服用：清除本批重复响铃计数与待触发的跟进闹钟
                     try { ElderFollowStore(this).clear(followKey) } catch (_: Throwable) {}
-                    try { ElderMedAlarm.cancelFollowUp(this) } catch (_: Throwable) {}
+                    try {
+                        if (followKey.isNotEmpty()) ElderMedAlarm.cancelFollowUp(this, followKey)
+                        else ElderMedAlarm.cancelFollowUp(this)
+                    } catch (_: Throwable) {}
                     ElderMedAlarm.scheduleNext(this)
                     finish()
                 },

@@ -26,6 +26,8 @@ import java.util.Locale
 object ElderMedAlarm {
     private const val REQUEST_CODE = 4001
     private const val REQUEST_CODE_FOLLOW = 4002
+    private const val FOLLOW_REQUEST_BASE = 40_000
+    private const val FOLLOW_TAG = "med"
     const val CHANNEL_ID = "med_reminder"
     const val EXTRA_SNOOZE_MINUTES = "snooze_minutes"
     /** v0.9.0：跟进闹钟（稍后再提醒 / 未确认重复响铃） */
@@ -77,36 +79,57 @@ object ElderMedAlarm {
     fun scheduleFollowUp(context: Context, medIds: List<String>, atMs: Long, key: String) {
         if (medIds.isEmpty()) return
         val app = context.applicationContext
+        val realKey = ElderFollowUp.effectiveKey(key, medIds)
         val intent = Intent(app, ElderMedAlarmReceiver::class.java).apply {
             action = ACTION_FOLLOW
             putStringArrayListExtra(EXTRA_IDS, ArrayList(medIds))
-            putExtra(EXTRA_KEY, key)
+            putExtra(EXTRA_KEY, realKey)
         }
+        val rc = ElderFollowUp.followRequestCode(FOLLOW_REQUEST_BASE, realKey)
         val pi = PendingIntent.getBroadcast(
             app,
-            REQUEST_CODE_FOLLOW,
+            rc,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         try {
             val am = app.getSystemService(AlarmManager::class.java) ?: return
             am.setAlarmClock(AlarmManager.AlarmClockInfo(atMs, pi), pi)
+            try { ElderFollowStore(app).addActiveFollowKey(FOLLOW_TAG, realKey) } catch (_: Throwable) {}
         } catch (_: Throwable) {}
     }
 
-    fun cancelFollowUp(context: Context) {
+    /**
+     * 取消跟进闹钟：[key] 非空时只取消这一批，绝不影响其他药/其他时间批次的跟进；
+     * [key] 为空时取消所有已登记的跟进批次（供清空药品/旧版兼容兜底）。
+     */
+    fun cancelFollowUp(context: Context, key: String? = null) {
         val app = context.applicationContext
         try {
             val am = app.getSystemService(AlarmManager::class.java) ?: return
-            val pi = PendingIntent.getBroadcast(
-                app,
-                REQUEST_CODE_FOLLOW,
-                Intent(app, ElderMedAlarmReceiver::class.java).apply { action = ACTION_FOLLOW },
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-            )
-            if (pi != null) {
-                am.cancel(pi)
-                pi.cancel()
+            val store = try { ElderFollowStore(app) } catch (_: Throwable) { null }
+            fun cancelOne(k: String?) {
+                val rc = if (k.isNullOrEmpty()) REQUEST_CODE_FOLLOW
+                    else ElderFollowUp.followRequestCode(FOLLOW_REQUEST_BASE, k)
+                val pi = PendingIntent.getBroadcast(
+                    app,
+                    rc,
+                    Intent(app, ElderMedAlarmReceiver::class.java).apply { action = ACTION_FOLLOW },
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+                )
+                if (pi != null) {
+                    am.cancel(pi)
+                    try { pi.cancel() } catch (_: Throwable) {}
+                }
+            }
+            if (!key.isNullOrEmpty()) {
+                cancelOne(key)
+                store?.removeActiveFollowKey(FOLLOW_TAG, key)
+            } else {
+                val allKeys = store?.activeFollowKeys(FOLLOW_TAG).orEmpty()
+                for (k in allKeys) cancelOne(k)
+                cancelOne(null) // 旧版共用 requestCode 的残留兜底取消
+                store?.removeActiveFollowKey(FOLLOW_TAG, null)
             }
         } catch (_: Throwable) {}
     }
@@ -168,7 +191,7 @@ class ElderMedAlarmReceiver : BroadcastReceiver() {
             val dueMeds = meds.filter { it.id in pending }
             if (pending.isEmpty() || dueMeds.isEmpty()) {
                 store.clear(key)
-                ElderMedAlarm.cancelFollowUp(app)
+                ElderMedAlarm.cancelFollowUp(app, key)
             } else if (morningAt > now) {
                 // v0.12.0 夜间勿扰：不响铃，推迟到早上 7:00（不计入重复次数）
                 ElderMedAlarm.scheduleFollowUp(app, pending, morningAt, key)
@@ -178,7 +201,7 @@ class ElderMedAlarmReceiver : BroadcastReceiver() {
                 if (repeatOn && ElderFollowUp.shouldRepeat(attempts)) {
                     ElderMedAlarm.scheduleFollowUp(app, pending, ElderFollowUp.nextFireAt(now), key)
                 } else {
-                    ElderMedAlarm.cancelFollowUp(app)
+                    ElderMedAlarm.cancelFollowUp(app, key)
                 }
             }
         } else {

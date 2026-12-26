@@ -173,10 +173,10 @@ object ElderSpeech {
         val hour24 = cal.get(java.util.Calendar.HOUR_OF_DAY)
         val minute = cal.get(java.util.Calendar.MINUTE)
         val period = if (hour24 in 5..11) "上午"
-        else if (hour24 in 12..17) "下午"
+        else if (hour24 in 12..13) "中午"
+        else if (hour24 in 14..17) "下午"
         else if (hour24 in 18..22) "晚上"
-        else if (hour24 == 23 || hour24 in 0..4) "凌晨"
-        else "中午"
+        else "凌晨"
         val hour12 = when {
             hour24 == 0 -> 12
             hour24 > 12 -> hour24 - 12

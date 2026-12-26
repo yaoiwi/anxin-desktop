@@ -50,12 +50,12 @@ class ElderRemoteSmsService : NotificationListenerService() {
         lastAt = now
 
         when (cmd) {
-            ElderRemoteSms.Command.STATUS -> handleStatus(app, hit)
+            ElderRemoteSms.Command.STATUS -> handleStatus(app, hit, parsed.sender.ifBlank { title.orEmpty() })
             ElderRemoteSms.Command.FIND -> handleFind(app, hit)
         }
     }
 
-    private fun handleStatus(app: Context, contact: FamilyContact) {
+    private fun handleStatus(app: Context, contact: FamilyContact, senderRaw: String) {
         val granted = app.checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
         if (!granted) {
@@ -76,7 +76,9 @@ class ElderRemoteSmsService : NotificationListenerService() {
             address = address,
             locationText = location,
         )
-        val ok = ElderRemoteSms.sendSms(app, contact.phone, body)
+        // v0.15.7：优先回复实际发来「报平安」短信的号码，避免通讯录存的是家人另一号码时回错人
+        val replyPhone = ElderRemoteSms.resolveReplyPhone(senderRaw, contact.phone)
+        val ok = ElderRemoteSms.sendSms(app, replyPhone, body)
         ElderLog.log(app, "SMS", "收到家人${contact.name}「报平安」，${if (ok) "已回复" else "回复失败"}")
     }
 
