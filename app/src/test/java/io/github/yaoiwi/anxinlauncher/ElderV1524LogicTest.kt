@@ -24,7 +24,7 @@ class ElderV1524LogicTest {
 
     @Test
     fun lawnIcons_pathsAreValidAndRenderable() {
-        assertEquals(52, ElderLawnicons.ICONS.size)
+        assertEquals(61, ElderLawnicons.ICONS.size)
         for ((key, paths) in ElderLawnicons.ICONS) {
             assertTrue("empty paths: $key", paths.isNotEmpty())
             for (sp in paths) {

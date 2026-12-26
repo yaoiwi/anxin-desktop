@@ -88,9 +88,12 @@ private fun parseLawnIcon(name: String): List<Pair<Path, Float>>? = lawnIconCach
     }.getOrNull()
 }
 
-private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
-    val stroke = Stroke(width = 1.85f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val fine = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private fun DrawScope.drawGlyph(rawKey: String, tint: Color, bg: Color) {
+    // v0.15.25：系统内置动作优先走 Lawnicons 系统图标，与常用应用磁贴统一线条风格；
+    // 保留手绘语义图形的动作（未接来电/大字拨号/亮度/扫一扫/家人/微信通话等）线宽同步统一到 1.5/1.25
+    val key = ElderLawnicons.forSystemAction(rawKey) ?: rawKey
+    val stroke = Stroke(width = 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val fine = Stroke(width = 1.25f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
     fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
         drawLine(tint, Offset(x1, y1), Offset(x2, y2), strokeWidth = stroke.width, cap = StrokeCap.Round)
