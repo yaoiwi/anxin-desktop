@@ -10,17 +10,20 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import io.github.yaoiwi.anxinlauncher.ElderAppTileIcons
 import io.github.yaoiwi.anxinlauncher.ElderGuard
+import io.github.yaoiwi.anxinlauncher.ElderOfficialLogos
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
@@ -47,6 +50,28 @@ internal fun StartTileGlyph(
     }
 }
 
+/**
+ * v0.15.23：官方实体标志路径缓存（key 为 "@logo/<name>" 的 name 部分）。
+ * 官方矢量占满 24×24 画布，统一缩放 0.80 居中绘制，视觉大小与线条图形一致；
+ * 解析失败时返回 null（该磁贴降级为空白图形，绝不抛异常影响桌面）。
+ */
+private val officialLogoCache = java.util.concurrent.ConcurrentHashMap<String, Path?>()
+
+private fun parseOfficialLogo(name: String): Path? = officialLogoCache.getOrPut(name) {
+    runCatching {
+        val raw = ElderOfficialLogos.PATHS[name] ?: return@runCatching null
+        val p = PathParser().parsePathString(raw).toPath()
+        val m = Matrix()
+        val s = 0.80f
+        m.values[0] = s
+        m.values[5] = s
+        m.values[12] = 12f - 12f * s
+        m.values[13] = 12f - 12f * s
+        p.transform(m)
+        p
+    }.getOrNull()
+}
+
 private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
     val stroke = Stroke(width = 1.85f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val fine = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -70,6 +95,11 @@ private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
     }
 
     when {
+        // v0.15.23：官方实体标志（白色实心 + 官方品牌色磁贴底），微信/QQ/支付宝/淘宝/B站/知乎/小红书/抖音/快手/网易云
+        key.startsWith("@logo/") -> {
+            parseOfficialLogo(key.removePrefix("@logo/"))?.let { drawPath(it, tint) }
+        }
+
         // 微信双气泡（v0.15.12 美化）：经典右上后泡 + 左下前泡自然叠压，闭合小尾巴 + 四个对称圆眼；
         // 后泡与前泡都用底色填充后再描边，交界处干净不穿插（仅 Windows 磁贴主题使用 StartTileGlyph）
         key == "@mark/wx" || key == ElderGuard.ACTION_WX_CALL || key == ElderGuard.ACTION_WX_VOICE ||

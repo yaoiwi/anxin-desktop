@@ -11,10 +11,10 @@ class ElderV1514LogicTest {
 
     @Test
     fun socialAndShoppingApps_mapped() {
-        assertEquals("Q" to 0xFF12B7F5L, specOf("com.tencent.mobileqq").let { it.mark to it.bgHex })
+        assertEquals("@logo/qq" to 0xFF12B7F5L, specOf("com.tencent.mobileqq").let { it.mark to it.bgHex })
         assertEquals("京" to 0xFFE1251BL, specOf("com.jingdong.app.mall").let { it.mark to it.bgHex })
         assertEquals("百" to 0xFF2932E1L, specOf("com.baidu.searchbox").let { it.mark to it.bgHex })
-        assertEquals(ElderAppTileIcons.Kind.CHAR, specOf("com.tencent.mobileqq").kind)
+        assertEquals(ElderAppTileIcons.Kind.GLYPH, specOf("com.tencent.mobileqq").kind)
     }
 
     @Test
@@ -33,8 +33,8 @@ class ElderV1514LogicTest {
 
     @Test
     fun videoAndMusicApps_reuseSharedGlyphs() {
-        // 四家视频共用播放键图形，仅底色不同（快手 v0.15.22 起回归线条风格）
-        assertEquals("@mark/play", specOf("com.smile.gifmaker").mark)
+        // 快手 v0.15.23 起用官方实体标志，其余三家共用播放键线条
+        assertEquals("@logo/kuaishou", specOf("com.smile.gifmaker").mark)
         assertEquals("@mark/play", specOf("com.qiyi.video").mark)
         assertEquals("@mark/play", specOf("com.tencent.qqlive").mark)
         assertEquals("@mark/play", specOf("com.youku.phone").mark)

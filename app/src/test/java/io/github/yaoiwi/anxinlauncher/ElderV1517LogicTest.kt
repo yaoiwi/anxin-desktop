@@ -69,9 +69,9 @@ class ElderV1517LogicTest {
     @Test
     fun socialAndContentApps_mapped() {
         assertEquals("微" to 0xFFE6162DL, specOf("com.sina.weibo").let { it.mark to it.bgHex })
-        assertEquals("红" to 0xFFFF2442L, specOf("com.xingin.xhs").let { it.mark to it.bgHex })
-        assertEquals("B" to 0xFF00A1D6L, specOf("tv.danmaku.bili").let { it.mark to it.bgHex })
-        assertEquals("知" to 0xFF0084FFL, specOf("com.zhihu.android").let { it.mark to it.bgHex })
+        assertEquals("@logo/xhs" to 0xFFFF2442L, specOf("com.xingin.xhs").let { it.mark to it.bgHex })
+        assertEquals("@logo/bili" to 0xFF00A1D6L, specOf("tv.danmaku.bili").let { it.mark to it.bgHex })
+        assertEquals("@logo/zhihu" to 0xFF0084FFL, specOf("com.zhihu.android").let { it.mark to it.bgHex })
         assertEquals("易" to 0xFFC20C0CL, specOf("com.netease.newsreader.activity").let { it.mark to it.bgHex })
         assertEquals("芒" to 0xFFEF7D00L, specOf("com.hunantv.imgo.activity").let { it.mark to it.bgHex })
     }

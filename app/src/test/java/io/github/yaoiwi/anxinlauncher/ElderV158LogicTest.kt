@@ -9,23 +9,32 @@ import org.junit.Test
 class ElderV158LogicTest {
     @Test
     fun majorSeniorApps_haveCustomSpecsByDefault() {
-        val expected = mapOf(
-            "com.tencent.mm" to "wx",
-            "com.ss.android.ugc.aweme" to "note",
+        // v0.15.23 起：微信/抖音/支付宝/淘宝改官方实体标志（@logo/），其余 @mark/ 线条不变
+        val official = mapOf(
+            "com.tencent.mm" to "wechat",
+            "com.ss.android.ugc.aweme" to "douyin",
+            "com.eg.android.AlipayGphone" to "alipay",
+            "com.taobao.taobao" to "taobao",
+        )
+        for ((pkg, key) in official) {
+            val spec = ElderAppTileIcons.specFor(pkg)
+            assertNotNull(pkg, spec)
+            assertEquals(ElderAppTileIcons.Kind.GLYPH, spec!!.kind)
+            assertEquals("@logo/$key", spec.mark)
+        }
+        val glyphs = mapOf(
             "com.autonavi.minimap" to "nav",
             "com.ximalaya.ting.android" to "wave",
             "com.moji.mjweather" to "weather",
             "com.android.gallery3d" to "photo",
         )
-        for ((pkg, glyph) in expected) {
+        for ((pkg, glyph) in glyphs) {
             val spec = ElderAppTileIcons.specFor(pkg)
             assertNotNull(pkg, spec)
             assertEquals(ElderAppTileIcons.Kind.GLYPH, spec!!.kind)
             assertEquals("@mark/$glyph", spec.mark)
         }
         val chars = mapOf(
-            "com.eg.android.AlipayGphone" to "支",
-            "com.taobao.taobao" to "淘",
             "com.ss.android.article.news" to "头",
             "com.sankuai.meituan" to "团",
             "com.xunmeng.pinduoduo" to "拼",
@@ -70,7 +79,7 @@ class ElderV158LogicTest {
             if (s.kind == ElderAppTileIcons.Kind.CHAR) {
                 assertEquals(1, s.mark.length)
             } else {
-                assertTrue(s.mark.startsWith("@mark/"))
+                assertTrue(s.mark.startsWith("@mark/") || s.mark.startsWith("@logo/"))
             }
             assertEquals(0xFFL, (s.bgHex ushr 24) and 0xFFL)
             assertEquals(0xFFL, (s.contentHex ushr 24) and 0xFFL)
@@ -79,8 +88,8 @@ class ElderV158LogicTest {
         }
         // 美团琥珀黄底用深字保证对比度
         assertEquals(0xFF3E2C00L, ElderAppTileIcons.specFor("com.sankuai.meituan")!!.contentHex)
-        // 抖音用深炭灰底而非纯灰
-        assertEquals(0xFF242428L, ElderAppTileIcons.specFor("com.ss.android.ugc.aweme")!!.bgHex)
+        // 抖音 v0.15.23 起用官方实体标志，磁贴底为官方纯黑
+        assertEquals(0xFF000000L, ElderAppTileIcons.specFor("com.ss.android.ugc.aweme")!!.bgHex)
     }
 
     @Test

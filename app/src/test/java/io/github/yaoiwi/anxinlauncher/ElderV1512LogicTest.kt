@@ -7,21 +7,21 @@ import org.junit.Test
 /** v0.15.12 单测：网易云音乐磁贴图标映射、微信徽标保持 GLYPH，Windows 专用边界不破 */
 class ElderV1512LogicTest {
     @Test
-    fun neteaseCloudMusic_mapsToNoteGlyphOnBrandRed() {
+    fun neteaseCloudMusic_mapsToOfficialLogoOnBrandRed() {
         val s = ElderAppTileIcons.specFor("com.netease.cloudmusic")
         assertEquals("com.netease.cloudmusic", s!!.packageName)
         assertEquals(ElderAppTileIcons.Kind.GLYPH, s.kind)
-        assertEquals("@mark/note", s.mark)
+        assertEquals("@logo/ncm", s.mark)
         assertEquals(0xFFC20C0CL, s.bgHex)
         assertEquals(0xFFFFFFFFL, s.contentHex)
     }
 
     @Test
-    fun weChat_keepsBrandGreenAndGlyphMark() {
+    fun weChat_officialSolidLogoOnWeChatGreen() {
         val wx = ElderAppTileIcons.specFor("com.tencent.mm")!!
         assertEquals(ElderAppTileIcons.Kind.GLYPH, wx.kind)
-        assertEquals("@mark/wx", wx.mark)
-        assertEquals(0xFF107C10L, wx.bgHex)
+        assertEquals("@logo/wechat", wx.mark)
+        assertEquals(0xFF07C160L, wx.bgHex)
         assertEquals(0xFFFFFFFFL, wx.contentHex)
     }
 

@@ -22,16 +22,16 @@ object ElderAppTileIcons {
 
     private val GROUPS: List<Pair<List<String>, Spec>> = listOf(
         listOf("com.tencent.mm") to Spec(
-            "com.tencent.mm", Kind.GLYPH, "@mark/wx", 0xFF107C10L, WHITE,
+            "com.tencent.mm", Kind.GLYPH, "@logo/wechat", 0xFF07C160L, WHITE,
         ),
         listOf("com.eg.android.AlipayGphone") to Spec(
-            "com.eg.android.AlipayGphone", Kind.CHAR, "支", 0xFF0074D2L, WHITE,
+            "com.eg.android.AlipayGphone", Kind.GLYPH, "@logo/alipay", 0xFF1677FFL, WHITE,
         ),
         listOf("com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.lite") to Spec(
-            "com.ss.android.ugc.aweme", Kind.GLYPH, "@mark/note", 0xFF242428L, WHITE,
+            "com.ss.android.ugc.aweme", Kind.GLYPH, "@logo/douyin", 0xFF000000L, WHITE,
         ),
         listOf("com.taobao.taobao") to Spec(
-            "com.taobao.taobao", Kind.CHAR, "淘", 0xFFD83B01L, WHITE,
+            "com.taobao.taobao", Kind.GLYPH, "@logo/taobao", 0xFFE94F20L, WHITE,
         ),
         listOf("com.autonavi.minimap") to Spec(
             "com.autonavi.minimap", Kind.GLYPH, "@mark/nav", 0xFF007E73L, WHITE,
@@ -50,11 +50,11 @@ object ElderAppTileIcons {
         ),
         // v0.15.22：统一回「白色线条图形 + 品牌色底」风格（用户真机确认该样式最好）
         listOf("com.netease.cloudmusic") to Spec(
-            "com.netease.cloudmusic", Kind.GLYPH, "@mark/note", 0xFFC20C0CL, WHITE,
+            "com.netease.cloudmusic", Kind.GLYPH, "@logo/ncm", 0xFFC20C0CL, WHITE,
         ),
         // v0.15.14：更多老人常用应用（社交 / 购物 / 地图出行 / 视频 / 音乐 / 新闻 / 银行金融 / 浏览器）
         listOf("com.tencent.mobileqq") to Spec(
-            "com.tencent.mobileqq", Kind.CHAR, "Q", 0xFF12B7F5L, WHITE,
+            "com.tencent.mobileqq", Kind.GLYPH, "@logo/qq", 0xFF12B7F5L, WHITE,
         ),
         listOf("com.jingdong.app.mall") to Spec(
             "com.jingdong.app.mall", Kind.CHAR, "京", 0xFFE1251BL, WHITE,
@@ -73,7 +73,7 @@ object ElderAppTileIcons {
         ),
         // v0.15.22：快手回到通用播放键线条图形，底色保留官方橙 #FF5000；快手极速版共用
         listOf("com.smile.gifmaker", "com.kuaishou.nebula") to Spec(
-            "com.smile.gifmaker", Kind.GLYPH, "@mark/play", 0xFFFF5000L, WHITE,
+            "com.smile.gifmaker", Kind.GLYPH, "@logo/kuaishou", 0xFFFF5000L, WHITE,
         ),
         listOf("com.qiyi.video") to Spec(
             "com.qiyi.video", Kind.GLYPH, "@mark/play", 0xFF00BE06L, WHITE,
@@ -168,10 +168,10 @@ object ElderAppTileIcons {
             "com.sina.weibo", Kind.CHAR, "微", 0xFFE6162DL, WHITE,
         ),
         listOf("com.xingin.xhs") to Spec(
-            "com.xingin.xhs", Kind.CHAR, "红", 0xFFFF2442L, WHITE,
+            "com.xingin.xhs", Kind.GLYPH, "@logo/xhs", 0xFFFF2442L, WHITE,
         ),
         listOf("tv.danmaku.bili") to Spec(
-            "tv.danmaku.bili", Kind.CHAR, "B", 0xFF00A1D6L, WHITE,
+            "tv.danmaku.bili", Kind.GLYPH, "@logo/bili", 0xFF00A1D6L, WHITE,
         ),
         listOf("com.alibaba.android.rimet") to Spec(
             "com.alibaba.android.rimet", Kind.CHAR, "钉", 0xFF1677FFL, WHITE,
@@ -192,7 +192,7 @@ object ElderAppTileIcons {
             "com.sankuai.meituan.takeoutnew", Kind.CHAR, "卖", 0xFFFFC300L, 0xFF6A4A00L,
         ),
         listOf("com.zhihu.android") to Spec(
-            "com.zhihu.android", Kind.CHAR, "知", 0xFF0084FFL, WHITE,
+            "com.zhihu.android", Kind.GLYPH, "@logo/zhihu", 0xFF0084FFL, WHITE,
         ),
         listOf("com.netease.newsreader.activity") to Spec(
             "com.netease.newsreader.activity", Kind.CHAR, "易", 0xFFC20C0CL, WHITE,
