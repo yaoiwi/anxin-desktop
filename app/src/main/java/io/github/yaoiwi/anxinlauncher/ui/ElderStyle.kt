@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.yaoiwi.anxinlauncher.ElderAppTileIcons
 import io.github.yaoiwi.anxinlauncher.ElderGuard
 
 /**
@@ -224,6 +225,13 @@ internal val ElderTilePalette: List<ElderTileSkin> = listOf(
     ElderTileSkin(Color(0xFFB4009E), Color.White),        // 6 玫红
     ElderTileSkin(Color(0xFF596870), Color.White),        // 7 石板灰
 )
+
+/** 仅供 Windows 磁贴主题使用：收录的常用应用用专属品牌底色（手动改色优先），其余两套主题继续用 elderTileSkin */
+internal fun startTileSkin(key: String, colorOverride: Int? = null): ElderTileSkin {
+    val spec = if (colorOverride != null) null else ElderAppTileIcons.specFor(key)
+    return if (spec != null) ElderTileSkin(Color(spec.bgHex), Color(spec.contentHex))
+    else elderTileSkin(key, colorOverride)
+}
 
 internal fun elderTileSkin(key: String, colorOverride: Int? = null): ElderTileSkin {
     if (colorOverride != null && colorOverride in ElderTilePalette.indices) {

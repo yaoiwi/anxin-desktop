@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.yaoiwi.anxinlauncher.ElderAppTileIcons
 import io.github.yaoiwi.anxinlauncher.ElderGuard
 import io.github.yaoiwi.anxinlauncher.ElderWeatherLogic
 import io.github.yaoiwi.anxinlauncher.ElderStartScreenLogic
@@ -191,12 +192,19 @@ internal fun StartTileCard(
                         }
                     } else {
                         // 正面只放干净图标：不塞小字副标题，也不套白色方框
+                        val customAppSpec = if (avatar == null) ElderAppTileIcons.specFor(tileKey) else null
                         when {
                             avatar != null -> FamilyAvatar(
                                 contact = avatar,
                                 size = if (isSmall || isWide) 30.dp else 56.dp,
                                 textSize = tierSp(if (isSmall || isWide) 15 else 22, fontTier),
                                 circleBg = Color.Black.copy(alpha = 0.24f),
+                            )
+                            customAppSpec != null -> CommonAppTileMark(
+                                spec = customAppSpec,
+                                size = if (isSmall) 42.dp else if (isWide) 44.dp else 58.dp,
+                                tint = content,
+                                bg = bg,
                             )
                             tileKey == "com.tencent.mm" || tileKey == "com.eg.android.AlipayGphone" ||
                                 (!ElderGuard.isActionKey(tileKey) && ElderGuard.wxPersonTarget(tileKey) == null) -> {

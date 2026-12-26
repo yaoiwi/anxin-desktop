@@ -1394,7 +1394,7 @@ private fun HomeContent(
                         tileKey = key,
                         label = if (isFallback) "家人" else (labelMap[key] ?: key),
                         height = b.heightDp.dp,
-                        skin = elderTileSkin(key, tileColors[key]),
+                        skin = startTileSkin(key, tileColors[key]),
                         fontTier = fontTier,
                         avatar = if (isFallback) null else tileAvatarContact(key, familyList),
                         sizeKind = b.resolvedSpan,

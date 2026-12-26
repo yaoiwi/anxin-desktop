@@ -1,8 +1,10 @@
 package io.github.yaoiwi.anxinlauncher.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -14,8 +16,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
+import io.github.yaoiwi.anxinlauncher.ElderAppTileIcons
 import io.github.yaoiwi.anxinlauncher.ElderGuard
+import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * v0.14.1：Windows 开始屏幕风格细线单色图标（无底色圆框，干净利落）。
@@ -64,8 +70,8 @@ private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
     }
 
     when {
-        // 微信通话类（主 App 图标在卡片层直接用系统彩色 AppIcon）：干净双气泡，前泡遮掉后泡交线
-        key == ElderGuard.ACTION_WX_CALL || key == ElderGuard.ACTION_WX_VOICE ||
+        // 微信双气泡：前泡先用底色遮掉后泡交线（@mark/wx 为 Windows 磁贴微信主包自定义图标）
+        key == "@mark/wx" || key == ElderGuard.ACTION_WX_CALL || key == ElderGuard.ACTION_WX_VOICE ||
             key == ElderGuard.ACTION_WX_VIDEO || ElderGuard.wxPersonTarget(key) != null ||
             ElderGuard.isLegacyWxTile(key) -> {
             drawRoundRect(tint, Offset(11.5f, 3.5f), Size(9.5f, 7.5f), CornerRadius(3.5f, 3.5f), style = fine)
@@ -239,10 +245,92 @@ private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
             line(3.2f, 12f, 20.8f, 12f)
         }
 
+        // v0.15.8：常见应用统一线条图标（与「拍照」同 24×24 网格、同线宽）
+        key == "@mark/note" -> {
+            drawOval(tint, Offset(5.3f, 15.4f), Size(5.4f, 4.3f), style = stroke)
+            drawPath(Path().apply {
+                moveTo(10.7f, 17.6f)
+                lineTo(10.7f, 4.2f)
+                cubicTo(12.4f, 7.6f, 15.2f, 8.6f, 18f, 7.8f)
+                cubicTo(17.6f, 10.2f, 15.5f, 11.8f, 12.8f, 11.4f)
+            }, tint, style = stroke)
+        }
+
+        key == "@mark/nav" -> {
+            drawPath(Path().apply {
+                moveTo(20.5f, 3.5f); lineTo(3.5f, 10.8f); lineTo(10.4f, 13.6f); lineTo(13.2f, 20.5f)
+                close()
+            }, tint, style = stroke)
+            drawLine(tint, Offset(10.4f, 13.6f), Offset(20.5f, 3.5f), strokeWidth = fine.width, cap = StrokeCap.Round)
+        }
+
+        key == "@mark/wave" -> {
+            line(4f, 9.5f, 4f, 14.5f)
+            line(8f, 6.5f, 8f, 17.5f)
+            line(12f, 3.5f, 12f, 20.5f)
+            line(16f, 6.5f, 16f, 17.5f)
+            line(20f, 9.5f, 20f, 14.5f)
+        }
+
+        key == "@mark/weather" -> {
+            circle(8.2f, 8.2f, 3.1f)
+            line(8.2f, 2.2f, 8.2f, 3.4f)
+            line(2.2f, 8.2f, 3.4f, 8.2f)
+            line(4f, 4f, 4.9f, 4.9f)
+            line(12.4f, 4f, 11.5f, 4.9f)
+            val cloud = Path().apply {
+                moveTo(8.2f, 20.2f)
+                lineTo(18.2f, 20.2f)
+                cubicTo(20.4f, 20.2f, 21.8f, 18.6f, 21.6f, 16.8f)
+                cubicTo(21.4f, 14.6f, 19.4f, 13.4f, 17.6f, 14.1f)
+                cubicTo(16.6f, 11.2f, 11.8f, 10.4f, 10.2f, 13.1f)
+                cubicTo(7.6f, 12.9f, 5.8f, 14.7f, 6f, 17.2f)
+                cubicTo(6.1f, 19.2f, 7f, 20.2f, 8.2f, 20.2f)
+                close()
+            }
+            drawPath(cloud, bg)
+            drawPath(cloud, tint, style = stroke)
+        }
+
+        key == "@mark/photo" -> {
+            rrect(2.8f, 4.2f, 18.4f, 15.6f, 2.2f)
+            circle(8.2f, 9f, 1.7f)
+            drawPath(Path().apply {
+                moveTo(4.2f, 18f); lineTo(9.6f, 12.4f); lineTo(13.2f, 15.8f)
+                lineTo(15.8f, 13.4f); lineTo(20f, 17.4f)
+            }, tint, style = stroke)
+        }
+
         else -> {
             rrect(4.2f, 4.2f, 15.6f, 15.6f, 3f)
             dot(12f, 12f, 2.1f)
         }
+    }
+}
+
+/** 按包名查到的常用应用统一磁贴徽标：CHAR 画粗体大字，GLYPH 画细线矢量图（颜色随磁贴前景/底色走） */
+@Composable
+internal fun CommonAppTileMark(
+    spec: ElderAppTileIcons.Spec,
+    size: Dp,
+    tint: Color,
+    bg: Color,
+    modifier: Modifier = Modifier,
+) {
+    if (spec.kind == ElderAppTileIcons.Kind.CHAR) {
+        Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+            Text(
+                text = spec.mark,
+                fontSize = (size.value * 0.72f).sp,
+                lineHeight = (size.value * 0.78f).sp,
+                fontWeight = FontWeight.Bold,
+                color = tint,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    } else {
+        StartTileGlyph(tileKey = spec.mark, size = size, tint = tint, modifier = modifier, bg = bg)
     }
 }
 
