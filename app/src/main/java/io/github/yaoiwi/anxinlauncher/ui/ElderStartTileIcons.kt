@@ -65,6 +65,19 @@ private val ncmOfficialLogoPath: Path by lazy {
     p
 }
 
+/** v0.15.21：快手官方标志（Simple Icons 官方矢量），中心恰在 (12,12)，略缩 0.98 留磁贴边距 */
+private val kuaishouOfficialLogoPath: Path by lazy {
+    val p = PathParser().parsePathString(ElderAppTileIcons.KS_LOGO_PATH).toPath()
+    val m = Matrix()
+    val s = 0.98f
+    m.values[0] = s
+    m.values[5] = s
+    m.values[12] = 12f - 12f * s
+    m.values[13] = 12f - 12f * s
+    p.transform(m)
+    p
+}
+
 private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
     val stroke = Stroke(width = 1.85f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val fine = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -360,6 +373,11 @@ private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
         // 替换 v0.15.12 自创的黑胶唱片唱针线条；仅在 Windows 磁贴主题由 StartTileCard 传入。
         key == "@mark/ncm" -> {
             drawPath(ncmOfficialLogoPath, tint)
+        }
+
+        // v0.15.21：快手官方标志（白色实心官方图形 + 官方橙 #FF5000 磁贴底），替换通用播放键
+        key == "@mark/ks" -> {
+            drawPath(kuaishouOfficialLogoPath, tint)
         }
 
         key == "@mark/weather" -> {
