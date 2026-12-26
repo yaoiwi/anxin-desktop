@@ -181,6 +181,29 @@ object WeChatUiLogic {
         return false
     }
 
+    /** v0.15.4：挂断观察器专用的呼叫状态短文案——排除「对方已拒绝」等挂断后仍留在聊天里的历史气泡 */
+    private val TRACKER_ACTIVE_STATUS_MARKERS = listOf(
+        "正在呼叫", "等待对方接受", "正在接通", "等待对方接听",
+        "正在等待对方", "邀请对方中", "等待对方加入", "对方忙线中",
+    )
+
+    /**
+     * 判断挂断观察器看到的界面是否仍处于呼叫/通话中（比 [isInCall] 更抗聊天历史干扰）：
+     *  - 有可点击的精确「挂断 / 结束通话 / 挂断电话」按钮 → 在通话中；
+     *  - 或有不超过 16 字的呼叫状态短标签（如「正在呼叫…」「等待对方接听」）→ 在呼叫中；
+     *  - 聊天页里的「对方已拒绝」「怎么挂断了」等长句/历史提示不再被误判为仍在通话。
+     */
+    fun isInCallForReturnTracker(texts: Collection<String>, hasHangupButton: Boolean): Boolean {
+        if (hasHangupButton) return true
+        for (raw in texts) {
+            val t = raw.trim()
+            if (t.isNotEmpty() && t.length <= 16 && TRACKER_ACTIVE_STATUS_MARKERS.any { t.contains(it) }) {
+                return true
+            }
+        }
+        return false
+    }
+
     /** v0.15.1：通话挂断键精确标签（只认可点击控件的精确文案，避免聊天记录里提到「挂断」被误判） */
     val HANGUP_BUTTON_LABELS = listOf("挂断", "结束通话", "挂断电话")
 

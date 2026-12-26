@@ -388,6 +388,18 @@ fun ElderSettingsScreen(
             else "未授予短信权限，SOS 自动短信保持关闭",
         )
     }
+    // v0.15.4：仅补修「发送短信」权限用——不改动 prefs.sosAutoSms 开关（拒绝权限不能把原本开着的 SOS 自动短信关掉）
+    val sosPermRepairLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        smsGranted = granted
+        permissionVersion++
+        toast(
+            context,
+            if (granted) "已重新允许「发送短信」，求助短信权限恢复正常"
+            else "未允许「发送短信」权限，紧急求助自动短信暂时发不出",
+        )
+    }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -1849,12 +1861,7 @@ fun ElderSettingsScreen(
                             showKeepAlive = true
                         }
                         "accessibility" -> WeChatCallLauncher.openAccessibilitySettings(context)
-                        "sosSms" -> sosPermissionLauncher.launch(
-                            arrayOf(
-                                android.Manifest.permission.SEND_SMS,
-                                android.Manifest.permission.ACCESS_COARSE_LOCATION,
-                            )
-                        )
+                        "sosSms" -> sosPermRepairLauncher.launch(android.Manifest.permission.SEND_SMS)
                         "backup" -> {
                             exportPassword = null
                             val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())

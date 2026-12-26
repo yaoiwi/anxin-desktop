@@ -101,6 +101,9 @@ internal fun StartTileCard(
         isWide -> 18
         else -> 22
     }
+    val labelTextSp = (labelSp * ElderFontTier.scale(fontTier)).coerceAtMost(
+        if (isSmall) 18f else if (isWide) 21f else 26f,
+    )
     val labelBottomPad = if (isSmall) 5.dp else if (isWide) 6.dp else 10.dp
 
     Box(
@@ -222,10 +225,8 @@ internal fun StartTileCard(
             ) {
                 Text(
                     text = label,
-                    fontSize = (labelSp * ElderFontTier.scale(fontTier)).coerceAtMost(
-                        if (isSmall) 18f else if (isWide) 21f else 26f,
-                    ).sp,
-                    lineHeight = tierSp(labelSp + 4, fontTier),
+                    fontSize = labelTextSp.sp,
+                    lineHeight = (labelTextSp + 3f).sp,
                     fontWeight = FontWeight.SemiBold,
                     color = content,
                     maxLines = 1,
@@ -433,6 +434,7 @@ internal fun WeatherInlineBlock(
                 color = ElderSubInk,
                 maxLines = 1,
                 softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

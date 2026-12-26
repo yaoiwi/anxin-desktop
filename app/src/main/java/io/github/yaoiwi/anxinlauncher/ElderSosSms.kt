@@ -28,6 +28,12 @@ object ElderSosSms {
     /** 部分 ROM 不回调 sentIntent 时的兜底收尾时间，避免状态永远停在「正在发送」 */
     private const val RESULT_TIMEOUT_MS = 30_000L
 
+    /** 两次自动求助短信的最小间隔：防长按抖动/误连按在几秒内重复给多位家人群发 */
+    const val RESEND_COOLDOWN_MS = 30_000L
+
+    /** 系统最后已知位置超过此时长视为偏旧，短信里附位置更新时间提醒家属 */
+    const val LOCATION_STALE_MS = 30 * 60_000L
+
     data class SosSmsStatus(val text: String, val isError: Boolean)
 
     private class Batch(
@@ -60,6 +66,24 @@ object ElderSosSms {
 
     fun formatLocation(lat: Double, lon: Double): String =
         "当前位置：https://uri.amap.com/marker?position=$lon,$lat"
+
+    /** 位置过旧时如实附上位置时间，避免家属把几小时前的坐标当成老人此刻所在位置 */
+    fun formatLocationWithFreshness(lat: Double, lon: Double, fixTimeMs: Long, nowMs: Long): String {
+        val base = formatLocation(lat, lon)
+        val age = nowMs - fixTimeMs
+        if (fixTimeMs <= 0L || age !in (LOCATION_STALE_MS + 1L)..Long.MAX_VALUE) return base
+        val hm = java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINESE)
+            .format(java.util.Date(fixTimeMs))
+        return base + "（该位置更新于 $hm，可能不是最新位置）"
+    }
+
+    fun isWithinResendCooldown(lastSentAtMs: Long, nowMs: Long): Boolean =
+        lastSentAtMs > 0L && nowMs >= lastSentAtMs && nowMs - lastSentAtMs < RESEND_COOLDOWN_MS
+
+    fun resendCooldownStatus(): SosSmsStatus = SosSmsStatus(
+        "30 秒内已发过求助短信，本次不重复群发以免打扰家人；需要紧急帮助请直接点下方电话拨打",
+        isError = false,
+    )
 
     fun composeBody(place: String?): String {
         val base = "紧急求助！我在使用「安心桌面」，请尽快给我打电话或来找我。"
@@ -153,7 +177,7 @@ object ElderSosSms {
             val gps = try { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) } catch (_: Throwable) { null }
             val best: Location? = listOfNotNull(network, gps).maxByOrNull { it.time }
             if (best != null && best.latitude in -90.0..90.0 && best.longitude in -180.0..180.0) {
-                formatLocation(best.latitude, best.longitude)
+                formatLocationWithFreshness(best.latitude, best.longitude, best.time, System.currentTimeMillis())
             } else null
         } catch (_: Throwable) { null }
     }
@@ -204,11 +228,19 @@ object ElderSosSms {
         autoSmsEnabled: Boolean = true,
     ): SosSmsStatus {
         val app = context.applicationContext
+        val prefs = ElderPrefs(app)
+        val nowMs = System.currentTimeMillis()
         val permissionGranted = hasSmsPermission(app)
         val targets = if (permissionGranted && autoSmsEnabled) recipients(contacts, selectedIdsRaw) else emptyList()
         val initial = initialStatus(autoSmsEnabled, permissionGranted, targets.size)
-        synchronized(lock) { currentBatch = null }
-        if (!autoSmsEnabled || !permissionGranted || targets.isEmpty()) return initial
+        if (!autoSmsEnabled || !permissionGranted || targets.isEmpty()) {
+            synchronized(lock) { currentBatch = null }
+            return initial
+        }
+        // 冷却期内不取消正在发送的批次跟踪，也不重复群发；继续保留原批次的回执更新
+        if (isWithinResendCooldown(prefs.lastSosSmsSentAtMs, nowMs)) {
+            return resendCooldownStatus()
+        }
 
         val batchId = batchSeq.getAndIncrement()
         val body = composeBody(lastKnownLocationText(app) ?: addressFallback)
@@ -224,6 +256,7 @@ object ElderSosSms {
         }
         val batch = Batch(batchId, targets.size, parts.size)
         synchronized(lock) { currentBatch = batch }
+        try { prefs.lastSosSmsSentAtMs = nowMs } catch (_: Throwable) {}
 
         targets.forEachIndexed { index, number ->
             try {
@@ -256,7 +289,10 @@ object ElderSosSms {
                 if (b != null && b.id == batchId && !b.finished) {
                     b.finished = true
                     val pendingRecipients = b.expectedRecipients - b.recipientsFinished
-                    afterResultsStatus(b.expectedRecipients, b.okRecipients, b.failedRecipients + pendingRecipients)
+                    afterResultsStatus(
+                        b.expectedRecipients, b.okRecipients, b.failedRecipients + pendingRecipients,
+                        timedOut = true,
+                    )
                 } else null
             }
             if (timeoutStatus != null) notifyStatus(timeoutStatus)

@@ -191,29 +191,46 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                 if (fg == WeChatCallLauncher.PKG) {
                     val roots = try { findWeChatRoots() } catch (_: Throwable) { null }
                     if (!roots.isNullOrEmpty()) {
-                        val texts = ArrayList<String>(128)
-                        var maxRootW = 0
+                        // v0.15.4：逐窗口判断，避免把主聊天窗历史文案（如「对方已拒绝」）与通话小窗混在一起误判；
+                        // 只要存在悬浮小窗宽度窗口就保守视为仍在小窗通话/浮窗中，不用主窗宽度盖掉小窗。
+                        val screenW = resources.displayMetrics.widthPixels
+                        var anyReadable = false
+                        var anyInCall = false
+                        var anyFloating = false
                         for (r in roots) {
                             val nodes = ArrayList<AccessibilityNodeInfo>(128)
                             try {
                                 val rc = android.graphics.Rect()
                                 r.getBoundsInScreen(rc)
-                                if (rc.width() > maxRootW) maxRootW = rc.width()
+                                if (ElderCallReturn.isFloatingWindowWidth(rc.width(), screenW)) anyFloating = true
                                 collectNodes(r, nodes, 0)
+                                val rootTexts = ArrayList<String>(nodes.size)
+                                var hasHangup = false
                                 for (n in nodes) {
-                                    n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts.add(it) }
-                                    n.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts.add(it) }
+                                    n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { rootTexts.add(it) }
+                                    n.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { rootTexts.add(it) }
+                                    if (!hasHangup && hasClickableSelfOrParent(n) &&
+                                        WeChatUiLogic.matchesExact(
+                                            n.text?.toString(),
+                                            n.contentDescription?.toString(),
+                                            WeChatUiLogic.HANGUP_BUTTON_LABELS,
+                                        )
+                                    ) {
+                                        hasHangup = true
+                                    }
                                 }
+                                if (rootTexts.isNotEmpty()) anyReadable = true
+                                if (WeChatUiLogic.isInCallForReturnTracker(rootTexts, hasHangup)) anyInCall = true
                             } catch (_: Throwable) {
                             } finally {
                                 @Suppress("DEPRECATION")
                                 nodes.forEach { n -> try { n.recycle() } catch (_: Throwable) {} }
                             }
                         }
-                        inCall = WeChatUiLogic.isInCall(texts)
+                        inCall = anyInCall
                         // 读不到任何文字说明节点树被临时遮挡/混淆，绝不能据此判定挂断
-                        uiReadable = texts.isNotEmpty()
-                        isFloating = ElderCallReturn.isFloatingWindowWidth(maxRootW, resources.displayMetrics.widthPixels)
+                        uiReadable = anyReadable
+                        isFloating = anyFloating
                     }
                 }
                 val enabled = try { ElderPrefs(applicationContext).returnHomeAfterCall } catch (_: Throwable) { true }

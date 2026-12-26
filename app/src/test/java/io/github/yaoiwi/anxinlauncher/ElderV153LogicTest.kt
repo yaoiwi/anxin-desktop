@@ -205,7 +205,7 @@ class ElderV153LogicTest {
     @Test
     fun peekHeight_snapsFlushSliverToPreviousRowBottomOrShowsHalfRow() {
         val rows = listOf(0f to 132f, 146f to 278f, 292f to 424f)
-        // 视口 302：第 3 行 top=292，只露出 10dp（<22%）→ 对齐到上一行底 278，底部露出提示胶囊
+        // 视口 302：第 3 行 top=292，只露出 10dp（<22%）→ 对齐到上一行底 278（不再叠加底部提示胶囊）
         assertEquals(278f, ElderStartScreenLogic.peekViewportHeightDp(302f, rows), 0.01f)
         // 视口 418：第 3 行几乎排满到底（露 126/132 ≈ 95% > 86%）→ 收到露出 55% 行高
         assertEquals(292f + 0.55f * 132f, ElderStartScreenLogic.peekViewportHeightDp(418f, rows), 0.01f)

@@ -35,8 +35,8 @@ object ElderBackup {
         val darkModeMode: String = ElderGuard.DARK_MODE_SYSTEM,
         val directDial: Boolean = false,
         val wxAutoAnswer: Boolean = false,
-        /** v0.4.3：磁贴主题 0 简约卡片 / 1 Windows 磁贴 / 2 大字单列；旧备份缺字段回落 1 */
-        val homeStyle: Int = 1,
+        /** v0.4.3：磁贴主题 0 简约卡片 / 1 Windows 磁贴 / 2 大字单列；旧备份缺字段回落 Windows 磁贴 */
+        val homeStyle: Int = ElderGuard.DEFAULT_HOME_STYLE,
         /** v0.5.0：SOS 自动短信开关（权限需在新设备上重新授予） */
         val sosAutoSms: Boolean = false,
         /** v0.15.3：指定 SOS 紧急短信接收人 id 列表（逗号分隔，最多 3 位；旧备份缺省空串沿用默认） */
@@ -152,7 +152,7 @@ object ElderBackup {
                 darkModeMode = darkModeMode,
                 directDial = prefsObj.optBoolean("directDial", false),
                 wxAutoAnswer = prefsObj.optBoolean("wxAutoAnswer", false),
-                homeStyle = prefsObj.optInt("homeStyle", 1).coerceIn(0, 2),
+                homeStyle = prefsObj.optInt("homeStyle", ElderGuard.DEFAULT_HOME_STYLE).coerceIn(0, 2),
                 sosAutoSms = prefsObj.optBoolean("sosAutoSms", false),
                 sosRecipientIds = prefsObj.optString("sosRecipientIds", ""),
                 speakReminders = prefsObj.optBoolean("speakReminders", true),

@@ -25,7 +25,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,7 +42,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
@@ -59,7 +57,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +75,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,7 +118,6 @@ import io.github.yaoiwi.anxinlauncher.WxDialFailureLogic
 import io.github.yaoiwi.anxinlauncher.queryLaunchableApps
 import io.github.yaoiwi.anxinlauncher.readPickedPhoneNumber
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
@@ -345,19 +342,19 @@ fun ElderHomeScreen(
         }
     }
 
-    /** v0.6.0 紧急求助入口移到家人页底部：先按需发自动求助短信，再打开求助页 */
+    /** v0.6.0 紧急求助入口移到家人页底部：先按需发自动求助短信（含冷却保护），再打开求助页 */
     val openSos: () -> Unit = {
-        contacts = familyStore.load()
-        val family = contacts
+        val family = familyStore.load()
+        contacts = family
         val address = try { ElderInfoCardStore(context).load().address } catch (_: Throwable) { "" }
-        sosSmsStatus = if (prefs.sosAutoSms) {
-            try {
-                ElderSosSms.send(context, family, address, selectedIdsRaw = prefs.sosRecipientIds, autoSmsEnabled = true)
-            } catch (_: Throwable) {
-                ElderSosSms.initialStatus(true, ElderSosSms.hasSmsPermission(context), 0)
-            }
-        } else {
-            ElderSosSms.initialStatus(false, ElderSosSms.hasSmsPermission(context), 0)
+        sosSmsStatus = try {
+            ElderSosSms.send(
+                context, family, address,
+                selectedIdsRaw = prefs.sosRecipientIds,
+                autoSmsEnabled = prefs.sosAutoSms,
+            )
+        } catch (_: Throwable) {
+            ElderSosSms.SosSmsStatus("求助短信发送出现异常，请直接点下方家人电话拨打", isError = true)
         }
         openOverlay(HomeOverlay.SOS)
     }
@@ -775,14 +772,15 @@ private fun HomeContent(
     LaunchedEffect(style) {
         while (true) {
             now = System.currentTimeMillis()
-            delay(if (wpStyle) 1_000L else 15_000L)
+            // Windows 主题每秒刷新以驱动动态轮播；其他主题对齐到下一分钟边界，避免时钟慢十几秒
+            delay(if (wpStyle) 1_000L else (60_000L - now % 60_000L + 100L))
         }
     }
 
     // v0.15.0：顶部天气（免 Key Open-Meteo，按子女设定的固定城市查询；默认关闭，未选城市不显示）
     var weatherReading by remember { mutableStateOf<io.github.yaoiwi.anxinlauncher.ElderWeatherLogic.WeatherReading?>(null) }
-    // v0.15.3：简约卡片 / 大字单列 / Windows 磁贴三套主题都显示天气（不可点、不播报）
-    LaunchedEffect(Unit) {
+    // v0.15.3：三套主题都显示天气；key 加 refreshTick，从设置改完城市回来立即重读缓存
+    LaunchedEffect(refreshTick) {
         while (true) {
             weatherReading = try { io.github.yaoiwi.anxinlauncher.ElderWeather.cachedReading(context) } catch (_: Throwable) { null }
             try {
@@ -846,7 +844,8 @@ private fun HomeContent(
     val lastUpdateAtMs = remember {
         try { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime } catch (_: Throwable) { 0L }
     }
-    val serviceWarnings = remember(refreshTick, configuredTiles, now) {
+    // v0.15.4：磁盘/系统设置查询按 15~30 秒桶做 remember key，避免 Windows 主题每秒轮询通话记录与偏好文件
+    val serviceWarnings = remember(refreshTick, configuredTiles, now / 15_000L, stateTick) {
         try {
             val nowWall = System.currentTimeMillis()
             val elapsedRt = SystemClock.elapsedRealtime()
@@ -858,9 +857,7 @@ private fun HomeContent(
                 remoteSmsOn = prefs.remoteSms,
                 notificationAccess = ElderRemoteSms.hasNotificationAccess(context),
                 sosSmsOn = prefs.sosAutoSms,
-                smsPermissionGranted = try {
-                    context.checkSelfPermission(android.Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
-                } catch (_: Throwable) { true },
+                smsPermissionGranted = ElderSosSms.hasSmsPermission(context),
                 inReconnectGrace = ElderHomeWarnings.isWithinReconnectGrace(
                     msSinceBoot = elapsedRt,
                     msSinceProcessStart = (elapsedRt - procStartElapsed).coerceAtLeast(0L),
@@ -871,7 +868,7 @@ private fun HomeContent(
             emptyList()
         }
     }
-    val missedItems = remember(refreshTick, now, stateTick, medsAll, remindersAll) {
+    val missedItems = remember(refreshTick, now / 30_000L, stateTick, medsAll, remindersAll) {
         val dateKey = ElderMissedReminders.todayKey(now)
         try {
             ElderMissedReminders.collect(
@@ -886,12 +883,12 @@ private fun HomeContent(
     val showMissedBanner = missedItems.isNotEmpty() && !showMissedDialog &&
         prefs.missedBannerDismissedDay != todayKey
     // v0.9.0：备份超期提醒（超过 7 天没导出，或已有数据但从未导出）——点一下去子女设置导出
-    val backupOverdue = remember(refreshTick, now, familyList, medsAll, remindersAll, infoCardName) {
+    val backupOverdue = remember(refreshTick, now / 60_000L, familyList, medsAll, remindersAll, infoCardName) {
         val hasData = familyList.isNotEmpty() || medsAll.isNotEmpty() ||
             remindersAll.isNotEmpty() || infoCardName.isNotBlank()
         try { ElderBackupHint.shouldRemind(prefs.lastBackupAtMs, now, hasData) } catch (_: Throwable) { false }
     }
-    val nextMedLine = remember(medsAll, now) {
+    val nextMedLine = remember(medsAll, now / 30_000L) {
         if (medsAll.isEmpty()) {
             null
         } else {
@@ -904,20 +901,20 @@ private fun HomeContent(
             }
         }
     }
-    val nextMedPair = remember(medsAll, now) {
+    val nextMedPair = remember(medsAll, now / 30_000L) {
         val taken = ElderMedsStore(context).takenToday(java.time.LocalDate.now().toString())
         val pending = medsAll.filter { it.id !in taken }
         pending.minByOrNull { ElderMeds.nextFireAt(it.time, now) ?: Long.MAX_VALUE }
             ?.let { it.time to it.name }
     }
     val medsAllDone = medsAll.isNotEmpty() && nextMedPair == null
-    val nextReminderObj = remember(remindersAll, now) { ElderReminders.soonest(remindersAll, now)?.first }
-    val nextReminderLine = remember(remindersAll, now) {
+    val nextReminderObj = remember(remindersAll, now / 30_000L) { ElderReminders.soonest(remindersAll, now)?.first }
+    val nextReminderLine = remember(remindersAll, now / 30_000L) {
         ElderReminders.soonest(remindersAll, now)?.let { (r, _) ->
             "下个提醒 ${r.title} ${r.time}"
         }
     }
-    val missedCount = remember(refreshTick, now) {
+    val missedCount = remember(refreshTick, now / 15_000L) {
         val granted = context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
         if (granted) ElderMissedCalls.query(context, prefs.missedSeenAtMs).size else 0
@@ -940,11 +937,11 @@ private fun HomeContent(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            Toast.makeText(context, "已重新允许「发送短信」，求助短信功能恢复正常", Toast.LENGTH_LONG).show()
-            onRefreshTiles()
+            Toast.makeText(context, "已允许「发送短信」，紧急求助自动短信可正常发送", Toast.LENGTH_LONG).show()
         } else {
             Toast.makeText(context, "未允许发送短信权限，紧急求助自动短信将发不出", Toast.LENGTH_LONG).show()
         }
+        onRefreshTiles()
     }
 
     val openContactPicker: () -> Unit = {
@@ -1051,57 +1048,71 @@ private fun HomeContent(
                     },
                 )
             } else {
-            // v0.15.3：天气块与「点一下报时」的左半部分分离——天气本身不可点、不触发报时
+            // 天气块与「点一下报时」分离；用真实容器宽度计算时间字号与天气规格，防窄屏/特大字体挤压
             val fontScaleNow = LocalDensity.current.fontScale
-            val nonWpSpec = remember(fontScaleNow) {
-                ElderStartScreenLogic.startHeaderSpec(340, fontScaleNow, true)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(onClickLabel = "语音报时") { speakTime(context, now) },
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val availW = maxWidth.value.toInt()
+                val hasWeatherNow = weatherReading != null
+                val nonWpSpec = remember(availW, fontScaleNow, hasWeatherNow) {
+                    ElderStartScreenLogic.startHeaderSpec(availW, fontScaleNow, hasWeatherNow)
+                }
+                val nonWpClockSp = remember(availW, fontScaleNow, hasWeatherNow, clockSize) {
+                    ElderStartScreenLogic.nonWindowsClockSp(clockSize, availW, fontScaleNow, hasWeatherNow)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Text(
-                        text = SimpleDateFormat("HH:mm", locale).format(Date(now)),
-                        fontSize = clockSize.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ElderInk,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = SimpleDateFormat("M月d日 EEE", Locale.CHINESE).format(Date(now)),
-                        fontSize = dateSize.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = ElderSubInk,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = remember(now) {
-                            ElderLunar.desktopText(
-                                java.time.Instant.ofEpochMilli(now)
-                                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-                            )
-                        },
-                        fontSize = (dateSize * 0.72f).sp,
-                        fontWeight = FontWeight.Medium,
-                        color = ElderSubInk,
-                        maxLines = 1,
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClickLabel = "语音报时") { speakTime(context, now) },
+                    ) {
+                        Text(
+                            text = SimpleDateFormat("HH:mm", locale).format(Date(now)),
+                            fontSize = nonWpClockSp.sp,
+                            lineHeight = (nonWpClockSp * 1.2f).sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ElderInk,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = SimpleDateFormat("M月d日 EEE", Locale.CHINESE).format(Date(now)),
+                            fontSize = dateSize.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = ElderSubInk,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = remember(now / 60_000L) {
+                                ElderLunar.desktopText(
+                                    java.time.Instant.ofEpochMilli(now)
+                                        .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                                )
+                            },
+                            fontSize = (dateSize * 0.72f).sp,
+                            fontWeight = FontWeight.Medium,
+                            color = ElderSubInk,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    WeatherInlineBlock(
+                        weather = weatherReading,
+                        primarySp = nonWpSpec.weatherPrimarySp,
+                        rangeSp = nonWpSpec.weatherRangeSp,
+                        maxWidthDp = nonWpSpec.weatherMaxWidthDp.toFloat(),
+                        compactText = nonWpSpec.compactWeatherText,
+                        hideRange = nonWpSpec.hideWeatherRange,
+                        endPaddingDp = 4f,
+                        modifier = Modifier.padding(top = 10.dp),
                     )
                 }
-                WeatherInlineBlock(
-                    weather = weatherReading,
-                    primarySp = nonWpSpec.weatherPrimarySp,
-                    rangeSp = nonWpSpec.weatherRangeSp,
-                    maxWidthDp = 104f,
-                    compactText = false,
-                    hideRange = false,
-                    endPaddingDp = 4f,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
             }
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (nextMedLine != null) {
@@ -1236,13 +1247,20 @@ private fun HomeContent(
                             when (warning.target) {
                                 ElderHomeWarnings.TARGET_ACCESSIBILITY ->
                                     WeChatCallLauncher.openAccessibilitySettings(context)
-                                else -> if (!ElderRemoteSms.openNotificationAccessSettings(context)) {
-                                    Toast.makeText(
-                                        context,
-                                        "打不开通知使用权页面，请到系统设置 → 通知 → 通知使用权里开启",
-                                        Toast.LENGTH_LONG,
-                                    ).show()
-                                }
+                                ElderHomeWarnings.TARGET_SMS_PERMISSION ->
+                                    try {
+                                        smsPermissionLauncher.launch(android.Manifest.permission.SEND_SMS)
+                                    } catch (_: Throwable) {
+                                        toast(context, "打不开权限申请弹窗，请到系统应用设置里允许「发送短信」")
+                                    }
+                                ElderHomeWarnings.TARGET_NOTIFICATION_ACCESS ->
+                                    if (!ElderRemoteSms.openNotificationAccessSettings(context)) {
+                                        Toast.makeText(
+                                            context,
+                                            "打不开通知使用权页面，请到系统设置 → 通知 → 通知使用权里开启",
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
                             }
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1332,14 +1350,9 @@ private fun HomeContent(
                     )
                 }
                 val mosaicScroll = rememberScrollState()
-                val mosaicScope = rememberCoroutineScope()
-                val mosaicDensity = LocalDensity.current
+                // v0.15.4：按真实纵向重叠关系合并成互不嵌套的行带，避免大小混排时高度被算小
                 val mosaicRows = remember(laidOut.first) {
-                    laidOut.first.groupBy { it.yDp }.toSortedMap().map { (_, rowBoxes) ->
-                        val top = rowBoxes.minOf { it.yDp }
-                        val bot = rowBoxes.maxOf { it.yDp + it.heightDp }
-                        top to bot
-                    }
+                    ElderStartScreenLogic.verticalBands(laidOut.first)
                 }
                 val mosaicTargetH = ElderStartScreenLogic.peekViewportHeightDp(maxHeight.value, mosaicRows)
                 StartMosaicGrid(
@@ -1398,87 +1411,56 @@ private fun HomeContent(
                         onLongClick = { if (isFallback) onOpenFamily() else onEditCard(key) },
                     )
                 }
-            if (mosaicScroll.canScrollForward) {
-                val pagePx = with(mosaicDensity) { mosaicTargetH.dp.toPx() }.coerceAtLeast(1f)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 6.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(ElderInk.copy(alpha = 0.78f))
-                        .clickable { mosaicScope.launch { mosaicScroll.animateScrollBy(pagePx) } }
-                        .padding(horizontal = 14.dp, vertical = 5.dp),
-                ) {
-                    Text("⌄ 下面还有磁贴，点此或上滑", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Medium)
-                }
-            }
             }
         } else {
-        BoxWithConstraints(modifier = Modifier.weight(1f, fill = true).fillMaxWidth()) {
-            val gridCols = if (singleStyle) 1 else 2
-            val cardRowHDp = (if (singleStyle) tileSingleHeightDp(fontTier) else tileClassicHeightDp(fontTier)).value
-            val rowCount = (tiles.size + gridCols - 1) / gridCols
-            val gridRows = remember(rowCount, cardRowHDp) {
-                (0 until rowCount).map { i ->
-                    val top = i * (cardRowHDp + 14f)
-                    top to (top + cardRowHDp)
+            BoxWithConstraints(modifier = Modifier.weight(1f, fill = true).fillMaxWidth()) {
+                val gridCols = if (singleStyle) 1 else 2
+                val cardRowHDp = (if (singleStyle) tileSingleHeightDp(fontTier) else tileClassicHeightDp(fontTier)).value
+                val rowCount = (tiles.size + gridCols - 1) / gridCols
+                val gridRows = remember(rowCount, cardRowHDp) {
+                    (0 until rowCount).map { i ->
+                        val top = i * (cardRowHDp + 14f)
+                        top to (top + cardRowHDp)
+                    }
+                }
+                val gridTargetH = ElderStartScreenLogic.peekViewportHeightDp(maxHeight.value, gridRows)
+                val gridState = rememberLazyGridState()
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(gridCols),
+                    state = gridState,
+                    modifier = Modifier.fillMaxWidth().height(gridTargetH.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    itemsIndexed(tiles, key = { _, key -> key }) { _, key ->
+                        val sub = tileSubInfo(key, familyList, infoCardName, missedCount)
+                        if (singleStyle) {
+                            ElderTileCard(
+                                tileKey = key,
+                                label = elderCardLabel(context, key, tileLabels),
+                                wide = false,
+                                single = true,
+                                colorOverride = tileColors[key],
+                                sub = sub,
+                                avatar = tileAvatarContact(key, familyList),
+                                fontTier = fontTier,
+                                onClick = { handleTile(key) },
+                                onLongClick = { onEditCard(key) },
+                            )
+                        } else {
+                            ElderTileCardClassic(
+                                tileKey = key,
+                                label = elderCardLabel(context, key, tileLabels),
+                                sub = sub,
+                                avatar = tileAvatarContact(key, familyList),
+                                fontTier = fontTier,
+                                onClick = { handleTile(key) },
+                                onLongClick = { onEditCard(key) },
+                            )
+                        }
+                    }
                 }
             }
-            val gridTargetH = ElderStartScreenLogic.peekViewportHeightDp(maxHeight.value, gridRows)
-            val gridState = rememberLazyGridState()
-            val gridScope = rememberCoroutineScope()
-            val gridDensity = LocalDensity.current
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(gridCols),
-            state = gridState,
-            modifier = Modifier.fillMaxWidth().height(gridTargetH.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            itemsIndexed(tiles, key = { _, key -> key }, span = { index, _ ->
-                GridItemSpan(if (wpStyle && index == 0 && tiles.size > 1) maxLineSpan else 1)
-            }) { index, key ->
-                val sub = tileSubInfo(key, familyList, infoCardName, missedCount)
-                if (wpStyle || singleStyle) {
-                    ElderTileCard(
-                        tileKey = key,
-                        label = elderCardLabel(context, key, tileLabels),
-                        wide = wpStyle && index == 0 && tiles.size > 1,
-                        single = singleStyle,
-                        colorOverride = tileColors[key],
-                        sub = sub,
-                        avatar = tileAvatarContact(key, familyList),
-                        fontTier = fontTier,
-                        onClick = { handleTile(key) },
-                        onLongClick = { onEditCard(key) },
-                    )
-                } else {
-                    ElderTileCardClassic(
-                        tileKey = key,
-                        label = elderCardLabel(context, key, tileLabels),
-                        sub = sub,
-                        avatar = tileAvatarContact(key, familyList),
-                        fontTier = fontTier,
-                        onClick = { handleTile(key) },
-                        onLongClick = { onEditCard(key) },
-                    )
-                }
-            }
-        }
-        if (gridState.canScrollForward) {
-            val pagePx = with(gridDensity) { gridTargetH.dp.toPx() }.coerceAtLeast(1f)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 4.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(ElderInk.copy(alpha = 0.78f))
-                    .clickable { gridScope.launch { gridState.animateScrollBy(pagePx) } }
-                    .padding(horizontal = 14.dp, vertical = 5.dp),
-            ) {
-                Text("⌄ 下面还有磁贴，点此或上滑", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Medium)
-            }
-        }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -1493,7 +1475,6 @@ private fun HomeContent(
             corner = if (wpStyle) 0.dp else 20.dp,
             onClick = onOpenFamily,
         )
-        }
     }
 
     // v0.14.0：「今日提醒」磁贴点开看今天的药与日程（有未确认提醒时走上面的逐项确认弹窗）

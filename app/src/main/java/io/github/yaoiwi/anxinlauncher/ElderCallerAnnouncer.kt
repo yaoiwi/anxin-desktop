@@ -135,11 +135,15 @@ class ElderCallerAnnounceReceiver : BroadcastReceiver() {
             return
         }
         if (state != TelephonyManager.EXTRA_STATE_RINGING) return
-        lastCallState = state
-        lastCallFromLauncher = false // 有新来电，之前的标记作废
         val app = context.applicationContext
-        ElderCallReturn.clear(app)
-        ElderCallReturn.clearCallConnected(app)
+        // v0.15.4：呼叫等待（本机通话中又有来电响铃）不清除已接通标记，否则挂断后不再自动回桌面
+        val persistedOffhook = try { ElderPrefs(app).callFromHomeOffhookAtMs } catch (_: Throwable) { 0L }
+        if (ElderCallReturn.shouldClearTrackingOnRinging(lastCallState, persistedOffhook)) {
+            lastCallFromLauncher = false // 全新来电，之前的未接通拨号标记作废
+            ElderCallReturn.clear(app)
+            ElderCallReturn.clearCallConnected(app)
+        }
+        lastCallState = state
         val prefs = try { ElderPrefs(app) } catch (_: Throwable) { return }
         // v0.11.1：家人播报和陌生提醒任一开启都需要读取来电号码
         if (!prefs.announceCaller && !prefs.warnStranger) return

@@ -21,6 +21,9 @@ object ElderGuard {
     const val PANEL_PERMISSIONS = "permissions"
     const val PANEL_KEEPALIVE = "keepalive"
 
+    /** 默认桌面主题：1 = Windows 磁贴（0 简约卡片 / 2 大字单列），全新安装与旧备份缺省均用此值 */
+    const val DEFAULT_HOME_STYLE = 1
+
     // 内置动作磁贴的 key（用 @ 前缀与普通包名区分）
     const val ACTION_DIAL = "@action/dial"
     const val ACTION_SMS = "@action/sms"
@@ -475,7 +478,7 @@ class ElderPrefs(context: Context) {
      * 2 = 大字单列（v0.5.0：整行一块大磁贴，字最大、最好点）。默认 1。
      */
     var homeStyle: Int
-        get() = sp.getInt("homeStyle", 1).coerceIn(0, 2)
+        get() = sp.getInt("homeStyle", ElderGuard.DEFAULT_HOME_STYLE).coerceIn(0, 2)
         set(v) { sp.edit { putInt("homeStyle", v.coerceIn(0, 2)) } }
 
     /** v0.5.0：紧急求助时自动给家人发含位置的求助短信（默认关，需显式授权） */
@@ -487,6 +490,11 @@ class ElderPrefs(context: Context) {
     var sosRecipientIds: String
         get() = sp.getString("sosRecipientIds", "") ?: ""
         set(v) { sp.edit { putString("sosRecipientIds", v) } }
+
+    /** 上一次实际提交求助短信的时间戳：防误触连续重发给家人造成骚扰（不存备份） */
+    var lastSosSmsSentAtMs: Long
+        get() = sp.getLong("lastSosSmsSentAtMs", 0L)
+        set(v) { sp.edit { putLong("lastSosSmsSentAtMs", v) } }
 
     // —— v0.15.3：微信自动拨号失败兜底提示（跨进程持久化，服务记录后回桌面由首页弹大字框展示） ——
     var wxDialFailureAtMs: Long

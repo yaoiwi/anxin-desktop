@@ -94,6 +94,13 @@ object ElderCallReturn {
         try { ElderPrefs(context).callFromHomeOffhookAtMs = 0L } catch (_: Throwable) {}
     }
 
+    /**
+     * v0.15.4：通话中又有新来电响铃（呼叫等待）时，不应把当前已接通通话的回桌面追踪标记清掉。
+     * 只有非通话状态下的全新来电响铃才清理上一次残留拨号/接通标记。
+     */
+    fun shouldClearTrackingOnRinging(previousState: String?, persistedOffhookAtMs: Long): Boolean =
+        previousState != "OFFHOOK" && persistedOffhookAtMs <= 0L
+
     fun enabled(context: Context): Boolean =
         try { ElderPrefs(context).returnHomeAfterCall } catch (_: Throwable) { false }
 

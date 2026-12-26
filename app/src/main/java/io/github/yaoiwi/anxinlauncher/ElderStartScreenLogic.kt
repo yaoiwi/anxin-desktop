@@ -389,4 +389,54 @@ object ElderStartScreenLogic {
         }
     }
 
+    /**
+     * v0.15.4：把二维混排磁贴的纵向跨度合并成互不重叠的水平带 (top, bottom)。
+     * 2D 拼图同一 y 坐标可能同时有 2×1 宽条和 2×2 大方块，且小方会回填在大方块下方右侧；
+     * 若简单按 yDp 分组会得到互相嵌套的 (top, bottom)，导致 peek 高度把大片已可见区域误判为被截断行。
+     */
+    fun overlapBands(bounds: List<Pair<Float, Float>>): List<Pair<Float, Float>> {
+        val clean = bounds.filter { (s, e) ->
+            s.isFinite() && e.isFinite() && e > s
+        }.sortedBy { it.first }
+        if (clean.isEmpty()) return emptyList()
+        val out = ArrayList<Pair<Float, Float>>(clean.size)
+        var curStart = clean.first().first
+        var curEnd = clean.first().second
+        for (i in 1 until clean.size) {
+            val (s, e) = clean[i]
+            if (s < curEnd - 0.5f) {
+                if (e > curEnd) curEnd = e
+            } else {
+                out.add(curStart to curEnd)
+                curStart = s
+                curEnd = e
+            }
+        }
+        out.add(curStart to curEnd)
+        return out
+    }
+
+    /** 直接由拼图 PlacedBox 列表生成互不重叠的行带（按 top 升序） */
+    fun verticalBands(boxes: List<PlacedBox>): List<Pair<Float, Float>> =
+        overlapBands(boxes.map { it.yDp to (it.yDp + it.heightDp) })
+
+    /**
+     * v0.15.4：非 Windows 主题头部时钟字号（不与右侧天气块重叠）。
+     * 宽屏保持基础字号（特大档 58sp），窄屏或系统特大字体时按可用宽度收敛，最低 28sp。
+     */
+    fun nonWindowsClockSp(
+        clockBaseSp: Int,
+        availableWidthDp: Int,
+        fontScale: Float,
+        hasWeather: Boolean,
+    ): Float {
+        val scale = fontScale.coerceIn(0.8f, 2.0f)
+        val weatherReserve = if (hasWeather) 108f else 0f
+        val clockBudget = availableWidthDp.toFloat() - weatherReserve - 4f
+        if (clockBudget <= 80f) return 28f
+        // "00:00" 粗体字符宽约 2.75em
+        val fitSp = clockBudget / (2.75f * scale)
+        return minOf(clockBaseSp.toFloat(), fitSp).coerceIn(28f, clockBaseSp.toFloat())
+    }
+
 }

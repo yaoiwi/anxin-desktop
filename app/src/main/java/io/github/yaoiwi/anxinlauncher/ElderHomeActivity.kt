@@ -24,7 +24,7 @@ class ElderHomeActivity : ComponentActivity() {
     /** v0.11.0：深色模式设置（system 跟随系统 / light 浅色 / dark 深色） */
     private val darkThemeMode = mutableStateOf(ElderGuard.DARK_MODE_SYSTEM)
     /** v0.4.3：磁贴主题（0 简约卡片 / 1 Windows 磁贴），子女设置切换后回到桌面即生效 */
-    private val homeStyle = mutableStateOf(1)
+    private val homeStyle = mutableStateOf(ElderGuard.DEFAULT_HOME_STYLE)
 
     /** 每次回到桌面或编辑卡片后自增，让界面重新查询可启动应用 */
     private val refreshTick = mutableStateOf(0)
