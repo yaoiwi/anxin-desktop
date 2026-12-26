@@ -105,7 +105,9 @@ internal fun ElderMedsDialog(
                 "到点会在锁屏上全屏弹出大字提醒，老人点「已服用」即可。药名和时间都在这里改。",
                 fontSize = 12.sp, lineHeight = 18.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
+            FullScreenReminderHint()
+            Spacer(Modifier.height(2.dp))
 
             LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
                 if (meds.isEmpty()) {

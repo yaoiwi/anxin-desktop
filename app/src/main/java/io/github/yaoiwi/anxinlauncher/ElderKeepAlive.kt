@@ -108,7 +108,26 @@ object ElderKeepAlive {
         val batteryIgnored: Boolean,
         val backgroundRestricted: Boolean,
         val notificationsOn: Boolean,
+        /** v0.15.31：Android 14+ 全屏提醒（USE_FULL_SCREEN_INTENT）是否可用；低版本恒为 true */
+        val fullScreenIntentOn: Boolean = true,
+        /** v0.15.31：当前系统是否存在独立的「全屏提醒」授权页（Android 14+ 为 true） */
+        val fullScreenSettingAvailable: Boolean = false,
     )
+
+    /** Android 14+ 且未允许全屏提醒时，需要引导子女去特殊应用权限里开启 */
+    fun needsFullScreenPrompt(sdkInt: Int, fullScreenAllowed: Boolean): Boolean =
+        sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !fullScreenAllowed
+
+    /** Android 14+ 检查本应用能否发全屏通知（class 为 Alarm，设备侧载默认开启，用户/OEM 可撤销） */
+    fun canUseFullScreenIntent(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        return try {
+            context.getSystemService(android.app.NotificationManager::class.java)
+                ?.canUseFullScreenIntent() ?: true
+        } catch (_: Throwable) {
+            true
+        }
+    }
 
     /** 保活清单的一项；optional 表示系统无法检测、只能提示用户手动确认 */
     data class Item(
@@ -159,53 +178,64 @@ object ElderKeepAlive {
             batteryIgnored = batteryIgnored,
             backgroundRestricted = restricted,
             notificationsOn = notificationsOn,
+            fullScreenIntentOn = canUseFullScreenIntent(context),
+            fullScreenSettingAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
         )
     }
 
-    fun checklist(s: Status): List<Item> = listOf(
-        Item(
+    fun checklist(s: Status): List<Item> = buildList {
+        add(Item(
             key = "home",
             title = "设为默认桌面",
             reason = "按 Home 键直接进入；系统对默认桌面保护最好，最不容易被清理",
             done = s.isDefaultHome,
-        ),
-        Item(
+        ))
+        add(Item(
             key = "battery",
             title = "忽略电池优化",
             reason = "加入省电白名单，锁屏、夜里省电模式下提醒与闹钟不被限制",
             done = s.batteryIgnored,
-        ),
-        Item(
+        ))
+        add(Item(
             key = "background",
             title = "允许后台运行",
             reason = "若系统限制了后台活动，请到应用信息里选「不限制」或「允许后台活动」",
             done = !s.backgroundRestricted,
-        ),
-        Item(
+        ))
+        add(Item(
             key = "autostart",
             title = "允许自启动 / 后台启动",
             reason = "国产手机需单独放行；重启手机后才会自动恢复提醒和微信助手",
             done = false,
             optional = true,
-        ),
-        Item(
+        ))
+        add(Item(
             key = "notifications",
             title = "允许通知",
             reason = "吃药提醒、日程提醒需要通知权限才能弹出全屏大字",
             done = s.notificationsOn,
-        ),
-        Item(
+        ))
+        if (s.fullScreenSettingAvailable) {
+            add(Item(
+                key = "fullscreen",
+                title = "全屏提醒权限",
+                reason = "安卓 14 及以上：允许后吃药 / 日程提醒到点才会锁屏直接弹出全屏大字；关闭时只在通知栏横幅显示",
+                done = s.fullScreenIntentOn,
+            ))
+        }
+        add(Item(
             key = "recent",
             title = "最近任务加锁",
             reason = "打开最近任务（多任务键），把安心桌面卡片下拉或长按点「锁定」；一键清理时会保留",
             done = false,
             optional = true,
-        ),
-    )
+        ))
+    }
 
     /** 所有可检测的保活项是否都已完成（自启动、最近任务锁无法检测，不计入） */
     fun allReady(s: Status): Boolean =
-        s.isDefaultHome && s.batteryIgnored && !s.backgroundRestricted && s.notificationsOn
+        s.isDefaultHome && s.batteryIgnored && !s.backgroundRestricted && s.notificationsOn &&
+            (!s.fullScreenSettingAvailable || s.fullScreenIntentOn)
 
     fun summary(s: Status): String {
         val missing = buildList {
@@ -213,6 +243,7 @@ object ElderKeepAlive {
             if (!s.batteryIgnored) add("未忽略电池优化")
             if (s.backgroundRestricted) add("被系统限制后台")
             if (!s.notificationsOn) add("未开通知")
+            if (s.fullScreenSettingAvailable && !s.fullScreenIntentOn) add("未开全屏提醒")
         }
         return if (missing.isEmpty()) {
             "基础保活已就绪；仍建议到自启动里确认，并在最近任务里加锁"
@@ -258,6 +289,21 @@ object ElderKeepAlive {
         }
         openAppDetails(context)
         return false
+    }
+
+    /** v0.15.31：Android 14+ 打不开独立页时回落到应用信息页；低版本返回 false */
+    fun openFullScreenIntentSettings(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        return try {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
+                    .setData("package:${context.packageName}".toUri())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            true
+        } catch (_: Throwable) {
+            openAppDetails(context)
+        }
     }
 
     /** 应用信息页：通知、电池、后台限制、自启动入口都在这里汇总 */

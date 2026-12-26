@@ -255,19 +255,25 @@ fun ElderHomeScreen(
     var sosSmsStatus by remember { mutableStateOf<ElderSosSms.SosSmsStatus?>(null) }
     var wxFailNoticeAt by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            try {
-                val p = ElderPrefs(context)
-                val at = p.wxDialFailureAtMs
-                if (WxDialFailureLogic.shouldShowNotice(at, p.wxDialFailureDismissedAtMs, System.currentTimeMillis())) {
-                    wxFailNoticeAt = at
-                } else if (wxFailNoticeAt != 0L && at == wxFailNoticeAt) {
-                    wxFailNoticeAt = 0L
-                }
-            } catch (_: Throwable) {}
-            delay(1_000L)
+    // v0.15.31：由每秒轮询偏好改为「首帧检查 + 偏好变更事件」，无障碍服务写入失败状态时立即弹出
+    val refreshWxFailNotice: () -> Unit = {
+        try {
+            val at = prefs.wxDialFailureAtMs
+            wxFailNoticeAt = if (WxDialFailureLogic.shouldShowNotice(
+                    at, prefs.wxDialFailureDismissedAtMs, System.currentTimeMillis(),
+                )
+            ) at else 0L
+        } catch (_: Throwable) {}
+    }
+    LaunchedEffect(Unit) { refreshWxFailNotice() }
+    DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == ElderPrefs.KEY_WX_DIAL_FAILURE_AT || key == ElderPrefs.KEY_WX_DIAL_FAILURE_DISMISSED) {
+                refreshWxFailNotice()
+            }
         }
+        prefs.registerPrefsListener(listener)
+        onDispose { prefs.unregisterPrefsListener(listener) }
     }
 
     DisposableEffect(Unit) {
@@ -791,15 +797,16 @@ private fun HomeContent(
 
     // v0.15.0：顶部天气（免 Key Open-Meteo，按子女设定的固定城市查询；默认关闭，未选城市不显示）
     var weatherReading by remember { mutableStateOf<io.github.yaoiwi.anxinlauncher.ElderWeatherLogic.WeatherReading?>(null) }
-    // v0.15.3：三套主题都显示天气；key 加 refreshTick，从设置改完城市回来立即重读缓存
+    // v0.15.3：三套主题都显示天气；key 加 refreshTick，从设置改完城市回来立即重读缓存。
+    // v0.15.31：先读一次缓存立即显示；之后每 60 秒检查（是否真正联网仍由 30 分钟 TTL 与失败退避决定）
     LaunchedEffect(refreshTick) {
+        weatherReading = try { io.github.yaoiwi.anxinlauncher.ElderWeather.cachedReading(context) } catch (_: Throwable) { null }
         while (true) {
-            weatherReading = try { io.github.yaoiwi.anxinlauncher.ElderWeather.cachedReading(context) } catch (_: Throwable) { null }
             try {
                 val r = io.github.yaoiwi.anxinlauncher.ElderWeather.refresh(context, force = false)
                 weatherReading = r.reading
             } catch (_: Throwable) { /* 断网或异常时保持上一次天气，不打扰老人 */ }
-            delay(20_000L)
+            delay(60_000L)
         }
     }
 

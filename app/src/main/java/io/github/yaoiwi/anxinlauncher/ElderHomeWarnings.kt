@@ -35,6 +35,7 @@ object ElderHomeWarnings {
 
     fun issues(status: ElderKeepAlive.Status): List<String> = buildList {
         if (!status.notificationsOn) add("通知")
+        if (status.fullScreenSettingAvailable && !status.fullScreenIntentOn) add("全屏提醒")
         if (!status.isDefaultHome) add("默认桌面")
         if (!status.batteryIgnored) add("电池优化")
         if (status.backgroundRestricted) add("后台限制")

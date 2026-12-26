@@ -1906,6 +1906,11 @@ fun ElderSettingsScreen(
                 }
             },
             onOpenAppDetails = { ElderKeepAlive.openAppDetails(context) },
+            onOpenFullScreenSettings = {
+                if (!ElderKeepAlive.openFullScreenIntentSettings(context)) {
+                    toast(context, "打不开全屏提醒设置页，请到系统设置 → 应用 → 特殊应用权限 → 全屏通知里允许安心桌面")
+                }
+            },
             onDismiss = { showKeepAlive = false },
         )
     }
@@ -1916,6 +1921,12 @@ fun ElderSettingsScreen(
             onGrantAll = { permissionLauncher.launch(ElderPermissions.allPermissions(Build.VERSION.SDK_INT)) },
             onGrantItem = { permissionLauncher.launch(arrayOf(it.permission)) },
             onOpenAppSettings = { ElderPermissions.openAppSettings(context) },
+            fullScreenAllowed = keepAliveStatus.fullScreenIntentOn,
+            onOpenFullScreenSettings = {
+                if (!ElderKeepAlive.openFullScreenIntentSettings(context)) {
+                    toast(context, "打不开全屏提醒设置页，请到系统设置 → 应用 → 特殊应用权限 → 全屏通知里允许安心桌面")
+                }
+            },
             onDismiss = { showPermissionGuide = false },
         )
     }
@@ -1981,6 +1992,11 @@ fun ElderSettingsScreen(
                 }
             },
             onOpenAppDetails = { ElderKeepAlive.openAppDetails(context) },
+            onOpenFullScreenSettings = {
+                if (!ElderKeepAlive.openFullScreenIntentSettings(context)) {
+                    toast(context, "打不开全屏提醒设置页，请到系统设置 → 应用 → 特殊应用权限 → 全屏通知里允许安心桌面")
+                }
+            },
             onOpenFamily = { showFamily = true },
             onOpenTiles = { showTiles = true },
             onOpenPin = { showPinEdit = true },

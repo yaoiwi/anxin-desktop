@@ -416,6 +416,15 @@ object ElderGuard {
 class ElderPrefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("elder_prefs", Context.MODE_PRIVATE)
 
+    /** v0.15.31：同进程监听偏好变化（首页用事件替代每秒轮询） */
+    fun registerPrefsListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterPrefsListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
     var pinEnabled: Boolean
         get() = sp.getBoolean("pinEnabled", false)
         set(v) { sp.edit { putBoolean("pinEnabled", v) } }
@@ -513,8 +522,8 @@ class ElderPrefs(context: Context) {
 
     // —— v0.15.3：微信自动拨号失败兜底提示（跨进程持久化，服务记录后回桌面由首页弹大字框展示） ——
     var wxDialFailureAtMs: Long
-        get() = sp.getLong("wxDialFailureAtMs", 0L)
-        set(v) { sp.edit { putLong("wxDialFailureAtMs", v) } }
+        get() = sp.getLong(KEY_WX_DIAL_FAILURE_AT, 0L)
+        set(v) { sp.edit { putLong(KEY_WX_DIAL_FAILURE_AT, v) } }
 
     var wxDialFailureMsg: String
         get() = sp.getString("wxDialFailureMsg", "") ?: ""
@@ -529,12 +538,12 @@ class ElderPrefs(context: Context) {
         set(v) { sp.edit { putString("wxDialFailureContact", v) } }
 
     var wxDialFailureDismissedAtMs: Long
-        get() = sp.getLong("wxDialFailureDismissedAtMs", 0L)
-        set(v) { sp.edit { putLong("wxDialFailureDismissedAtMs", v) } }
+        get() = sp.getLong(KEY_WX_DIAL_FAILURE_DISMISSED, 0L)
+        set(v) { sp.edit { putLong(KEY_WX_DIAL_FAILURE_DISMISSED, v) } }
 
     fun saveWxDialFailure(message: String, phone: String, contact: String, atMs: Long) {
         sp.edit {
-            putLong("wxDialFailureAtMs", atMs)
+            putLong(KEY_WX_DIAL_FAILURE_AT, atMs)
             putString("wxDialFailureMsg", message.take(120))
             putString("wxDialFailurePhone", phone)
             putString("wxDialFailureContact", contact.take(20))
@@ -542,7 +551,7 @@ class ElderPrefs(context: Context) {
     }
 
     fun dismissWxDialFailure() {
-        sp.edit { putLong("wxDialFailureDismissedAtMs", wxDialFailureAtMs) }
+        sp.edit { putLong(KEY_WX_DIAL_FAILURE_DISMISSED, wxDialFailureAtMs) }
     }
 
     /** v0.5.0：首次子女设置向导是否已完成（或已跳过） */
@@ -794,6 +803,9 @@ class ElderPrefs(context: Context) {
     }
 
     companion object {
+        const val KEY_WX_DIAL_FAILURE_AT = "wxDialFailureAtMs"
+        const val KEY_WX_DIAL_FAILURE_DISMISSED = "wxDialFailureDismissedAtMs"
+
         @Volatile private var sessionUnlockedUntilMs: Long = 0L
     }
 }

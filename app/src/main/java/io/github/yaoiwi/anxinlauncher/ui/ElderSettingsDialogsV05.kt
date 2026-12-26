@@ -63,7 +63,9 @@ internal fun ElderRemindersDialog(
                 "复诊、缴费、生日等日程，到点锁屏全屏大字提醒。仅一次填完整日期（2026-12-30），每月/每年填月日（12-30）。",
                 fontSize = 12.sp, lineHeight = 18.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
+            FullScreenReminderHint()
+            Spacer(Modifier.height(2.dp))
             LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
                 items(items, key = { it.id }) { r ->
                     Row(
@@ -184,6 +186,7 @@ internal fun ElderSetupWizardDialog(
     onIgnoreBattery: () -> Unit,
     onOpenAutoStart: () -> Unit,
     onOpenAppDetails: () -> Unit,
+    onOpenFullScreenSettings: () -> Unit,
     onOpenFamily: () -> Unit,
     onOpenTiles: () -> Unit,
     onOpenPin: () -> Unit,
@@ -208,7 +211,7 @@ internal fun ElderSetupWizardDialog(
         "国产手机常会自动清理后台。请把下面几项做好：忽略电池优化、允许自启动，再在最近任务里锁定安心桌面，这样提醒和微信助手才不会被杀掉。设为默认桌面后系统也会优先保留本应用。",
         "设为默认桌面后，老人按 Home 键直接进入大字桌面，不用再找 App 图标。",
         "添加 2~6 位家人并填好微信备注名，老人就能一键打电话、打微信视频。",
-        "默认有打电话、微信、家人、支付宝、拍照；还能加收款码、扫一扫、吃药提醒、手电筒等，按习惯排顺序。",
+        "默认有微信通话、抖音、家人、打电话、微信扫一扫、支付宝扫一扫；还能加收款码、吃药提醒、手电筒等，按习惯排顺序。",
         "设置 4~8 位数字密码，防止老人误改设置；长辈桌面本身永远不锁。也可以跳过。",
     )
     val actions: List<Pair<String, () -> Unit>> = listOf(
@@ -257,6 +260,7 @@ internal fun ElderSetupWizardDialog(
                                 onIgnoreBattery = onIgnoreBattery,
                                 onOpenAutoStart = onOpenAutoStart,
                                 onOpenAppDetails = onOpenAppDetails,
+                                onOpenFullScreenSettings = onOpenFullScreenSettings,
                             )
                         }
                     }

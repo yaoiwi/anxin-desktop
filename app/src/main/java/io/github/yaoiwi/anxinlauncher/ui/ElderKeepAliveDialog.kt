@@ -38,6 +38,7 @@ internal fun KeepAliveChecklist(
     onIgnoreBattery: () -> Unit,
     onOpenAutoStart: () -> Unit,
     onOpenAppDetails: () -> Unit,
+    onOpenFullScreenSettings: () -> Unit,
 ) {
     val vendor = ElderKeepAlive.vendorOf(Build.MANUFACTURER)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -81,6 +82,8 @@ internal fun KeepAliveChecklist(
                     item.key == "autostart" -> AppButton(text = "去设置", onClick = onOpenAutoStart)
                     item.key == "background" || item.key == "notifications" ->
                         AppButton(text = "去开启", onClick = onOpenAppDetails)
+                    item.key == "fullscreen" ->
+                        AppButton(text = "去开启", onClick = onOpenFullScreenSettings)
                     else -> {}
                 }
             }
@@ -96,6 +99,7 @@ internal fun ElderKeepAliveDialog(
     onIgnoreBattery: () -> Unit,
     onOpenAutoStart: () -> Unit,
     onOpenAppDetails: () -> Unit,
+    onOpenFullScreenSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -125,6 +129,7 @@ internal fun ElderKeepAliveDialog(
                         onIgnoreBattery = onIgnoreBattery,
                         onOpenAutoStart = onOpenAutoStart,
                         onOpenAppDetails = onOpenAppDetails,
+                        onOpenFullScreenSettings = onOpenFullScreenSettings,
                     )
                 }
             }
