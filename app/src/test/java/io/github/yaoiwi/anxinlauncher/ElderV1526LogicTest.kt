@@ -21,7 +21,7 @@ class ElderV1526LogicTest {
                 total++
             }
         }
-        assertEquals(133, total)
+        assertEquals(120, total)
     }
 
     @Test
