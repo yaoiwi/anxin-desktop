@@ -314,4 +314,55 @@ object ElderStartScreenLogic {
         if (sv == SPAN_AUTO || key.isBlank()) next.remove(key) else next[key] = sv
         return next
     }
+
+    // —— v0.15.1：开始屏幕顶部「大时间 + 天气 + 设置」自适应宽度规格（纯逻辑） ——
+
+    data class StartHeaderSpec(
+        val timeSp: Float,
+        val weatherPrimarySp: Float,
+        val weatherRangeSp: Float,
+        /** true = 天气主行去空格（如「2°晴」） */
+        val compactWeatherText: Boolean,
+        /** true = 只显示一行温度天气（隐藏最低~最高行），给极窄屏/特大字体让位 */
+        val hideWeatherRange: Boolean,
+        /** 天气块最大宽度（dp），超过也不挤占右侧「设置」按钮 */
+        val weatherMaxWidthDp: Int,
+    )
+
+    /**
+     * 按可用宽度（扣掉左右内边距后）与系统字体缩放系数计算时间/天气字号与宽度上限。
+     * 三档：宽松（44sp + 双行天气）→ 偏紧（40sp + 较小双行天气）→ 极窄/特大字体（36sp + 紧凑单行天气）。
+     */
+    fun startHeaderSpec(availableWidthDp: Int, fontScale: Float, hasWeather: Boolean): StartHeaderSpec {
+        val scale = fontScale.coerceIn(0.8f, 2.0f)
+        if (!hasWeather) {
+            return StartHeaderSpec(
+                timeSp = if (availableWidthDp < 280 || scale >= 1.4f) 42f else 50f,
+                weatherPrimarySp = 20f,
+                weatherRangeSp = 13f,
+                compactWeatherText = false,
+                hideWeatherRange = true,
+                weatherMaxWidthDp = 0,
+            )
+        }
+        return when {
+            availableWidthDp >= 350 && scale < 1.2f -> StartHeaderSpec(
+                timeSp = 44f, weatherPrimarySp = 23f, weatherRangeSp = 14f,
+                compactWeatherText = false, hideWeatherRange = false, weatherMaxWidthDp = 132,
+            )
+            availableWidthDp >= 315 && scale < 1.4f -> StartHeaderSpec(
+                timeSp = 40f, weatherPrimarySp = 20f, weatherRangeSp = 13f,
+                compactWeatherText = false, hideWeatherRange = false, weatherMaxWidthDp = 112,
+            )
+            else -> {
+                // 特大字体下连续微调时间字号，确保 时间 + 天气上限(80dp) + 设置按钮(46dp) 不超过可用宽
+                val rawTimeSp = (availableWidthDp - 80f - 46f) / (2.7f * scale)
+                val fittedTimeSp = (kotlin.math.floor(rawTimeSp * 2f) / 2f).coerceIn(28f, 36f)
+                StartHeaderSpec(
+                    timeSp = fittedTimeSp, weatherPrimarySp = 17f, weatherRangeSp = 12f,
+                    compactWeatherText = true, hideWeatherRange = true, weatherMaxWidthDp = 80,
+                )
+            }
+        }
+    }
 }

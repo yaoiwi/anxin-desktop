@@ -29,6 +29,30 @@ object ElderCallReturn {
         return false
     }
 
+    /** v0.15.1：挂断瞬间缓存前台包名的最长可接受年龄（超过即视为旧值，不用来防拽回） */
+    const val FG_CACHE_MAX_AGE_MS = 3_000L
+
+    /**
+     * v0.15.1：系统电话挂断决定前台包名。
+     * 服务 xml 限定 packageNames=微信，事件回调收不到电话/其他 App 切换，
+     * 旧缓存可能停留在几分钟前，因此优先用挂断时实时读到的 livePkg；
+     * 实时读取失败（如界面切换过渡帧）才回退到 3 秒内的新鲜缓存，再拿不到按未知处理。
+     */
+    fun resolveCallEndForeground(
+        livePkg: String?,
+        cachedPkg: String?,
+        cachedAgeMs: Long,
+        maxCacheAgeMs: Long = FG_CACHE_MAX_AGE_MS,
+    ): String? {
+        if (!livePkg.isNullOrBlank()) return livePkg
+        if (!cachedPkg.isNullOrBlank() && cachedAgeMs in 0..maxCacheAgeMs) return cachedPkg
+        return null
+    }
+
+    /** v0.15.1：微信通话小窗/悬浮窗宽度判定（窗口宽度不足屏幕宽 60% 视为悬浮小窗，不算挂断） */
+    fun isFloatingWindowWidth(maxWindowWidthPx: Int, screenWidthPx: Int): Boolean =
+        screenWidthPx > 0 && maxWindowWidthPx in 1 until (screenWidthPx * 0.60f).toInt()
+
     internal fun isNeutralSystemOrPhonePkg(pkg: String): Boolean {
         val p = pkg.lowercase()
         if (p == "android" || p == "com.android.systemui" || p.endsWith(".systemui")) return true
@@ -74,11 +98,14 @@ object ElderCallReturn {
     }
 
     /**
-     * v0.15.0：微信主动通话「挂断自动回桌面」状态机（纯逻辑，JVM 单测覆盖）。
-     * 只追踪由本桌面发起且确实进入过呼叫页的通话；自动接听的来电不进入此追踪。
+     * v0.15.0/v0.15.1：微信通话「挂断自动回桌面」状态机（纯逻辑，JVM 单测覆盖）。
+     * v0.15.1：
+     * - 追踪范围扩展到进入过呼叫页/通话中的来电（统一受挂断回桌面开关控制）；
+     * - 默认需连续 7 次（约 7 秒）在可读、非悬浮窗的微信非通话页面上才确认挂断，防节点偶发丢字误拉回；
+     * - 读不到文字（uiReadable=false）、权限/系统遮挡（isNeutralWindow）、通话悬浮小窗（isFloatingWindow）一律不计数并清零计数。
      */
     class WxCallReturnTracker(
-        val confirmMissingTicks: Int = 3,
+        val confirmMissingTicks: Int = 7,
     ) {
         @Volatile var active: Boolean = false
             private set
@@ -106,12 +133,18 @@ object ElderCallReturn {
             inCall: Boolean,
             isNeutralWindow: Boolean,
             enabled: Boolean,
+            uiReadable: Boolean = true,
+            isFloatingWindow: Boolean = false,
         ): Action {
             if (!enabled || !active) {
                 active = false
                 return Action.STOP_TRACKING
             }
-            if (isNeutralWindow || foregroundPkg.isNullOrBlank()) return Action.KEEP_WATCHING
+            // 看不清界面 / 系统遮挡 / 通话悬浮小窗：不能当作挂断证据，清零累计并继续观察
+            if (isFloatingWindow || isNeutralWindow || foregroundPkg.isNullOrBlank() || !uiReadable) {
+                missingTicks = 0
+                return Action.KEEP_WATCHING
+            }
 
             if (foregroundPkg == wechatPkg) {
                 if (inCall) {

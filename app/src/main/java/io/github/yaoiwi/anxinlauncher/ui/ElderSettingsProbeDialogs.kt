@@ -33,23 +33,31 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 
 @Composable
-internal fun WxProbeNotReadyDialog(onDismiss: () -> Unit, onOpenSettings: () -> Unit) {
+internal fun WxProbeNotReadyDialog(
+    onDismiss: () -> Unit,
+    onOpenSettings: () -> Unit,
+    switchAlreadyOn: Boolean = false,
+) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             modifier = Modifier.fillMaxWidth(0.9f).clip(RoundedCornerShape(24.dp))
                 .background(MiuixTheme.colorScheme.surface).padding(20.dp),
         ) {
-            Text("微信通话助手还没开启", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (switchAlreadyOn) "微信通话助手正在连接" else "微信通话助手还没开启", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             Text(
-                "请先到系统设置 → 无障碍，把「安心桌面 · 微信通话助手」打开（从旧版升级要先关一下再打开），再回来点「微信通话助手自检」。",
+                if (switchAlreadyOn) {
+                    "系统无障碍开关还开着，服务正在自动重连。刚开机或刚更新安装后通常 1~2 分钟内恢复，请先回桌面稍等再来自检；超过 5 分钟仍未连上，再去把开关关一次再打开。"
+                } else {
+                    "请先到系统设置 → 无障碍，把「安心桌面 · 微信通话助手」打开，再回来点「微信通话助手自检」。"
+                },
                 fontSize = 14.sp, lineHeight = 21.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(14.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 AppButton(text = "取消", onClick = onDismiss)
                 Spacer(Modifier.width(8.dp))
-                AppButton(text = "去开启", onClick = onOpenSettings)
+                AppButton(text = if (switchAlreadyOn) "去无障碍查看" else "去开启", onClick = onOpenSettings)
             }
         }
     }

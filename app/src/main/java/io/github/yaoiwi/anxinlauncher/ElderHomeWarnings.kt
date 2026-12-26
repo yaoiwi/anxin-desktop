@@ -8,6 +8,22 @@ package io.github.yaoiwi.anxinlauncher
  * 回桌面时（onResume 刷新）检查一次，掉线才显示黄条并直达对应系统设置页。
  */
 object ElderHomeWarnings {
+    /** v0.15.1：开机 / 覆盖更新 / 进程重启后的无障碍重连宽限期（宽限期内不弹「掉线」提示） */
+    const val RECONNECT_GRACE_MS = 2 * 60_000L
+
+    /**
+     * v0.15.1：是否仍处于无障碍自动重连宽限期（纯函数）。
+     * 开机 2 分钟内、或本应用进程启动 2 分钟内、或 APK 覆盖安装更新 2 分钟内均算宽限期。
+     */
+    fun isWithinReconnectGrace(
+        msSinceBoot: Long,
+        msSinceProcessStart: Long,
+        msSinceUpdate: Long,
+    ): Boolean =
+        (msSinceBoot >= 0L && msSinceBoot < RECONNECT_GRACE_MS) ||
+            (msSinceProcessStart >= 0L && msSinceProcessStart < RECONNECT_GRACE_MS) ||
+            (msSinceUpdate >= 0L && msSinceUpdate < RECONNECT_GRACE_MS)
+
     /** 点击黄条跳到系统无障碍设置 */
     const val TARGET_ACCESSIBILITY = "accessibility"
     /** 点击黄条跳到系统通知使用权设置 */
@@ -33,8 +49,9 @@ object ElderHomeWarnings {
 
     /**
      * 判断需要提示的「掉线」情况（纯函数便于单测）：
-     *  - 无障碍：桌面有微信/扫码卡片，且系统无障碍里确实开启过本服务，但服务当前没连上（被系统杀了）；
-     *    从未开启过属于「还没配置」，不在首页反复提示，留给首次向导与一键体检；
+     *  - 无障碍：桌面有微信/扫码卡片，系统无障碍开关确实开着、但服务暂时没连上且已过 2 分钟重连宽限期。
+     *    开关还开着说明不是「被系统关闭」，文案如实写「暂未连上」；宽限期内完全静默，避免更新后误报；
+     *  - 从未开启过无障碍属于「还没配置」，不在首页反复提示，留给首次向导与家属配置清单；
      *  - 通知使用权：短信报平安 / 找手机已开启，但通知使用权被系统收回（常见于清数据、系统升级后）。
      */
     fun serviceWarnings(
@@ -43,12 +60,13 @@ object ElderHomeWarnings {
         accessibilityConnected: Boolean,
         remoteSmsOn: Boolean,
         notificationAccess: Boolean,
+        inReconnectGrace: Boolean = false,
     ): List<ServiceWarning> = buildList {
-        if (needsWeChatHelper && accessibilityEnabledInSettings && !accessibilityConnected) {
+        if (needsWeChatHelper && accessibilityEnabledInSettings && !accessibilityConnected && !inReconnectGrace) {
             add(
                 ServiceWarning(
                     TARGET_ACCESSIBILITY,
-                    "微信通话助手被系统关闭了，点这里重新开启 ›",
+                    "微信通话助手暂未连上（系统开关仍开着），点这里查看 ›",
                 )
             )
         }

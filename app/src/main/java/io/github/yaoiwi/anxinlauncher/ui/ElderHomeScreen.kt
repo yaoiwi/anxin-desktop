@@ -768,14 +768,25 @@ private fun HomeContent(
     var showMissedDialog by remember { mutableStateOf(false) }
     var showTodayDialog by remember { mutableStateOf(false) }
     val todayKey = ElderMissedReminders.todayKey(now)
+    val lastUpdateAtMs = remember {
+        try { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime } catch (_: Throwable) { 0L }
+    }
     val serviceWarnings = remember(refreshTick, configuredTiles, now) {
         try {
+            val nowWall = System.currentTimeMillis()
+            val elapsedRt = SystemClock.elapsedRealtime()
+            val procStartElapsed = try { android.os.Process.getStartElapsedRealtime() } catch (_: Throwable) { 0L }
             ElderHomeWarnings.serviceWarnings(
                 needsWeChatHelper = ElderHomeWarnings.needsWeChatHelper(configuredTiles),
                 accessibilityEnabledInSettings = WeChatCallLauncher.isAccessibilityEnabledInSettings(context),
                 accessibilityConnected = WeChatCallLauncher.isAccessibilityConnected(context),
                 remoteSmsOn = prefs.remoteSms,
                 notificationAccess = ElderRemoteSms.hasNotificationAccess(context),
+                inReconnectGrace = ElderHomeWarnings.isWithinReconnectGrace(
+                    msSinceBoot = elapsedRt,
+                    msSinceProcessStart = (elapsedRt - procStartElapsed).coerceAtLeast(0L),
+                    msSinceUpdate = if (lastUpdateAtMs > 0L) nowWall - lastUpdateAtMs else -1L,
+                ),
             )
         } catch (_: Throwable) {
             emptyList()

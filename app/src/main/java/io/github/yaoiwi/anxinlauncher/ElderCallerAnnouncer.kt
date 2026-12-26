@@ -101,16 +101,17 @@ class ElderCallerAnnounceReceiver : BroadcastReceiver() {
                     val pending = goAsync()
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                         try {
+                            // v0.15.1：挂断后 1 秒从服务实时窗口读取前台包名（服务未连时回退 3 秒内新鲜缓存）
                             val fg = WeChatCallAccessibilityService.instance?.recentForegroundPackage()
                             if (ElderCallReturn.shouldPullHomeForCallEnd(fg, app.packageName)) {
                                 val ok = ElderCallReturn.returnHome(app)
-                                ElderLog.log(app, "CALL", if (ok) "通话结束，已自动回到安心桌面" else "通话结束，自动回桌面被系统拦截")
+                                ElderLog.log(app, "CALL", (if (ok) "通话结束，已自动回到安心桌面" else "通话结束，自动回桌面被系统拦截") + "（前台=$fg）")
                             } else {
-                                ElderLog.log(app, "CALL", "通话结束，但用户已主动切到其他应用，不强行拉回")
+                                ElderLog.log(app, "CALL", "通话结束，但用户已主动切到其他应用（$fg），不强行拉回")
                             }
                         } catch (_: Throwable) {}
                         try { pending.finish() } catch (_: Throwable) {}
-                    }, 700L)
+                    }, 1_000L)
                 } catch (_: Throwable) {}
             }
             return

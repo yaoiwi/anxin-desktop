@@ -130,28 +130,72 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         try { hintView?.visibility = View.GONE } catch (_: Throwable) {}
     }
 
-    // —— v0.15.0：微信主动通话挂断后回桌面（只追踪本桌面发起且进入过呼叫页的通话；用户主动切走不拽回） ——
+    // —— v0.15.0/v0.15.1：微信通话挂断后回桌面（防误拉回：看不清/小窗/遮挡不累计；来电也支持） ——
     private val wxReturnTracker = ElderCallReturn.WxCallReturnTracker()
     @Volatile private var lastNonImeForegroundPkg: String? = null
+    @Volatile private var lastFgSampleWallMs: Long = 0L
     @Volatile private var lastFgPkgSampleAt: Long = 0L
+    @Volatile private var lastIncomingCheckAtMs: Long = 0L
 
-    /** 给系统电话挂断回桌面做防拽回判断：返回最近采样到的非输入法前台包名（未开启无障碍时返回 null） */
-    fun recentForegroundPackage(): String? = lastNonImeForegroundPkg
+    /**
+     * 给系统电话挂断回桌面做防拽回判断：优先实时读当前前台窗口（不受 packageNames=微信 事件过滤影响），
+     * 实时读不到才回退到 3 秒内的缓存值，避免用几分钟前的旧微信包名误判「用户还在微信里」。
+     */
+    fun recentForegroundPackage(): String? {
+        val nowWall = System.currentTimeMillis()
+        val live = try { liveForegroundPackage() } catch (_: Throwable) { null }
+        if (!live.isNullOrBlank()) {
+            lastNonImeForegroundPkg = live
+            lastFgSampleWallMs = nowWall
+            return live
+        }
+        val age = nowWall - lastFgSampleWallMs
+        return ElderCallReturn.resolveCallEndForeground(null, lastNonImeForegroundPkg, age)
+    }
+
+    /** 实时读取当前非输入法前台包名：先看活动窗口，再按窗口层级从高到低找可见应用窗口 */
+    @Suppress("DEPRECATION")
+    private fun liveForegroundPackage(): String? {
+        val activePkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
+        if (!activePkg.isNullOrBlank() && !isImePackage(activePkg)) return activePkg
+        val ws = try { windows } catch (_: Throwable) { null } ?: return null
+        val candidates = ws.filter { w ->
+            try { w.isActive || w.type == AccessibilityWindowInfo.TYPE_APPLICATION } catch (_: Throwable) { false }
+        }.sortedByDescending { w -> try { w.layer } catch (_: Throwable) { 0 } }
+        for (w in candidates) {
+            val root = try { w.root } catch (_: Throwable) { null } ?: continue
+            try {
+                val pkg = root.packageName?.toString()
+                if (!pkg.isNullOrBlank() && !isImePackage(pkg)) return pkg
+            } finally {
+                try { root.recycle() } catch (_: Throwable) {}
+            }
+        }
+        return null
+    }
 
     private val wxReturnWatcher = object : Runnable {
         override fun run() {
             if (!wxReturnTracker.active) return
             try {
-                val fg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
-                val neutral = fg == null || isImePackage(fg) || ElderCallReturn.isNeutralSystemOrPhonePkg(fg)
+                var fg = try { liveForegroundPackage() } catch (_: Throwable) { null }
+                val neutral = fg != null && (isImePackage(fg) || ElderCallReturn.isNeutralSystemOrPhonePkg(fg))
                 var inCall = false
-                if (fg == WeChatCallLauncher.PKG) {
+                var uiReadable = true
+                var isFloating = false
+                // 前台不在已知第三方应用（或前台仍是微信）时，读微信窗口确认通话状态
+                if (fg == WeChatCallLauncher.PKG || fg == null) {
                     val roots = try { findWeChatRoots() } catch (_: Throwable) { null }
                     if (!roots.isNullOrEmpty()) {
+                        if (fg == null) fg = WeChatCallLauncher.PKG
                         val texts = ArrayList<String>(128)
+                        var maxRootW = 0
                         for (r in roots) {
                             val nodes = ArrayList<AccessibilityNodeInfo>(128)
                             try {
+                                val rc = android.graphics.Rect()
+                                r.getBoundsInScreen(rc)
+                                if (rc.width() > maxRootW) maxRootW = rc.width()
                                 collectNodes(r, nodes, 0)
                                 for (n in nodes) {
                                     n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts.add(it) }
@@ -164,6 +208,9 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                             }
                         }
                         inCall = WeChatUiLogic.isInCall(texts)
+                        // 读不到任何文字说明节点树被临时遮挡/混淆，绝不能据此判定挂断
+                        uiReadable = texts.isNotEmpty()
+                        isFloating = ElderCallReturn.isFloatingWindowWidth(maxRootW, resources.displayMetrics.widthPixels)
                     }
                 }
                 val enabled = try { ElderPrefs(applicationContext).returnHomeAfterCall } catch (_: Throwable) { true }
@@ -176,6 +223,8 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                         inCall = inCall,
                         isNeutralWindow = neutral,
                         enabled = enabled,
+                        uiReadable = uiReadable,
+                        isFloatingWindow = isFloating,
                     )
                 ) {
                     ElderCallReturn.WxCallReturnTracker.Action.KEEP_WATCHING -> {
@@ -195,11 +244,54 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun startWxReturnWatch() {
+    private fun startWxReturnWatch(incoming: Boolean = false) {
         wxReturnTracker.markEnteredCall()
         handler.removeCallbacks(wxReturnWatcher)
         handler.postDelayed(wxReturnWatcher, WX_RETURN_TICK_MS)
-        ElderLog.log(applicationContext, "WX", "已进入本桌面发起的微信呼叫页，开始观察挂断回桌面")
+        ElderLog.log(
+            applicationContext, "WX",
+            if (incoming) "检测到微信通话进行中（来电/微信内发起），开始观察挂断回桌面"
+            else "已进入本桌面发起的微信呼叫页，开始观察挂断回桌面",
+        )
+    }
+
+    /**
+     * v0.15.1：被动发现微信已进入通话状态（子女来电手动接听、自动接听、或老人直接在微信里接听/拨打）。
+     * 仅在未跟踪、未执行主动拨号/扫码任务且开启「挂断回桌面」时检查；1.5 秒节流。
+     */
+    private fun maybeStartIncomingCallWatch(force: Boolean = false) {
+        if (wxReturnTracker.active || task != null || qrTask != null || probeActive) return
+        val enabled = try { ElderPrefs(applicationContext).returnHomeAfterCall } catch (_: Throwable) { false }
+        if (!enabled) return
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - lastIncomingCheckAtMs < 1_500L) return
+        lastIncomingCheckAtMs = now
+
+        val roots = try { findWeChatRoots() } catch (_: Throwable) { null } ?: return
+        val nodes = ArrayList<AccessibilityNodeInfo>(256)
+        try {
+            for (r in roots) {
+                if (nodes.size >= 400) break
+                collectNodes(r, nodes, 0)
+            }
+            val texts = ArrayList<String>(nodes.size * 2)
+            var hasHangup = false
+            for (n in nodes) {
+                n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts.add(it) }
+                n.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts.add(it) }
+                if (!hasHangup && hasClickableSelfOrParent(n) &&
+                    WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), WeChatUiLogic.HANGUP_BUTTON_LABELS)
+                ) {
+                    hasHangup = true
+                }
+            }
+            if (WeChatUiLogic.looksLikeActiveWeChatCall(texts, hasHangup)) {
+                startWxReturnWatch(incoming = true)
+            }
+        } finally {
+            @Suppress("DEPRECATION")
+            nodes.forEach { n -> try { n.recycle() } catch (_: Throwable) {} }
+        }
     }
 
     // —— v0.4.1 来电自动接听（默认关闭；设置里开启后由这里常驻观察微信前台界面） ——
@@ -255,6 +347,10 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
             val matchedName = texts.firstOrNull { t -> names.any { it == t.trim() } } ?: "家人"
             if (clickNodeOrParent(answer)) {
                 lastAnswerAt = SystemClock.uptimeMillis()
+                // v0.15.1：自动接听后 3 秒补查一次进入通话状态（窗口切换事件万一被节流错过时兜底）
+                handler.postDelayed({
+                    try { maybeStartIncomingCallWatch(force = true) } catch (_: Throwable) {}
+                }, 3_000L)
                 Toast.makeText(
                     applicationContext,
                     "已自动接听「$matchedName」的微信来电（仅限家人列表）",
@@ -337,15 +433,20 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // 步骤推进由 Handler 定时器驱动，避免窗口动画期间的事件风暴触发连点；
-        // 仅节流记录非输入法前台包名（供系统电话挂断时判断「用户是否主动切去别的 App」），不读内容。
+        // 仅节流记录非输入法前台包名（事件受 packageNames 限制，挂断判断另有实时窗口读取兜底）。
         val now = SystemClock.uptimeMillis()
         if (now - lastFgPkgSampleAt >= 400L) {
             lastFgPkgSampleAt = now
             try {
                 val pkg = rootInActiveWindow?.packageName?.toString()
-                if (!pkg.isNullOrBlank() && !isImePackage(pkg)) lastNonImeForegroundPkg = pkg
+                if (!pkg.isNullOrBlank() && !isImePackage(pkg)) {
+                    lastNonImeForegroundPkg = pkg
+                    lastFgSampleWallMs = System.currentTimeMillis()
+                }
             } catch (_: Throwable) {}
         }
+        // v0.15.1：微信窗口切换时顺带被动发现「已进入通话」（来电接听/微信内直拨），发现后才启动 1s 观察器
+        try { maybeStartIncomingCallWatch() } catch (_: Throwable) {}
     }
 
     fun startCall(name: String, mode: WeChatCallMode, fallbackName: String? = null) {

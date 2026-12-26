@@ -37,6 +37,8 @@ object ElderWeather {
         val updatedFromNetwork: Boolean,
         /** 给子女看的结果说明（设置页「立即刷新测试」展示用） */
         val message: String,
+        /** v0.15.1：本次尝试联网是否失败（区别于「30 分钟缓存内未重复联网」） */
+        val failed: Boolean = false,
     )
 
     suspend fun cityIndex(context: Context): ElderCityIndex = withContext(Dispatchers.IO) {
@@ -142,12 +144,14 @@ object ElderWeather {
                             reading = cached.copy(fromCache = true),
                             updatedFromNetwork = false,
                             message = "刷新失败：$failMsg；已沿用 ${timeText(cached.fetchedAtMs)} 的缓存天气，${delay / 60_000} 分钟后可自动重试",
+                            failed = true,
                         )
                     } else {
                         RefreshResult(
                             reading = null,
                             updatedFromNetwork = false,
                             message = "刷新失败：$failMsg（请确认本机 WiFi/流量能访问国外公共接口 api.open-meteo.com）",
+                            failed = true,
                         )
                     }
                 },

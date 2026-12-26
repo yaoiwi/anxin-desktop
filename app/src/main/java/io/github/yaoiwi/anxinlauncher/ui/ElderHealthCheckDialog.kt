@@ -134,12 +134,22 @@ internal fun ElderFamilyChecklistDialog(
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                "✓ ${item.title}",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.primary,
-                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "✓ ${item.title}",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.primary,
+                                )
+                                if (item.key == "accessibility" && item.detail.contains("重连")) {
+                                    Text(
+                                        item.detail,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

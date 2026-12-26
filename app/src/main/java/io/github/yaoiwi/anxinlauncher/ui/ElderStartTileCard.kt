@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -308,46 +310,68 @@ internal fun StartClockHeader(
     onOpenSettings: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
+    val fontScale = LocalDensity.current.fontScale
     val dateStr = java.text.SimpleDateFormat("M月d日 EEE", locale).format(java.util.Date(nowMillis))
     val lunarFull = rememberLunarText(nowMillis).orEmpty()
     val lunarShort = lunarFull.substringBefore(" · ") // 去掉「· 马年」后缀，防止日期行末尾被挤成省略号
     val dateLine = if (lunarShort.isBlank()) dateStr else "$dateStr · $lunarShort"
 
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+    val weatherColor = if (weather != null) {
+        when (ElderWeatherLogic.tempEmphasis(weather)) {
+            ElderWeatherLogic.TempEmphasis.HOT -> Color(0xFFC62828)
+            ElderWeatherLogic.TempEmphasis.COLD -> Color(0xFF1565C0)
+            ElderWeatherLogic.TempEmphasis.PRECIP -> Color(0xFF0277BD)
+            ElderWeatherLogic.TempEmphasis.NONE -> ElderInk
+        }
+    } else ElderInk
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        val availableWidthDp = maxWidth.value.toInt()
+        // v0.15.1：按容器真实可用宽度与系统字体缩放自动降时间字号、收窄天气块
+        val spec = remember(availableWidthDp, fontScale, weather != null) {
+            ElderStartScreenLogic.startHeaderSpec(availableWidthDp, fontScale, weather != null)
+        }
+        Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = java.text.SimpleDateFormat("HH:mm", locale).format(java.util.Date(nowMillis)),
-                fontSize = if (weather != null) 44.sp else 50.sp,
-                lineHeight = 56.sp,
+                fontSize = spec.timeSp.sp,
+                lineHeight = (spec.timeSp * 1.25f).sp,
                 fontWeight = FontWeight.Bold,
                 color = ElderInk,
                 maxLines = 1,
                 softWrap = false,
+                overflow = TextOverflow.Clip,
                 modifier = Modifier.weight(1f),
             )
             if (weather != null) {
                 Column(
                     horizontalAlignment = Alignment.End,
-                    modifier = Modifier.padding(end = 12.dp),
+                    modifier = Modifier
+                        .widthIn(max = spec.weatherMaxWidthDp.dp)
+                        .padding(end = 10.dp),
                 ) {
                     Text(
-                        text = ElderWeatherLogic.primaryLine(weather),
-                        fontSize = if (fontTier >= 2) 21.sp else 23.sp,
-                        lineHeight = 28.sp,
+                        text = if (spec.compactWeatherText) ElderWeatherLogic.compactPrimaryLine(weather) else ElderWeatherLogic.primaryLine(weather),
+                        fontSize = spec.weatherPrimarySp.sp,
+                        lineHeight = (spec.weatherPrimarySp * 1.25f).sp,
                         fontWeight = FontWeight.Bold,
-                        color = ElderInk,
+                        color = weatherColor,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = ElderWeatherLogic.rangeLine(weather),
-                        fontSize = 14.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = ElderSubInk,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                    if (!spec.hideWeatherRange) {
+                        Text(
+                            text = ElderWeatherLogic.rangeLine(weather),
+                            fontSize = spec.weatherRangeSp.sp,
+                            lineHeight = (spec.weatherRangeSp * 1.3f).sp,
+                            fontWeight = FontWeight.Medium,
+                            color = ElderSubInk,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
             HeaderSmallButton(text = "设置", onClick = onOpenSettings)
@@ -362,6 +386,7 @@ internal fun StartClockHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth(),
         )
+        }
     }
 }
 

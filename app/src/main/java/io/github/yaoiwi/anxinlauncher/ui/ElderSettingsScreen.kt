@@ -159,7 +159,9 @@ fun ElderSettingsScreen(
     var tileLabels by remember { mutableStateOf(initialSnap.labels) }
     var tileColors by remember { mutableStateOf(initialSnap.colors) }
     var directDial by remember { mutableStateOf(prefs.directDial) }
-    var wxHelperOn by remember { mutableStateOf(WeChatCallLauncher.isAccessibilityConnected(context)) }
+    // v0.15.1：wxHelperOn 表示「系统无障碍开关是否开着」；wxHelperConnected 表示「服务当前是否已连上」
+    var wxHelperOn by remember { mutableStateOf(WeChatCallLauncher.isAccessibilityEnabledInSettings(context)) }
+    var wxHelperConnected by remember { mutableStateOf(WeChatCallLauncher.isAccessibilityConnected(context)) }
     // v0.4.1：吃药提醒 + 微信来电自动接听（声明在 ON_RESUME 观察器之前供其刷新）
     val medsStore = remember { ElderMedsStore(context) }
     var medsCount by remember { mutableStateOf(medsStore.load().size) }
@@ -260,7 +262,8 @@ fun ElderSettingsScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                wxHelperOn = WeChatCallLauncher.isAccessibilityConnected(context)
+                wxHelperOn = WeChatCallLauncher.isAccessibilityEnabledInSettings(context)
+                wxHelperConnected = WeChatCallLauncher.isAccessibilityConnected(context)
                 directDial = prefs.directDial && context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED
                 wxAutoAnswer = prefs.wxAutoAnswer
                 medsCount = try { ElderMedsStore(context).load().size } catch (_: Throwable) { medsCount }
@@ -528,7 +531,10 @@ fun ElderSettingsScreen(
         },
         permissionTotal = permissionItems.size,
         keepAlive = ElderKeepAlive.status(context),
-        accessibilityOn = try { WeChatCallLauncher.isAccessibilityConnected(context) } catch (_: Throwable) { false },
+        accessibilityOn = try { WeChatCallLauncher.isAccessibilityEnabledInSettings(context) } catch (_: Throwable) { false },
+        accessibilityConnecting = try {
+            WeChatCallLauncher.isAccessibilityEnabledInSettings(context) && !WeChatCallLauncher.isAccessibilityConnected(context)
+        } catch (_: Throwable) { false },
         wechatInstalled = WeChatCallLauncher.isWeChatInstalled(context),
         wechatVersion = WeChatCallLauncher.weChatVersion(context),
         lastBackupAtMs = prefs.lastBackupAtMs,
@@ -1210,8 +1216,8 @@ fun ElderSettingsScreen(
                                 Spacer(Modifier.height(3.dp))
                                 Text(
                                     if (returnHomeAfterCall) {
-                                        val wxNote = if (wxHelperOn) "电话和本桌面发起的微信语音/视频挂断后" else "系统电话挂断后（微信通话回桌面还需开启下方微信通话助手）"
-                                        "已开启：从桌面拨出的${wxNote}自动回到桌面；若挂断前主动切去别的应用，不强行拉回"
+                                        val wxNote = if (wxHelperOn) "从桌面拨出的系统电话，以及本桌面发起或来电接通的微信语音/视频挂断后" else "从桌面拨出的系统电话挂断后（微信通话回桌面还需开启下方微信通话助手）"
+                                        "已开启：${wxNote}自动回到桌面；若挂断前主动切去别的应用，不强行拉回"
                                     } else "未开启：挂断后停在原应用，需要老人自己回到桌面",
                                     fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                                 )
@@ -1234,14 +1240,22 @@ fun ElderSettingsScreen(
                             else "还没有记录"
                         }
                         ActionRow(
-                            title = if (wxHelperOn) "微信通话助手：已开启" else "微信通话助手：未开启",
-                            summary = if (wxHelperOn) {
-                                "微信 $wxVersionText · 最近成功拨出：$wxLastSuccessText · 点这里去系统无障碍设置"
-                            } else {
-                                "微信语音/视频、收款码与扫一扫共用；若刚从旧版升级，请到系统无障碍把「安心桌面 · 微信通话助手」重新开启一次"
+                            title = when {
+                                !wxHelperOn -> "微信通话助手：未开启"
+                                wxHelperConnected -> "微信通话助手：已开启"
+                                else -> "微信通话助手：已开启（连接中）"
+                            },
+                            summary = when {
+                                !wxHelperOn ->
+                                    "微信语音/视频、收款码与扫一扫共用；点这里去系统无障碍开启「安心桌面 · 微信通话助手」"
+                                !wxHelperConnected ->
+                                    "系统开关还开着，服务正在自动重连（刚开机或刚更新后稍等片刻即可，无需反复开关）· 最近成功拨出：$wxLastSuccessText"
+                                else ->
+                                    "微信 $wxVersionText · 最近成功拨出：$wxLastSuccessText · 点这里去系统无障碍设置"
                             },
                             onClick = {
-                                wxHelperOn = WeChatCallLauncher.isAccessibilityConnected(context)
+                                wxHelperOn = WeChatCallLauncher.isAccessibilityEnabledInSettings(context)
+                                wxHelperConnected = WeChatCallLauncher.isAccessibilityConnected(context)
                                 WeChatCallLauncher.openAccessibilitySettings(context)
                             },
                         )
@@ -1255,7 +1269,8 @@ fun ElderSettingsScreen(
                             summary = "检查无障碍服务、微信版本与能否读取微信界面；只读不点按钮、不拨出，结束后自动返回并显示结果",
                             onClick = {
                                 val connected = try { WeChatCallLauncher.isAccessibilityConnected(context) } catch (_: Throwable) { false }
-                                wxHelperOn = connected
+                                wxHelperOn = try { WeChatCallLauncher.isAccessibilityEnabledInSettings(context) } catch (_: Throwable) { connected }
+                                wxHelperConnected = connected
                                 when {
                                     !connected -> showWxProbeNotReady = true
                                     !WeChatCallLauncher.isWeChatInstalled(context) -> toast(context, "还没有安装微信，请先安装微信")
@@ -1807,6 +1822,8 @@ fun ElderSettingsScreen(
                 },
                 onDismiss = {
                     showHealthCheck = false
+                    wxHelperOn = WeChatCallLauncher.isAccessibilityEnabledInSettings(context)
+                    wxHelperConnected = WeChatCallLauncher.isAccessibilityConnected(context)
                     keepAliveStatus = ElderKeepAlive.status(context)
                     weatherTick = weatherTick + 1
                 },
@@ -2046,6 +2063,7 @@ fun ElderSettingsScreen(
     // v0.9.0：自检相关弹窗抽到 ElderSettingsProbeDialogs.kt，本页只保留状态与触发
     if (showWxProbeNotReady) {
         WxProbeNotReadyDialog(
+            switchAlreadyOn = wxHelperOn,
             onDismiss = { showWxProbeNotReady = false },
             onOpenSettings = {
                 showWxProbeNotReady = false

@@ -183,6 +183,22 @@ object WeChatUiLogic {
         return false
     }
 
+    /** v0.15.1：通话挂断键精确标签（只认可点击控件的精确文案，避免聊天记录里提到「挂断」被误判） */
+    val HANGUP_BUTTON_LABELS = listOf("挂断", "结束通话", "挂断电话")
+
+    private val CALL_DURATION_REGEX = Regex("""^\d{1,3}:\d{2}$""")
+
+    /**
+     * v0.15.1：被动识别「微信正在通话中」（用于子女来电/老人直接在微信里接的通话挂断回桌面）。
+     * 必须同时有「可点击的挂断控件」和（计时文本 mm:ss 或呼叫/通话特征词），
+     * 防止普通聊天页消息里带「挂断」二字触发追踪；来电响铃页（接听/拒绝，无挂断键）不会进入。
+     */
+    fun looksLikeActiveWeChatCall(texts: Collection<String>, hasHangupButton: Boolean): Boolean {
+        if (!hasHangupButton) return false
+        val hasTimer = texts.any { CALL_DURATION_REGEX.matches(it.trim()) }
+        return hasTimer || isInCall(texts)
+    }
+
     // ===== v0.7.4：参考开源项目（奶奶的家 / MoreTalk）补充的安全匹配 =====
 
     /** 微信搜索结果页「联系人」分区标题（优先可点） */

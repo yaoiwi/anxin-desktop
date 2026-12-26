@@ -61,6 +61,8 @@ internal fun ElderWeatherSettingsDialog(
     var index by remember { mutableStateOf<ElderCityIndex?>(null) }
     var results by remember { mutableStateOf<List<ElderCityIndex.Entry>>(emptyList()) }
     var testing by remember { mutableStateOf(false) }
+    var lastAttemptFailed by remember { mutableStateOf(prefs.weatherLastStatus.startsWith("失败")) }
+    var cachedSnapshot by remember { mutableStateOf(ElderWeather.cachedReading(context)) }
     var statusMsg by remember {
         mutableStateOf(
             prefs.weatherLastStatus.ifBlank { "尚未刷新过天气。选择城市后会自动测试一次联网刷新。" }
@@ -91,6 +93,8 @@ internal fun ElderWeatherSettingsDialog(
         scope.launch {
             val r = ElderWeather.refresh(context, force = true)
             statusMsg = r.message
+            lastAttemptFailed = r.failed
+            cachedSnapshot = ElderWeather.cachedReading(context) ?: r.reading
             testing = false
             onChanged()
         }
@@ -151,6 +155,18 @@ internal fun ElderWeatherSettingsDialog(
                 )
             }
             Spacer(Modifier.height(8.dp))
+            // v0.15.1：固定「上次成功更新时间」行，便于区分新数据与旧缓存（不受上方本次测试结果文案影响）
+            Text(
+                text = ElderWeatherLogic.updateStatusLine(
+                    fetchedAtMs = cachedSnapshot?.fetchedAtMs ?: 0L,
+                    lastAttemptFailed = lastAttemptFailed,
+                    nowMs = System.currentTimeMillis(),
+                ),
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                color = if (lastAttemptFailed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = if (testing) "正在联网刷新…" else statusMsg,
                 fontSize = 13.sp,
@@ -168,6 +184,8 @@ internal fun ElderWeatherSettingsDialog(
                     scope.launch {
                         val r = ElderWeather.refresh(context, force = true)
                         statusMsg = r.message
+                        lastAttemptFailed = r.failed
+                        cachedSnapshot = ElderWeather.cachedReading(context) ?: r.reading
                         testing = false
                         onChanged()
                     }
@@ -186,7 +204,7 @@ internal fun ElderWeatherSettingsDialog(
             Spacer(Modifier.height(8.dp))
 
             LazyColumn(
-                modifier = Modifier.heightIn(max = 210.dp),
+                modifier = Modifier.heightIn(max = 192.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (query.isBlank()) {

@@ -22,6 +22,8 @@ object ElderHealthCheck {
         val pinEnabled: Boolean,
         val wizardDone: Boolean,
         val nowMs: Long,
+        /** v0.15.1：系统无障碍开关开着、但服务正在重连（与「开关未开启」分开，后者才算缺项） */
+        val accessibilityConnecting: Boolean = false,
     )
 
     data class Item(
@@ -86,14 +88,14 @@ object ElderHealthCheck {
             state = if (keepOk) State.OK else State.WARN,
         )
 
-        // 3. 微信通话助手（无障碍）
+        // 3. 微信通话助手（无障碍）：开关是否开启看系统设置；已开启但暂未连上不算缺项
         items += Item(
             key = "accessibility",
             title = "微信通话助手",
-            detail = if (input.accessibilityOn) {
-                "已开启：微信语音/视频、收款码、扫一扫可用"
-            } else {
-                "未开启：微信语音/视频、收款码、扫一扫需要它；不常用微信可忽略"
+            detail = when {
+                !input.accessibilityOn -> "未开启：微信语音/视频、收款码、扫一扫需要它；不常用微信可忽略"
+                input.accessibilityConnecting -> "系统开关已开启，服务正在连接/重连（刚开机或更新后稍等片刻会自动恢复）"
+                else -> "已开启：微信语音/视频、收款码、扫一扫可用"
             },
             state = if (input.accessibilityOn) State.OK else State.WARN,
         )

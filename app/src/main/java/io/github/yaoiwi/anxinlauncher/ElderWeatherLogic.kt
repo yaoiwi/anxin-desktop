@@ -157,6 +157,47 @@ object ElderWeatherLogic {
     /** 首页主行文案：如「2° 晴」 */
     fun primaryLine(r: WeatherReading): String = "${r.tempC}° ${r.text}"
 
+    /** v0.15.1：紧凑主行（无空格，窄屏/特大字体防挤压）：如「2°晴」 */
+    fun compactPrimaryLine(r: WeatherReading): String = "${r.tempC}°${r.text}"
+
     /** 首页副行文案（最低 ~ 最高温）：如「-7° ~ 0°」 */
     fun rangeLine(r: WeatherReading): String = "${r.lowC}° ~ ${r.highC}°"
+
+    /** v0.15.1：首页温度醒目色分类（不可点、不播报前提下的视觉提示） */
+    enum class TempEmphasis { NONE, HOT, COLD, PRECIP }
+
+    const val HOT_THRESHOLD_C = 35
+    const val COLD_THRESHOLD_C = 0
+
+    fun isPrecipCode(code: Int): Boolean = code in 51..99
+
+    /** 高温优先，其次低温，再其次雨雪天气；普通晴/多云/阴不变色 */
+    fun tempEmphasis(r: WeatherReading): TempEmphasis = when {
+        r.tempC >= HOT_THRESHOLD_C -> TempEmphasis.HOT
+        r.tempC <= COLD_THRESHOLD_C -> TempEmphasis.COLD
+        isPrecipCode(r.code) -> TempEmphasis.PRECIP
+        else -> TempEmphasis.NONE
+    }
+
+    /** v0.15.1：天气设置弹窗「上次更新」状态行文案（纯函数便于单测） */
+    fun updateStatusLine(fetchedAtMs: Long, lastAttemptFailed: Boolean, nowMs: Long): String {
+        if (fetchedAtMs <= 0L) return "还没有成功更新过天气 · 来源 Open-Meteo（需联网）"
+        val fmt = java.text.SimpleDateFormat(
+            if (isSameDay(fetchedAtMs, nowMs)) "'今天' HH:mm" else "M月d日 HH:mm",
+            Locale.getDefault(),
+        )
+        val timePart = fmt.format(java.util.Date(fetchedAtMs))
+        return if (lastAttemptFailed) {
+            "上次更新：$timePart · 最近刷新失败，显示缓存"
+        } else {
+            "上次更新：$timePart · 来源 Open-Meteo"
+        }
+    }
+
+    private fun isSameDay(a: Long, b: Long): Boolean {
+        val ca = java.util.Calendar.getInstance().apply { timeInMillis = a }
+        val cb = java.util.Calendar.getInstance().apply { timeInMillis = b }
+        return ca.get(java.util.Calendar.YEAR) == cb.get(java.util.Calendar.YEAR) &&
+            ca.get(java.util.Calendar.DAY_OF_YEAR) == cb.get(java.util.Calendar.DAY_OF_YEAR)
+    }
 }
