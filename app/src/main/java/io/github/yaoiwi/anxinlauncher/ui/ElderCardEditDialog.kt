@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,6 +42,7 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.yaoiwi.anxinlauncher.ElderDualAppLogic
 import io.github.yaoiwi.anxinlauncher.ElderFamilyStore
 import io.github.yaoiwi.anxinlauncher.ElderGuard
+import io.github.yaoiwi.anxinlauncher.ElderLog
 import io.github.yaoiwi.anxinlauncher.ElderPrefs
 import io.github.yaoiwi.anxinlauncher.ElderQrLauncher
 import io.github.yaoiwi.anxinlauncher.ElderTorch
@@ -121,7 +123,7 @@ internal fun ElderCardEditDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    var mode by remember { mutableStateOf(0) } // 0 主菜单 1 改名/改号 2 更换目标
+    var mode by remember { mutableIntStateOf(0) } // 0 主菜单 1 改名/改号 2 更换目标
     var draftLabel by remember { mutableStateOf("") }
     var draftPhone by remember { mutableStateOf("") }
     var draftQuery by remember { mutableStateOf("") }
@@ -240,6 +242,7 @@ internal fun ElderCardEditDialog(
                             val labels = dualOptionLabels(label, dualTargets)
                             val matchedIndex = ElderDualAppLogic.pickTargetIndex(
                                 choiceVal,
+                                dualTargets.map { it.userId },
                                 dualTargets.map { it.userSerial },
                                 dualTargets.map { it.className },
                             )
@@ -266,6 +269,7 @@ internal fun ElderCardEditDialog(
                                     onClick = {
                                         dualPrefs.setDualChoice(tileKey, null)
                                         choiceVal = null
+                                        ElderLog.log(context, "AnxDualApp", "edit clear default pkg=$tileKey")
                                     },
                                 )
                             }
@@ -277,9 +281,10 @@ internal fun ElderCardEditDialog(
                                     onSelect = { target ->
                                         dualPrefs.setDualChoice(
                                             tileKey,
-                                            ElderDualAppLogic.SavedChoice(target.userSerial, target.className),
+                                            ElderDualAppLogic.SavedChoice(target.userId.toLong(), target.className),
                                         )
                                         choiceVal = dualPrefs.getDualChoiceValue(tileKey)
+                                        ElderLog.log(context, "AnxDualApp", "edit pick pkg=$tileKey userId=${target.userId} serial=${target.userSerial} cls=${target.className} saved=$choiceVal")
                                         showChooser = false
                                         android.widget.Toast.makeText(
                                             context,
@@ -296,7 +301,7 @@ internal fun ElderCardEditDialog(
                     val onSpanChange = onSpanSizeChange
                     if (onSpanChange != null) {
                         item {
-                            var currentSpan by remember(tileKey, spanSize) { mutableStateOf(spanSize) }
+                            var currentSpan by remember(tileKey, spanSize) { mutableIntStateOf(spanSize) }
                             Spacer(Modifier.height(12.dp))
                             Text("磁贴大小（Windows 开始屏幕主题）", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(4.dp))

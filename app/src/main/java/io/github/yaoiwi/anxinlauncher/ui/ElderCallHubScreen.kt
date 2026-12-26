@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -259,14 +260,14 @@ internal fun CallHubOverlay(
 
     var tab by remember(initialTab) { mutableStateOf(initialTab) }
     var hasPermission by remember { mutableStateOf(ElderDeviceContacts.hasPermission(context)) }
-    var refreshKey by remember { mutableStateOf(0) }
+    var refreshKey by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf("") }
     var allPeople by remember { mutableStateOf<List<ElderCallPerson>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var pins by remember { mutableStateOf(pinStore.load()) }
     var detailPerson by remember { mutableStateOf<ElderCallPerson?>(null) }
-    var familyTick by remember { mutableStateOf(0) }
+    var familyTick by remember { mutableIntStateOf(0) }
     var addingFamily by remember { mutableStateOf(false) }
     var showFamilyPin by remember { mutableStateOf(false) }
     var pendingFamilyPerson by remember { mutableStateOf<ElderCallPerson?>(null) }

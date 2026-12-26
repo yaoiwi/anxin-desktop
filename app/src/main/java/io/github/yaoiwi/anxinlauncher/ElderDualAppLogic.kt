@@ -64,11 +64,19 @@ object ElderDualAppLogic {
         return encodeMap(next)
     }
 
-    /** 已保存的默认目标是否仍然有效（对应分身还在、类名一致） */
-    fun matchesChoice(valueRaw: String?, userSerial: Long, className: String): Boolean {
+    /**
+     * 已保存的默认目标是否仍然有效（对应分身还在、类名一致）。
+     * v0.15.30：优先按稳定 userId 匹配；兼容按旧 userSerial 保存的数据。
+     */
+    fun matchesChoice(valueRaw: String?, userId: Int, userSerial: Long, className: String): Boolean {
         val c = parseChoiceValue(valueRaw) ?: return false
-        return c.userSerial == userSerial && c.className == className
+        if (c.className != className) return false
+        return (userId >= 0 && c.userSerial == userId.toLong()) || c.userSerial == userSerial
     }
+
+    /** 旧签名（仅按 serial），供兼容与单测使用 */
+    fun matchesChoice(valueRaw: String?, userSerial: Long, className: String): Boolean =
+        matchesChoice(valueRaw, -1, userSerial, className)
 
     /** 是否需要在首次点击时询问：有 ≥2 个不同用户空间的目标，且当前没有命中的有效默认 */
     fun shouldAskFirstTime(targetCount: Int, hasValidSavedDefault: Boolean): Boolean =
@@ -82,16 +90,28 @@ object ElderDualAppLogic {
     }
 
     /**
-     * v0.15.17：按已保存的选择挑出要打开的目标下标；返回 -1 表示没有可直达的默认（需要重新询问）。
-     * 顺序：先精确 (userSerial, className) 匹配；miss 且确实保存过时，退而按 className 匹配，
-     * 但只在唯一命中时才直达（同类名多个空间时无法区分，宁可再问一次也不开错账号）。
+     * v0.15.30：按已保存的选择挑出要打开的目标下标；返回 -1 表示没有可直达的默认（需要重新询问）。
+     * 匹配顺序：稳定 userId 精确命中 → 旧 userSerial 精确命中 → 仅当 className 唯一时兜底。
+     * 双开主/分身通常类名相同，serial 又可能为 -1/变动；以 userId（0 / 999 / 10）为主键才能
+     * 真正记住「选的是哪一个账号」，而旧数据仍靠 serial 兼容。
      */
-    fun pickTargetIndex(savedVal: String?, userSerials: List<Long>, classNames: List<String>): Int {
+    fun pickTargetIndex(
+        savedVal: String?,
+        userIds: List<Int>,
+        userSerials: List<Long>,
+        classNames: List<String>,
+    ): Int {
         if (savedVal.isNullOrBlank()) return -1
         val saved = parseChoiceValue(savedVal) ?: return -1
-        val exact = userSerials.indexOfFirst { it == saved.userSerial }
-        if (exact >= 0 && classNames.getOrNull(exact) == saved.className) return exact
+        val byUserId = userIds.indexOfFirst { it >= 0 && it.toLong() == saved.userSerial }
+        if (byUserId >= 0 && classNames.getOrNull(byUserId) == saved.className) return byUserId
+        val bySerial = userSerials.indexOfFirst { it == saved.userSerial }
+        if (bySerial >= 0 && classNames.getOrNull(bySerial) == saved.className) return bySerial
         val byClass = classNames.withIndex().filter { it.value == saved.className }
         return if (byClass.size == 1) byClass[0].index else -1
     }
+
+    /** 旧签名（仅按 serial），供兼容与单测使用 */
+    fun pickTargetIndex(savedVal: String?, userSerials: List<Long>, classNames: List<String>): Int =
+        pickTargetIndex(savedVal, List(userSerials.size) { -1 }, userSerials, classNames)
 }

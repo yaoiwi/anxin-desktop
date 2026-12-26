@@ -29,6 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -165,10 +167,10 @@ fun ElderSettingsScreen(
     var wxHelperConnected by remember { mutableStateOf(WeChatCallLauncher.isAccessibilityConnected(context)) }
     // v0.4.1：吃药提醒 + 微信来电自动接听（声明在 ON_RESUME 观察器之前供其刷新）
     val medsStore = remember { ElderMedsStore(context) }
-    var medsCount by remember { mutableStateOf(medsStore.load().size) }
+    var medsCount by remember { mutableIntStateOf(medsStore.load().size) }
     var wxAutoAnswer by remember { mutableStateOf(prefs.wxAutoAnswer) }
     // v0.8.0：微信通话助手状态（最近成功拨出时间）、自检弹窗与整点报时（声明在 ON_RESUME 观察器之前）
-    var wxLastSuccessAt by remember { mutableStateOf(prefs.wxLastSuccessAtMs) }
+    var wxLastSuccessAt by remember { mutableLongStateOf(prefs.wxLastSuccessAtMs) }
     var showWxProbeConfirm by remember { mutableStateOf(false) }
     var showWxProbeNotReady by remember { mutableStateOf(false) }
     // 初始也检查一次未展示的自检结果（覆盖设置页被重建后首次进入的情况）
@@ -191,7 +193,7 @@ fun ElderSettingsScreen(
     var showHealthCheck by remember { mutableStateOf(false) }
     var familyChecklist by remember { mutableStateOf<io.github.yaoiwi.anxinlauncher.FamilyChecklist?>(null) }
     var showWeatherSettings by remember { mutableStateOf(false) }
-    var weatherTick by remember { mutableStateOf(0) }
+    var weatherTick by remember { mutableIntStateOf(0) }
     var repeatUnconfirmed by remember { mutableStateOf(prefs.repeatUnconfirmed) }
     // v0.12.0：提醒语音 / 夜间勿扰 / 挂断回桌面 / 短信报平安
     var speakReminders by remember { mutableStateOf(prefs.speakReminders) }
@@ -200,10 +202,10 @@ fun ElderSettingsScreen(
     var remoteSms by remember { mutableStateOf(prefs.remoteSms) }
     var notificationAccess by remember { mutableStateOf(ElderRemoteSms.hasNotificationAccess(context)) }
     var showRemoteSms by remember { mutableStateOf(false) }
-    var lastBackupAt by remember { mutableStateOf(prefs.lastBackupAtMs) }
+    var lastBackupAt by remember { mutableLongStateOf(prefs.lastBackupAtMs) }
     // v0.13.0：锁定桌面布局 / 设置页搜索 / 备份口令加密
     var lockLayout by remember { mutableStateOf(prefs.lockHomeLayout) }
-    var tileSizeMode by remember { mutableStateOf(prefs.tileSizeMode) }
+    var tileSizeMode by remember { mutableIntStateOf(prefs.tileSizeMode) }
     var liveTileRotate by remember { mutableStateOf(prefs.liveTileRotate) }
     var settingsQuery by remember { mutableStateOf("") }
     var showExportDialog by remember { mutableStateOf(false) }
@@ -213,11 +215,11 @@ fun ElderSettingsScreen(
     var pinHintSaved by remember { mutableStateOf(prefs.pinHint) }
     // v0.5.0：未接来电/SOS 自动短信/通用提醒/首次向导（v0.7.0 起移除语音交互）
     val remindersStore = remember { ElderRemindersStore(context) }
-    var remindersCount by remember { mutableStateOf(remindersStore.load().size) }
+    var remindersCount by remember { mutableIntStateOf(remindersStore.load().size) }
     var sosAutoSms by remember { mutableStateOf(prefs.sosAutoSms) }
     var sosRecipientIds by remember { mutableStateOf(prefs.sosRecipientIds) }
     var showSosRecipients by remember { mutableStateOf(false) }
-    var sosRecipientsTick by remember { mutableStateOf(0) }
+    var sosRecipientsTick by remember { mutableIntStateOf(0) }
     var showReminders by remember { mutableStateOf(false) }
     // v0.10.0：从长辈桌面「首次提醒」直达权限 / 保活（未完成向导时直接跳到对应步骤）
     val requestedPanel = initialPanel
@@ -232,7 +234,7 @@ fun ElderSettingsScreen(
         mutableStateOf(prefs.setupWizardDone && requestedPanel == ElderGuard.PANEL_KEEPALIVE)
     }
     // v0.5.4：首次使用权限引导（集中申请 + 设置页随时补开）
-    var permissionVersion by remember { mutableStateOf(0) }
+    var permissionVersion by remember { mutableIntStateOf(0) }
     val permissionItems = remember { ElderPermissions.itemsFor(Build.VERSION.SDK_INT) }
     val permissionStatus = remember(permissionVersion) {
         permissionItems.associate { it.permission to (
@@ -427,9 +429,9 @@ fun ElderSettingsScreen(
         )
     }
     val familyStore = remember { ElderFamilyStore(context) }
-    var familyCount by remember { mutableStateOf(familyStore.load().size) }
-    var fontTier by remember { mutableStateOf(prefs.fontTier) }
-    var homeStyle by remember { mutableStateOf(prefs.homeStyle) }
+    var familyCount by remember { mutableIntStateOf(familyStore.load().size) }
+    var fontTier by remember { mutableIntStateOf(prefs.fontTier) }
+    var homeStyle by remember { mutableIntStateOf(prefs.homeStyle) }
     var showFamily by remember { mutableStateOf(false) }
     // v0.4.0：紧急信息卡 + 备份导入导出
     val infoCardStore = remember { ElderInfoCardStore(context) }

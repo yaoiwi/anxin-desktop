@@ -54,6 +54,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -251,7 +253,7 @@ fun ElderHomeScreen(
     var wxGuide by remember { mutableStateOf<Pair<String, WeChatCallMode>?>(null) }
     // v0.15.3：求助页自动短信状态（初始 + 基带回执异步更新）与微信自动拨号失败常驻提示
     var sosSmsStatus by remember { mutableStateOf<ElderSosSms.SosSmsStatus?>(null) }
-    var wxFailNoticeAt by remember { mutableStateOf(0L) }
+    var wxFailNoticeAt by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -774,7 +776,7 @@ private fun HomeContent(
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // v0.4.3 / v0.5.0 三套磁贴主题：Windows 磁贴 / 简约卡片 / 大字单列
     val style = ElderHomeStyle.clamp(homeStyle)
     val wpStyle = style == ElderHomeStyle.WINDOWS
@@ -809,9 +811,9 @@ private fun HomeContent(
     val remindersAll = remember(refreshTick) { ElderRemindersStore(context).load() }
     val prefs = remember { ElderPrefs(context) }
     // v0.12.0：首页低电量提醒（≤20% 红条 + 语音播报一次，≤10% 再提醒一次）
-    var batteryLevel by remember { mutableStateOf(-1) }
+    var batteryLevel by remember { mutableIntStateOf(-1) }
     var batteryCharging by remember { mutableStateOf(false) }
-    var batteryTier by remember { mutableStateOf(0) }
+    var batteryTier by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) {
         val app = context.applicationContext
         val receiver = object : BroadcastReceiver() {
@@ -847,7 +849,7 @@ private fun HomeContent(
     }
     // v0.13.0：回桌面时检查助手是否掉线：无障碍（仅当桌面有微信/扫码卡片且系统里确实开启过）、
     // 短信看护的通知使用权；掉线才提示，点一下直达对应系统设置
-    var stateTick by remember { mutableStateOf(0) }
+    var stateTick by remember { mutableIntStateOf(0) }
     var showMissedDialog by remember { mutableStateOf(false) }
     var showTodayDialog by remember { mutableStateOf(false) }
     val todayKey = ElderMissedReminders.todayKey(now)
@@ -981,15 +983,17 @@ private fun HomeContent(
             val targets = try { queryPackageLaunchTargets(context, pkg) } catch (_: Throwable) { emptyList() }
             if (targets.size >= 2) {
                 val savedVal = try { prefs.getDualChoiceValue(pkg) } catch (_: Throwable) { null }
-                android.util.Log.d("AnxDualApp", "open pkg=$pkg saved=${savedVal != null} targets=${targets.size} " +
-                    targets.joinToString(";") { "serial=${it.userSerial} cls=${it.className}" })
+                ElderLog.log(context, "AnxDualApp", "open pkg=$pkg saved=$savedVal targets=${targets.size} " +
+                    targets.joinToString(";") { "userId=${it.userId}/serial=${it.userSerial}/cls=${it.className}" })
                 val chosen = targets.getOrNull(
                     ElderDualAppLogic.pickTargetIndex(
                         savedVal,
+                        targets.map { it.userId },
                         targets.map { it.userSerial },
                         targets.map { it.className },
                     ),
                 )
+                ElderLog.log(context, "AnxDualApp", "pick pkg=$pkg index=${chosen?.let { targets.indexOf(it) } ?: -1}")
                 if (chosen != null) {
                     if (!launchPackageTarget(context, chosen)) {
                         toast(context, "默认的那个暂时打不开，可长按卡片编辑重选默认")
@@ -1012,16 +1016,17 @@ private fun HomeContent(
                 val saved = try {
                     prefs.setDualChoice(
                         promptData.first,
-                        ElderDualAppLogic.SavedChoice(target.userSerial, target.className),
+                        ElderDualAppLogic.SavedChoice(target.userId.toLong(), target.className),
                     )
                     true
                 } catch (t: Throwable) {
-                    android.util.Log.w("AnxDualApp", "save dual choice failed pkg=${promptData.first}", t)
+                    ElderLog.log(context, "AnxDualApp", "save dual choice failed pkg=${promptData.first}: ${t.javaClass.simpleName} ${t.message}")
                     false
                 }
-                android.util.Log.d(
+                ElderLog.log(
+                    context,
                     "AnxDualApp",
-                    "picked pkg=${promptData.first} serial=${target.userSerial} cls=${target.className} saved=$saved",
+                    "picked pkg=${promptData.first} userId=${target.userId} serial=${target.userSerial} cls=${target.className} saved=$saved",
                 )
                 dualPrompt = null
                 if (!launchPackageTarget(context, target)) {

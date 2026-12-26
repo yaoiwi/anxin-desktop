@@ -57,7 +57,7 @@ internal fun DualAppChooserDialog(
             )
             Spacer(Modifier.height(14.dp))
             targets.forEachIndexed { index, t ->
-                val selected = ElderDualAppLogic.matchesChoice(currentChoiceValue, t.userSerial, t.className)
+                val selected = ElderDualAppLogic.matchesChoice(currentChoiceValue, t.userId, t.userSerial, t.className)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

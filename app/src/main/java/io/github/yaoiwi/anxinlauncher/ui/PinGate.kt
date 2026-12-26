@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -74,7 +75,7 @@ fun PinGate(content: @Composable () -> Unit) {
             hint = "密码错误次数过多，请稍后再试"
         }
     }
-    var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
+    var nowTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(failState.lockUntilMs) {
         if (failState.lockUntilMs > 0L) {
             while (System.currentTimeMillis() < failState.lockUntilMs) {
@@ -248,7 +249,7 @@ internal fun ElderPinVerifyDialog(
     var savedHint by remember { mutableStateOf(prefs.pinHint) }
     var showPinHint by remember { mutableStateOf(false) }
     var failState by remember { mutableStateOf(ElderGuard.PinFailState(0, 0L)) }
-    var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
+    var nowTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(Unit) {
         val remain = prefs.lockoutRemainingMs()

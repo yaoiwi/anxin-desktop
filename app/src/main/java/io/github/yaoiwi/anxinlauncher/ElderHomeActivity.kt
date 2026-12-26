@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import io.github.yaoiwi.anxinlauncher.ui.ElderHomeScreen
 import io.github.yaoiwi.anxinlauncher.ui.enableElderEdgeToEdge
@@ -20,14 +21,14 @@ class ElderHomeActivity : ComponentActivity() {
     private val tiles = mutableStateOf<List<String>>(ElderGuard.DEFAULT_TILES)
     private val tileLabels = mutableStateOf<Map<String, String>>(emptyMap())
     private val tileColors = mutableStateOf<Map<String, Int>>(emptyMap())
-    private val fontTier = mutableStateOf(0)
+    private val fontTier = mutableIntStateOf(0)
     /** v0.11.0：深色模式设置（system 跟随系统 / light 浅色 / dark 深色） */
     private val darkThemeMode = mutableStateOf(ElderGuard.DARK_MODE_SYSTEM)
     /** v0.4.3：磁贴主题（0 简约卡片 / 1 Windows 磁贴），子女设置切换后回到桌面即生效 */
-    private val homeStyle = mutableStateOf(ElderGuard.DEFAULT_HOME_STYLE)
+    private val homeStyle = mutableIntStateOf(ElderGuard.DEFAULT_HOME_STYLE)
 
     /** 每次回到桌面或编辑卡片后自增，让界面重新查询可启动应用 */
-    private val refreshTick = mutableStateOf(0)
+    private val refreshTick = mutableIntStateOf(0)
 
     /** v0.13.0：上次崩溃的待提示文案（只消费一次，点开查看日志后清除） */
     private val crashNotice = mutableStateOf<String?>(null)
@@ -46,10 +47,10 @@ class ElderHomeActivity : ComponentActivity() {
                 configuredTiles = tiles.value,
                 tileLabels = tileLabels.value,
                 tileColors = tileColors.value,
-                fontTier = fontTier.value,
+                fontTier = fontTier.intValue,
                 darkMode = ElderGuard.isDarkTheme(darkThemeMode.value, systemDark),
-                homeStyle = homeStyle.value,
-                refreshTick = refreshTick.value,
+                homeStyle = homeStyle.intValue,
+                refreshTick = refreshTick.intValue,
                 onRefreshTiles = { reload() },
                 crashNotice = crashNotice.value,
                 onCrashNoticeDismiss = { crashNotice.value = null },
@@ -81,9 +82,9 @@ class ElderHomeActivity : ComponentActivity() {
         tileLabels.value = snapshot.labels
         tileColors.value = snapshot.colors
         val prefs = ElderPrefs(this)
-        fontTier.value = prefs.fontTier
+        fontTier.intValue = prefs.fontTier
         darkThemeMode.value = prefs.darkThemeMode
-        homeStyle.value = prefs.homeStyle
-        refreshTick.value += 1
+        homeStyle.intValue = prefs.homeStyle
+        refreshTick.intValue += 1
     }
 }

@@ -66,7 +66,10 @@ object ElderSpeech {
                             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                                 override fun onStart(utteranceId: String?) {}
                                 override fun onDone(utteranceId: String?) {}
-                                override fun onError(utteranceId: String?) {
+                                @Deprecated("Use onError(String?, Int)")
+                                override fun onError(utteranceId: String?) = onError(utteranceId, 0)
+
+                                override fun onError(utteranceId: String?, errorCode: Int) {
                                     val cb = pendingFailure
                                     resetEngine()
                                     cb?.invoke(volumeHint(app) ?: "语音引擎播放失败，$ENGINE_HINT")

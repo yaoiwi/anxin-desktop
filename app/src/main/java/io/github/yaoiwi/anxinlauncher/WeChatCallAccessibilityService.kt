@@ -1159,7 +1159,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                 return
             }
             if (now - t.leftWeChatSince > LEAVE_CANCEL_MS) {
-                finish("已离开微信，自动拨打已取消（当前前台：${activePkg ?: "未知"}）")
+                finish("已离开微信，自动拨打已取消（当前前台：$activePkg）")
             }
             return
         }
