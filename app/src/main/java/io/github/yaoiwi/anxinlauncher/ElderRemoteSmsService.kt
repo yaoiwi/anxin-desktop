@@ -45,9 +45,13 @@ class ElderRemoteSmsService : NotificationListenerService() {
 
         val now = System.currentTimeMillis()
         val dedupe = "${sbn.key.orEmpty()}|${parsed.body}"
-        if (dedupe == lastKey && now - lastAt < 20_000L) return
-        lastKey = dedupe
-        lastAt = now
+        // v0.15.20 修复：旧实现只记最后一条，两位家人 20 秒内先后发指令时第二条会被吞。
+        // 改为保留最近 8 条（key, at），同 key 且 20 秒内才视为重复。
+        recentKeys.removeAll { now - it.second >= 20_000L }
+        val duplicate = recentKeys.any { it.first == dedupe }
+        if (duplicate) return
+        recentKeys.add(dedupe to now)
+        if (recentKeys.size > 8) recentKeys.removeAt(0)
 
         when (cmd) {
             ElderRemoteSms.Command.STATUS -> handleStatus(app, hit, parsed.sender.ifBlank { title.orEmpty() })
@@ -88,7 +92,7 @@ class ElderRemoteSmsService : NotificationListenerService() {
     }
 
     private companion object {
-        @Volatile private var lastKey: String = ""
-        @Volatile private var lastAt: Long = 0L
+        /** 最近处理的 (去重键, 时间)：20 秒内同键视为系统重复投递 */
+        @Volatile private var recentKeys: MutableList<Pair<String, Long>> = mutableListOf()
     }
 }

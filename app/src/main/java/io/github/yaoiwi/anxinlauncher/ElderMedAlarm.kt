@@ -227,10 +227,26 @@ class ElderMedAlarmReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        /** 计算此刻（±2 分钟容差）该吃哪些药，返回药名列表（与该时刻已有安排有关，纯函数便于单测） */
-        fun dueMedNames(meds: List<ElderMed>, nowMillis: Long): List<String> {
-            val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis))
-            return meds.filter { it.time == time }.map { it.name }
+        /**
+         * 计算此刻该吃哪些药，返回药名列表（纯函数便于单测）。
+         * v0.15.20 修复：旧实现按 "HH:mm" 精确字符串匹配，闹钟晚触发哪怕 1 秒跨了分钟
+         * （省电/Doze 下可能延迟），这顿药就完全漏提醒且不再补响。现改为 ±[toleranceMinutes]
+         * 分钟容差，只容忍「晚到」（闹钟不会提前触发），跨午夜按环形分钟差处理。
+         */
+        fun dueMedNames(meds: List<ElderMed>, nowMillis: Long, toleranceMinutes: Int = 2): List<String> {
+            val cal = java.util.Calendar.getInstance()
+            cal.timeInMillis = nowMillis
+            val nowMsOfDay = (cal.get(java.util.Calendar.HOUR_OF_DAY) * 3600 +
+                cal.get(java.util.Calendar.MINUTE) * 60 + cal.get(java.util.Calendar.SECOND)) * 1000L +
+                cal.get(java.util.Calendar.MILLISECOND)
+            return meds.filter { m ->
+                val t = ElderMeds.normalizeTime(m.time) ?: return@filter false
+                val h = t.substringBefore(':').toIntOrNull() ?: return@filter false
+                val min = t.substringAfter(':').toIntOrNull() ?: return@filter false
+                val medMsOfDay = (h * 3600 + min * 60) * 1000L
+                val lateMs = (nowMsOfDay - medMsOfDay + 86_400_000L) % 86_400_000L
+                lateMs <= toleranceMinutes * 60_000L
+            }.map { it.name }
         }
 
         fun notifyFullScreen(
