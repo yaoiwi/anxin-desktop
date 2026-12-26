@@ -451,6 +451,7 @@ internal fun tileSubInfo(
     key == ElderGuard.ACTION_DIALPAD -> "大字按键，点一下就拨"
     key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> "出示我的收款码"
     key == ElderGuard.ACTION_WX_SCAN || key == ElderGuard.ACTION_ALIPAY_SCAN -> "扫对方二维码"
+    key == ElderGuard.ACTION_WX_PAY || key == ElderGuard.ACTION_ALIPAY_PAY -> "向商家出示付款码"
     ElderGuard.callPersonPhone(key) != null -> "快捷拨号"
     ElderGuard.wxPersonTarget(key) != null ->
         if (ElderGuard.wxPersonTarget(key)!!.first) "语音通话" else "视频通话"

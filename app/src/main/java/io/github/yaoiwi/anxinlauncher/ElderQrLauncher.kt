@@ -15,6 +15,10 @@ import android.widget.Toast
  * 正常启动微信并附带 LauncherUI.From.Scaner.Shortcut=true，由微信自己进入扫一扫页；
  * 成功时不再需要无障碍点「+ → 扫一扫」。无障碍仍会继续监看（已到目标页直接提示完成，
  * 如果某个微信版本忽略了参数，就照旧自动点按兜底）。
+ *
+ * v0.15.33：新增「付款码」直达——微信付款码用 App Shortcuts 启动参数
+ * （action=com.tencent.mm.action.BIZSHORTCUT + LauncherUI.Shortcut.LaunchType=launch_type_offline_wallet），
+ * 支付宝付款码用 saId=20000056。付款码只直达 + 监看，不自动点按支付界面任何按钮。
  */
 object ElderQrLauncher {
     fun appName(key: String): String =
@@ -46,9 +50,10 @@ object ElderQrLauncher {
         }
         val pkg = ElderQrUiLogic.packageOf(key) ?: return false
         val service = WeChatCallAccessibilityService.instance
-        // 先尝试不走无障碍的直达方式：支付宝 scheme，以及微信扫一扫的启动参数
+        // 先尝试不走无障碍的直达方式：支付宝 scheme，以及微信扫一扫 / 付款码的启动参数
         val direct = openDirect(context, key, pkg) ||
-            (key == ElderGuard.ACTION_WX_SCAN && openWxScanByShortcutExtra(context))
+            (key == ElderGuard.ACTION_WX_SCAN && openWxScanByShortcutExtra(context)) ||
+            (key == ElderGuard.ACTION_WX_PAY && openWxPayByShortcutExtra(context))
         if (service == null) {
             if (!ElderQrUiLogic.hasDirectEntry(key)) return false
             if (!direct) return false
@@ -95,6 +100,37 @@ object ElderQrLauncher {
             true
         } catch (t: Throwable) {
             ElderLog.log(context, "QR", "微信扫一扫直达失败：${t.javaClass.simpleName} ${t.message}")
+            false
+        }
+    }
+
+    /**
+     * v0.15.33：微信付款码直达。使用微信 App Shortcuts 同款参数：
+     * action=com.tencent.mm.action.BIZSHORTCUT，
+     * extra LauncherUI.Shortcut.LaunchType=launch_type_offline_wallet，
+     * 微信启动后自己打开「向商家付款」付款码页。
+     * 只传参数、不自动点按任何支付按钮；个别版本忽略参数时回退为微信首页并由无障碍提示手动进入。
+     */
+    private fun openWxPayByShortcutExtra(context: Context): Boolean {
+        return try {
+            val intent = context.packageManager.getLaunchIntentForPackage(ElderQrUiLogic.WECHAT_PKG)
+                ?: return false
+            intent.action = ElderQrUiLogic.WX_PAY_SHORTCUT_ACTION
+            intent.putExtra(
+                ElderQrUiLogic.WX_PAY_LAUNCH_TYPE_EXTRA,
+                ElderQrUiLogic.WX_PAY_LAUNCH_TYPE_VALUE,
+            )
+            // 已在微信里时清掉上层回到 LauncherUI，并把新 extra 交给它处理
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            context.startActivity(intent)
+            ElderLog.log(
+                context, "QR",
+                "微信付款码：已通过 ${ElderQrUiLogic.WX_PAY_SHORTCUT_ACTION} + " +
+                    "${ElderQrUiLogic.WX_PAY_LAUNCH_TYPE_EXTRA}=${ElderQrUiLogic.WX_PAY_LAUNCH_TYPE_VALUE} 启动",
+            )
+            true
+        } catch (t: Throwable) {
+            ElderLog.log(context, "QR", "微信付款码直达失败：${t.javaClass.simpleName} ${t.message}")
             false
         }
     }

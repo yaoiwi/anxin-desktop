@@ -1286,7 +1286,7 @@ fun ElderSettingsScreen(
                             },
                             summary = when {
                                 !wxHelperOn ->
-                                    "微信语音/视频、收款码与扫一扫共用；点这里去系统无障碍开启「安心桌面 · 微信通话助手」"
+                                    "微信语音/视频、收款码、付款码与扫一扫共用；点这里去系统无障碍开启「安心桌面 · 微信通话助手」"
                                 !wxHelperConnected ->
                                     "系统开关还开着，服务正在自动重连（刚开机或刚更新后稍等片刻即可，无需反复开关）· 最近成功拨出：$wxLastSuccessText"
                                 else ->

@@ -300,6 +300,7 @@ fun ElderTilesDialog(
                                     key == ElderGuard.ACTION_DIALPAD -> "内置大字数字键盘，不靠系统小键盘"
                                     key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> "一键出示我的收款码给对方扫"
                                     key == ElderGuard.ACTION_WX_SCAN || key == ElderGuard.ACTION_ALIPAY_SCAN -> "一键打开扫一扫，扫对方二维码"
+                                    key == ElderGuard.ACTION_WX_PAY || key == ElderGuard.ACTION_ALIPAY_PAY -> "一键出示付款码给商家扫（请先确认金额）"
                                     ElderGuard.isActionKey(key) -> "内置快捷功能"
                                     else -> key
                                 },

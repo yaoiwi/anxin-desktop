@@ -1,13 +1,16 @@
 package io.github.yaoiwi.anxinlauncher
 
 /**
- * 微信 / 支付宝「收款码」与「扫一扫」的纯逻辑（v0.5.0）。
+ * 微信 / 支付宝「收款码」「付款码」「扫一扫」的纯逻辑（v0.5.0）。
  *
  * 设计原则：
- *  - 优先尝试官方 URI scheme 直接唤起（支付宝扫一扫有公开 scheme；微信没有公开收款码 scheme）；
- *  - 拉起应用后由无障碍服务在 **前台可见界面** 按步骤点按候选文案；
+ *  - 优先尝试官方 URI scheme 或启动参数直接唤起：
+ *    支付宝扫一扫 / 收款码 / 付款码走 scheme，微信扫一扫 / 付款码走微信快捷方式启动参数；
+ *  - 收款码 / 扫一扫拉不起时由无障碍服务在 **前台可见界面** 按步骤点按候选文案；
+ *  - 付款码（v0.15.33）只做「启动参数 / scheme 直达 + 到达监看」，**绝不自动点按**任何
+ *    支付界面的按钮，参数失效时只提示老人手动进入；
  *  - 只点「我 / 服务 / 收付款 / 二维码收款 / 扫一扫」这类正向入口，绝不碰支付确认、转账、
- *    「付款码」「立即付款」等敏感按钮；
+ *    「立即付款」等敏感按钮；
  *  - 一旦到达目标页面或超时/离开应用立即停手，交还老人手动操作。
  *  - 全部文案集中在此，微信/支付宝改版时只改这一处。
  */
@@ -15,14 +18,17 @@ object ElderQrUiLogic {
     const val WECHAT_PKG = "com.tencent.mm"
     const val ALIPAY_PKG = "com.eg.android.AlipayGphone"
 
-    /** 尝试直接打开的 URI scheme；null 表示没有可靠 scheme，走无障碍步骤 */
+    /** 尝试直接打开的 URI scheme；null 表示没有可靠 scheme，走启动参数或无障碍步骤 */
     fun directUri(key: String): String? = when (key) {
         // 支付宝扫一扫：社区长期验证可用的入口（非官方文档）
         ElderGuard.ACTION_ALIPAY_SCAN -> "alipayqr://platformapi/startapp?saId=10000007"
         // v0.11.1 修复：收款码只能用 20000123；20000056 是「付款码（向商家付款）」，绝不能用在收款码磁贴
         ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> "alipays://platformapi/startapp?saId=20000123"
+        // v0.15.33：付款码磁贴专用入口（与收款码 20000123 严格区分）
+        ElderGuard.ACTION_ALIPAY_PAY -> "alipays://platformapi/startapp?saId=20000056"
         // v0.12.2：微信扫一扫不再尝试 weixin://dl/scan（真机 8.0.80 会卡加载页）
-        ElderGuard.ACTION_WX_SCAN -> null
+        // 微信付款码同理不走 scheme，改用微信快捷方式启动参数（见下）
+        ElderGuard.ACTION_WX_SCAN, ElderGuard.ACTION_WX_PAY -> null
         else -> null
     }
 
@@ -34,18 +40,34 @@ object ElderQrUiLogic {
      */
     const val WX_SCAN_SHORTCUT_EXTRA = "LauncherUI.From.Scaner.Shortcut"
 
-    /** 是否有「无需无障碍」的直达方式（Alipay scheme 或 微信扫一扫启动参数） */
+    /**
+     * v0.15.33：微信付款码「启动参数直达」——与微信 App Shortcuts / 小米支付小部件同款：
+     * Intent action=com.tencent.mm.action.BIZSHORTCUT，
+     * extra LauncherUI.Shortcut.LaunchType=launch_type_offline_wallet，
+     * 微信启动后直接进入「向商家付款」付款码页。
+     */
+    const val WX_PAY_SHORTCUT_ACTION = "com.tencent.mm.action.BIZSHORTCUT"
+    const val WX_PAY_LAUNCH_TYPE_EXTRA = "LauncherUI.Shortcut.LaunchType"
+    const val WX_PAY_LAUNCH_TYPE_VALUE = "launch_type_offline_wallet"
+
+    /** 是否有「无需无障碍」的直达方式（支付宝 scheme、微信扫一扫/付款码启动参数） */
     fun hasDirectEntry(key: String): Boolean =
-        directUri(key) != null || key == ElderGuard.ACTION_WX_SCAN
+        directUri(key) != null ||
+            key == ElderGuard.ACTION_WX_SCAN ||
+            key == ElderGuard.ACTION_WX_PAY
 
     fun packageOf(key: String): String? = when (key) {
-        ElderGuard.ACTION_WX_RECEIVE_QR, ElderGuard.ACTION_WX_SCAN -> WECHAT_PKG
-        ElderGuard.ACTION_ALIPAY_RECEIVE_QR, ElderGuard.ACTION_ALIPAY_SCAN -> ALIPAY_PKG
+        ElderGuard.ACTION_WX_RECEIVE_QR, ElderGuard.ACTION_WX_SCAN, ElderGuard.ACTION_WX_PAY -> WECHAT_PKG
+        ElderGuard.ACTION_ALIPAY_RECEIVE_QR, ElderGuard.ACTION_ALIPAY_SCAN, ElderGuard.ACTION_ALIPAY_PAY -> ALIPAY_PKG
         else -> null
     }
 
     fun isReceiveQr(key: String): Boolean =
         key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR
+
+    /** v0.15.33：付款码——只做启动参数/scheme 直达 + 到达监看，不自动点按任何支付界面按钮 */
+    fun isPayCode(key: String): Boolean =
+        key == ElderGuard.ACTION_WX_PAY || key == ElderGuard.ACTION_ALIPAY_PAY
 
     /** 到达目标页的特征文案（出现即停手并提示老人）；收款码故意不含付款码相关文案，避免停在收付款页把付款码当收款码 */
     fun doneMarkers(key: String): List<String> = when (key) {
@@ -54,6 +76,9 @@ object ElderQrUiLogic {
         ElderGuard.ACTION_WX_SCAN -> listOf("将二维码", "扫一扫二维码", "轻触照亮", "扫描二维码")
         ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> listOf("二维码收款", "收钱码")
         ElderGuard.ACTION_ALIPAY_SCAN -> listOf("将二维码", "扫一扫二维码", "对准二维码")
+        // 微信「收付款」页顶部即「向商家付款」付款码；支付宝付款码页含「付款码 / 向商家付款」
+        ElderGuard.ACTION_WX_PAY -> listOf("向商家付款", "付款码")
+        ElderGuard.ACTION_ALIPAY_PAY -> listOf("付款码", "向商家付款")
         else -> emptyList()
     }
 
@@ -85,7 +110,7 @@ object ElderQrUiLogic {
         else -> emptyList()
     }
 
-    /** 该动作一共有几步（最后一步完成后弹出提示并停手） */
+    /** 该动作一共有几步（最后一步完成后弹出提示并停手）；付款码为 0：只监看不自动点 */
     fun stepCount(key: String): Int = when (key) {
         ElderGuard.ACTION_WX_RECEIVE_QR -> 4
         ElderGuard.ACTION_WX_SCAN -> 2
@@ -172,6 +197,19 @@ object ElderQrUiLogic {
     fun successMessage(key: String): String = when (key) {
         ElderGuard.ACTION_WX_RECEIVE_QR, ElderGuard.ACTION_ALIPAY_RECEIVE_QR ->
             "收款码已打开，请把手机屏幕给对方扫"
+        ElderGuard.ACTION_WX_PAY, ElderGuard.ACTION_ALIPAY_PAY ->
+            "付款码已打开，请向商家出示（请先确认金额）"
         else -> "扫一扫已打开，对准对方的二维码即可"
+    }
+
+    /** v0.15.33：超时后按动作给出针对性的手动指引（付款码不自动点按，需要说清点哪里） */
+    fun timeoutMessage(key: String): String = when (key) {
+        ElderGuard.ACTION_WX_SCAN -> "自动打开超时，已停在当前页面，请手动点微信「+ → 扫一扫」"
+        ElderGuard.ACTION_WX_RECEIVE_QR -> "自动打开超时，已停在当前页面，请手动点微信「+ → 收付款 → 二维码收款」"
+        ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> "自动打开超时，已停在当前页面，请在支付宝点「收付款 → 收款」"
+        ElderGuard.ACTION_ALIPAY_SCAN -> "自动打开超时，已停在当前页面，请手动点支付宝「扫一扫」"
+        ElderGuard.ACTION_WX_PAY -> "付款码没能自动打开，请手动点微信右上角「+ → 收付款」"
+        ElderGuard.ACTION_ALIPAY_PAY -> "付款码没能自动打开，请手动点支付宝首页「收付款」"
+        else -> "自动打开超时，已停在当前页面，请手动操作"
     }
 }

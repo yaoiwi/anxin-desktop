@@ -77,8 +77,10 @@ internal fun availableElderActions(context: Context): Set<String> {
         ElderGuard.ACTION_TODAY,
         if (WeChatCallLauncher.isWeChatInstalled(context)) ElderGuard.ACTION_WX_RECEIVE_QR else null,
         if (WeChatCallLauncher.isWeChatInstalled(context)) ElderGuard.ACTION_WX_SCAN else null,
+        if (WeChatCallLauncher.isWeChatInstalled(context)) ElderGuard.ACTION_WX_PAY else null,
         if (ElderQrLauncher.isInstalled(context, ElderGuard.ACTION_ALIPAY_RECEIVE_QR)) ElderGuard.ACTION_ALIPAY_RECEIVE_QR else null,
         if (ElderQrLauncher.isInstalled(context, ElderGuard.ACTION_ALIPAY_SCAN)) ElderGuard.ACTION_ALIPAY_SCAN else null,
+        if (ElderQrLauncher.isInstalled(context, ElderGuard.ACTION_ALIPAY_PAY)) ElderGuard.ACTION_ALIPAY_PAY else null,
     )
 }
 

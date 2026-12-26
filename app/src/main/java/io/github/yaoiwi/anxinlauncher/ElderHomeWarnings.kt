@@ -47,7 +47,8 @@ object ElderHomeWarnings {
 
     /** 桌面卡片里有没有依赖「微信通话助手」无障碍的入口（微信通话 / 专属卡 / 微信扫码收款码） */
     fun needsWeChatHelper(tiles: List<String>): Boolean = tiles.any {
-        ElderGuard.isWeChatKey(it) || it == ElderGuard.ACTION_WX_SCAN || it == ElderGuard.ACTION_WX_RECEIVE_QR
+        ElderGuard.isWeChatKey(it) || it == ElderGuard.ACTION_WX_SCAN ||
+            it == ElderGuard.ACTION_WX_RECEIVE_QR || it == ElderGuard.ACTION_WX_PAY
     }
 
     /**

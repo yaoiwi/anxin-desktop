@@ -611,7 +611,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         val pkg = ElderQrUiLogic.packageOf(key) ?: return
         val now = SystemClock.uptimeMillis()
         qrTask = QrTask(key = key, pkg = pkg, startedAt = now)
-        ElderLog.log(applicationContext, "QR", "开始扫码任务 key=$key 包名=$pkg")
+        ElderLog.log(applicationContext, "QR", "开始扫码/付款码任务 key=$key 包名=$pkg")
         handler.postDelayed(qrTicker, FIRST_DELAY_MS)
     }
 
@@ -874,7 +874,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         val now = SystemClock.uptimeMillis()
         val appLabel = if (t.pkg == ElderQrUiLogic.WECHAT_PKG) "微信" else "支付宝"
         if (now - t.startedAt > QR_TIMEOUT_MS) {
-            finish("自动打开超时，已停在当前页面，请手动点微信「+ → 扫一扫」")
+            finish(ElderQrUiLogic.timeoutMessage(t.key))
             return
         }
         val roots = findAppRoots(t.pkg)
@@ -954,6 +954,23 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
             }
             if (atTarget) {
                 finish(ElderQrUiLogic.successMessage(t.key))
+                return
+            }
+            if (ElderQrUiLogic.isPayCode(t.key)) {
+                // v0.15.33：付款码已通过启动参数 / scheme 直达，无障碍只负责监看与提示：
+                // 不自动点按收付款页、支付确认等任何按钮；参数在个别版本失效时提示老人手动进入。
+                if (now - t.lastNoStepLogAt >= 4_000L) {
+                    t.lastNoStepLogAt = now
+                    val sample = texts.asSequence().map { it.replace("\n", " ").take(18) }.distinct().take(24).joinToString("|")
+                    ElderLog.log(
+                        applicationContext, "QR",
+                        "等待付款码页 窗口=${roots.size} 文案=[$sample] key=${t.key}",
+                    )
+                }
+                if (now - t.startedAt > 8_000L && now - t.lastWaitHintAt >= 4_000L) {
+                    t.lastWaitHintAt = now
+                    hint("付款码还没自动打开，请手动点${appLabel}的「收付款」", 3_500L)
+                }
                 return
             }
             if (t.key == ElderGuard.ACTION_WX_SCAN) {

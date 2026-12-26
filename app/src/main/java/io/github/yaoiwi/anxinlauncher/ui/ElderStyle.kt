@@ -257,10 +257,12 @@ internal fun elderTileSkin(key: String, colorOverride: Int? = null): ElderTileSk
     key == ElderGuard.ACTION_CAMERA -> ElderTileSkin(Color(0xFF596870), Color.White)    // 拍照：石板灰
     key == ElderGuard.ACTION_MISSED -> ElderTileSkin(Color(0xFFD83B01), Color.White)    // 未接来电：橙红
     key == ElderGuard.ACTION_DIALPAD -> ElderTileSkin(Color(0xFF0074D2), Color.White)   // 大字拨号：蓝
-    key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_WX_SCAN ->
-        ElderTileSkin(Color(0xFF107C10), Color.White)                                    // 微信收款码/扫一扫：绿
-    key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_SCAN ->
-        ElderTileSkin(Color(0xFF0074D2), Color.White)                                    // 支付宝收款码/扫一扫：蓝
+    key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_WX_SCAN ||
+        key == ElderGuard.ACTION_WX_PAY ->
+        ElderTileSkin(Color(0xFF107C10), Color.White)                                    // 微信收款码/扫一扫/付款码：绿
+    key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_SCAN ||
+        key == ElderGuard.ACTION_ALIPAY_PAY ->
+        ElderTileSkin(Color(0xFF0074D2), Color.White)                                    // 支付宝收款码/扫一扫/付款码：蓝
     else -> ElderTileSkin(Color(0xFF596870), Color.White)                               // 其他普通应用：石板灰
     }
 }

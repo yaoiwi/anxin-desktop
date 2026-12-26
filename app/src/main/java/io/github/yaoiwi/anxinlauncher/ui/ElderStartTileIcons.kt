@@ -309,6 +309,15 @@ private fun DrawScope.drawGlyph(rawKey: String, tint: Color, bg: Color) {
             line(3.2f, 12f, 20.8f, 12f)
         }
 
+        // 付款码：圆角码牌内画条形码竖线，区别于收款码方块和扫一扫取景框
+        key == ElderGuard.ACTION_WX_PAY || key == ElderGuard.ACTION_ALIPAY_PAY -> {
+            rrect(3.2f, 5.2f, 17.6f, 13.6f, 2.4f, style = fine)
+            line(7.2f, 8.4f, 7.2f, 15.6f)
+            line(10.2f, 8.4f, 10.2f, 15.6f)
+            line(13.4f, 8.4f, 13.4f, 15.6f)
+            line(16.8f, 8.4f, 16.8f, 15.6f)
+        }
+
         // v0.15.8：常见应用统一线条图标（与「拍照」同 24×24 网格、同线宽）
         key == "@mark/note" -> {
             drawOval(tint, Offset(5.3f, 15.4f), Size(5.4f, 4.3f), style = stroke)
