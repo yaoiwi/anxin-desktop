@@ -57,7 +57,8 @@ object ElderQrUiLogic {
         }
         ElderGuard.ACTION_WX_SCAN -> when (phase) {
             // v0.12.1：先找微信首页可能露出的「扫一扫」；没有就点右上角「+」，弹出菜单后再点「扫一扫」
-            0 -> listOf("扫一扫", "+", "更多功能按钮", "更多功能", "更多")
+            // v0.15.11：追加「更多选项 / More」兼容不同版本与英文描述；tickQr 实际选点还带位置约束
+            0 -> listOf("扫一扫", "+", "更多功能按钮", "更多功能", "更多", "更多选项", "More")
             1 -> listOf("扫一扫")
             else -> emptyList()
         }
@@ -107,6 +108,54 @@ object ElderQrUiLogic {
     fun isAtTarget(key: String, texts: Collection<String>): Boolean {
         val markers = doneMarkers(key)
         return markers.any { marker -> texts.any { it.contains(marker) } }
+    }
+
+    /** 微信首页右上角「+」弹出的菜单是否已展开（发起群聊 + 添加朋友/收付款 同时出现才算，避免单看「收付款」误判） */
+    fun isWxPlusMenuOpen(labels: Collection<String>): Boolean {
+        val norm = labels.map { WeChatUiLogic.normalizeLabel(it) }.toSet()
+        return "发起群聊" in norm && ("添加朋友" in norm || "收付款" in norm)
+    }
+
+    /**
+     * v0.15.11：微信扫一扫取景页判定。
+     * 除了经典取景提示文案，兼容新版微信取景页只露出「扫一扫 / 识物 / 翻译」底部模式标签的情况；
+     * 同时要求「扫一扫」本身是可点标签，避免聊天正文里出现「将二维码」等字样误判。
+     */
+    fun isWeChatScanPage(labels: Collection<String>, clickableLabels: Collection<String>): Boolean {
+        if (isAtTarget(ElderGuard.ACTION_WX_SCAN, labels)) return true
+        val clickNorm = clickableLabels.map { WeChatUiLogic.normalizeLabel(it) }.toSet()
+        return "扫一扫" in clickNorm && ("识物" in clickNorm || "翻译" in clickNorm)
+    }
+
+    /** 节点区域是否是一个真实可见、非全屏容器的控件/行（过滤 top=0、0×0、整页列表等假目标） */
+    fun isValidTargetBounds(left: Int, top: Int, right: Int, bottom: Int, screenW: Int, screenH: Int): Boolean {
+        if (screenW <= 0 || screenH <= 0) return false
+        val w = right - left
+        val h = bottom - top
+        if (w <= 0 || h <= 0) return false
+        if (right <= 0 || bottom <= 0 || left >= screenW || top >= screenH) return false
+        if (w > (screenW * 0.98f).toInt() || h > (screenH * 0.25f).toInt()) return false
+        return true
+    }
+
+    /** 右上角「+」按钮位置约束：排除左侧搜索图标（约 0.72~0.79w）、横跨顶栏的容器和聊天正文里的「+」 */
+    fun isTopRightPlusBounds(left: Int, top: Int, right: Int, bottom: Int, screenW: Int, screenH: Int): Boolean {
+        if (!isValidTargetBounds(left, top, right, bottom, screenW, screenH)) return false
+        val w = right - left
+        val h = bottom - top
+        return left >= (screenW * 0.80f).toInt() &&
+            top < (screenH * 0.13f).toInt() &&
+            bottom > (screenH * 0.025f).toInt() &&
+            bottom <= (screenH * 0.22f).toInt() &&
+            w <= (screenW * 0.18f).toInt() &&
+            h <= (screenH * 0.10f).toInt()
+    }
+
+    /** 「+」弹出菜单里的菜单项区域：位于屏幕上半部偏右，排除底层「发现」页的「扫一扫」等远处同名项 */
+    fun isPlusMenuItemBounds(left: Int, top: Int, right: Int, bottom: Int, screenW: Int, screenH: Int): Boolean {
+        if (!isValidTargetBounds(left, top, right, bottom, screenW, screenH)) return false
+        return top in ((screenH * 0.03f).toInt()..(screenH * 0.55f).toInt()) &&
+            right >= (screenW * 0.55f).toInt()
     }
 
     fun successMessage(key: String): String = when (key) {

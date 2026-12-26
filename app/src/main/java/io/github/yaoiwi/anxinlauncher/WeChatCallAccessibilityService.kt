@@ -119,6 +119,15 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         var lastPermHintAt: Long = 0L,
         var lastWaitHintAt: Long = 0L,
         var lastNoStepLogAt: Long = 0L,
+        // v0.15.11：微信扫一扫退回主界面与点击后确认阶段的计数
+        var noMainSince: Long = 0L,
+        var backCount: Int = 0,
+        var lastBackAt: Long = 0L,
+        var plusClickCount: Int = 0,
+        var confirmClicks: Int = 0,
+        var restartCount: Int = 0,
+        var relaunchCount: Int = 0,
+        var lastRelaunchAt: Long = 0L,
     )
 
     private val handler = Handler(Looper.getMainLooper())
@@ -471,7 +480,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // 步骤推进由 Handler 定时器驱动，避免窗口动画期间的事件风暴触发连点；
-        // 仅节流记录非输入法前台包名（事件受 packageNames 限制，挂断判断另有实时窗口读取兜底）。
+        // 仅节流记录非输入法前台包名（v0.15.11 起不再限定 packageNames，由代码按目标包名过滤窗口，兼容 ROM 窗口读取限制）。
         val now = SystemClock.uptimeMillis()
         if (now - lastFgPkgSampleAt >= 400L) {
             lastFgPkgSampleAt = now
@@ -742,12 +751,38 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         } catch (_: Throwable) { false }
     }
 
+    private val WX_HOME_PLUS_LABELS = listOf("更多功能按钮", "+", "更多功能", "更多选项", "More")
+
+    /** 扫码候选节点通用过滤：必须在屏幕内可见、尺寸正常（排除 0×0 / 全屏容器 / 不可见占位节点）且自身或父级可点 */
+    private fun isQrNodeUsable(n: AccessibilityNodeInfo, w: Int, h: Int): Boolean {
+        val visible = try { n.isVisibleToUser } catch (_: Throwable) { true }
+        if (!visible) return false
+        if (!hasClickableSelfOrParent(n)) return false
+        val b = boundsOf(n)
+        return ElderQrUiLogic.isValidTargetBounds(b.left, b.top, b.right, b.bottom, w, h)
+    }
+
+    /**
+     * 扫码入口点击：优先在可点祖先控件中心做一次真实手势点按。
+     * 微信 8.x 弹出菜单与部分顶栏图标对 performAction(ACTION_CLICK) 常「返回 true 但没反应」，
+     * 手势坐标点击更贴近老人手指点按；手势派发失败再退回 clickNodeOrParent。
+     */
+    private fun qrTapClick(n: AccessibilityNodeInfo): Boolean {
+        val anc = try { clickableAncestor(n) } catch (_: Throwable) { null }
+        val rect = boundsOf(anc ?: n)
+        recycleQuietly(anc)
+        if (rect.width() > 0 && rect.height() > 0) {
+            if (tapCenter(rect)) return true
+        }
+        return clickNodeOrParent(n)
+    }
+
     /** v0.5.0：收款码/扫一扫步骤推进——只点正向入口，不碰支付确认/转账等按钮 */
     private fun tickQr(t: QrTask) {
         val now = SystemClock.uptimeMillis()
         val appLabel = if (t.pkg == ElderQrUiLogic.WECHAT_PKG) "微信" else "支付宝"
         if (now - t.startedAt > QR_TIMEOUT_MS) {
-            finish("自动打开超时，已停在当前页面，请按屏幕提示手动操作")
+            finish("自动打开超时，已停在当前页面，请手动点微信「+ → 扫一扫」")
             return
         }
         val roots = findAppRoots(t.pkg)
@@ -775,6 +810,19 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                 }
                 return
             }
+            // v0.15.11：安全返回过程中若系统返回把微信退到了桌面，自动把微信重新拉回一次（最多 2 次，防循环）
+            if (t.key == ElderGuard.ACTION_WX_SCAN && t.backCount > 0 &&
+                t.relaunchCount < 2 && now - t.lastBackAt < 8_000L && now - t.lastRelaunchAt >= 2_500L
+            ) {
+                t.relaunchCount++
+                t.lastRelaunchAt = now
+                t.leftPkgSince = 0L
+                t.noMainSince = 0L
+                WeChatCallLauncher.openWeChatHome(applicationContext)
+                ElderLog.log(applicationContext, "QR", "返回过程中微信退到后台，重新拉回第${t.relaunchCount}次")
+                hint("正在回到微信…", 2_500L)
+                return
+            }
             if (t.leftPkgSince == 0L) t.leftPkgSince = now
             else if (now - t.leftPkgSince > LEAVE_CANCEL_MS) finish("已离开${appLabel}，自动操作已取消")
             return
@@ -789,16 +837,35 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         try {
             // v0.12.1：合并应用全部窗口；微信「+」弹出菜单是独立窗口，只看活动窗口读不到里面的「扫一扫」
             for (r in roots) collectNodes(r, nodes, 0)
+            val dm = resources.displayMetrics
+            val w = dm.widthPixels
+            val h = dm.heightPixels
             val labels = HashSet<String>()
             val texts = ArrayList<String>(nodes.size * 2)
+            val clickableLabels = HashSet<String>()
             for (n in nodes) {
                 val text = n.text?.toString()?.trim()
                 val desc = n.contentDescription?.toString()?.trim()
                 if (!text.isNullOrEmpty()) { labels.add(text); texts.add(text) }
                 if (!desc.isNullOrEmpty()) { labels.add(desc); texts.add(desc) }
+                if (!text.isNullOrEmpty() || !desc.isNullOrEmpty()) {
+                    if (isQrNodeUsable(n, w, h)) {
+                        if (!text.isNullOrEmpty()) clickableLabels.add(text)
+                        if (!desc.isNullOrEmpty()) clickableLabels.add(desc)
+                    }
+                }
             }
-            if (ElderQrUiLogic.isAtTarget(t.key, texts)) {
+            val atTarget = if (t.key == ElderGuard.ACTION_WX_SCAN) {
+                ElderQrUiLogic.isWeChatScanPage(texts, clickableLabels)
+            } else {
+                ElderQrUiLogic.isAtTarget(t.key, texts)
+            }
+            if (atTarget) {
                 finish(ElderQrUiLogic.successMessage(t.key))
+                return
+            }
+            if (t.key == ElderGuard.ACTION_WX_SCAN) {
+                tickWxScan(t, nodes, texts, clickableLabels, now, w, h)
                 return
             }
             if (t.phase >= ElderQrUiLogic.stepCount(t.key)) {
@@ -809,7 +876,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
             if (step != null) {
                 val target = nodes.filter { n ->
                     WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), listOf(step)) &&
-                        hasClickableSelfOrParent(n)
+                        isQrNodeUsable(n, w, h)
                 }.minByOrNull { boundsOf(it).top }
                 if (target != null && now - t.lastClickAt >= 1_000L) {
                     val sig = "qr:$step:${boundsOf(target).toShortString()}"
@@ -819,8 +886,9 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                         finish("没能自动打开「${step}」，请在${appLabel}里手动点一下")
                         return
                     }
-                    if (clickNodeOrParent(target)) {
-                        t.lastClickAt = now
+                    val ok = clickNodeOrParent(target)
+                    t.lastClickAt = now
+                    if (ok) {
                         t.phase = ElderQrUiLogic.phaseAfterClick(t.key, t.phase, step)
                         t.phaseStartedAt = now
                         ElderLog.log(
@@ -832,7 +900,6 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                                 if (qrTask === t) finish(ElderQrUiLogic.successMessage(t.key))
                             }, 900L)
                         }
-                        return
                     }
                 }
                 return
@@ -856,6 +923,186 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         } finally {
             @Suppress("DEPRECATION")
             nodes.forEach { n -> try { n.recycle() } catch (_: Throwable) {} }
+        }
+    }
+
+    /**
+     * v0.15.11：微信扫一扫专用状态机（修复「点了只进微信不扫 / 停在原聊天页不动 / 假成功提前收手」）：
+     *  - 不在微信主界面（聊天页/文章/小程序等）：先稳定页面，再点页面自带「返回」按钮逐层退回主界面，绝不乱点正文；
+     *  - 在主界面：按「右上角区域约束」找「+」并手势点按（无 contentDescription 的图标按钮也能按位置兜底）；
+     *  - 菜单弹出后：只点弹出菜单区域内的「扫一扫」，手势点其行中心；
+     *  - 点完「扫一扫」后进入确认阶段：只有真的识别到取景页才提示成功停手；没打开会重试，不再 900ms 盲报成功。
+     */
+    private fun tickWxScan(
+        t: QrTask,
+        nodes: List<AccessibilityNodeInfo>,
+        texts: List<String>,
+        clickableLabels: Set<String>,
+        now: Long,
+        w: Int,
+        h: Int,
+    ) {
+        val rawScanCandidates = nodes.filter { n ->
+            WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), listOf("扫一扫")) &&
+                isQrNodeUsable(n, w, h) && boundsOf(n).let { b ->
+                    ElderQrUiLogic.isPlusMenuItemBounds(b.left, b.top, b.right, b.bottom, w, h)
+                }
+        }
+        // 「+」弹窗菜单里文字排在图标右侧（通常 left > 0.4w）；底层「发现」列表的文字靠左（left ≈ 0.14w），据此优先选弹窗项
+        val scanMenuCandidates = rawScanCandidates.filter { boundsOf(it).left >= w * 0.40f }
+            .sortedBy { boundsOf(it).top } + rawScanCandidates.filter { boundsOf(it).left < w * 0.40f }
+            .sortedBy { boundsOf(it).top }
+
+        val menuOpen = ElderQrUiLogic.isWxPlusMenuOpen(clickableLabels) ||
+            (ElderQrUiLogic.isWxPlusMenuOpen(nodes.mapNotNull { it.text?.toString() }) && scanMenuCandidates.isNotEmpty())
+
+        // 1) 「+」菜单已展开（或正处于点完「扫一扫」但菜单又弹出的状态）：只点菜单区域内的「扫一扫」
+        if (menuOpen) {
+            if (now - t.lastClickAt < 1_500L) return
+            if (t.confirmClicks >= 4) {
+                if (now - t.lastWaitHintAt >= 4_000L) {
+                    t.lastWaitHintAt = now
+                    hint("菜单已打开，请手动点一下「扫一扫」", 3_500L)
+                }
+                return
+            }
+            val target = scanMenuCandidates.firstOrNull() ?: nodes.filter { n ->
+                // 个别大屏/平板菜单略靠下时的兜底：菜单已确认展开，放宽到上半屏 0.68 以内
+                WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), listOf("扫一扫")) &&
+                    isQrNodeUsable(n, w, h) && boundsOf(n).top < h * 0.68
+            }.minByOrNull { boundsOf(it).top }
+            if (target != null) {
+                val rect = boundsOf(target)
+                val ok = qrTapClick(target)
+                t.lastClickAt = now
+                t.phase = 2
+                t.phaseStartedAt = now
+                t.confirmClicks++
+                ElderLog.log(applicationContext, "QR", "菜单内手势点「扫一扫」ok=$ok 第${t.confirmClicks}次 rect=$rect")
+                hint("正在打开扫一扫…", 2_500L)
+            } else {
+                ElderLog.log(applicationContext, "QR", "已识别「+」菜单但未找到「扫一扫」节点")
+                hint("请在弹出的菜单里手动点「扫一扫」", 3_000L)
+            }
+            return
+        }
+
+        // 2) 已点过「扫一扫」，菜单关闭但取景页特征尚未出现：给页面加载留 5 秒，再有限重试
+        if (t.phase == 2) {
+            if (now - t.phaseStartedAt < 5_000L) return
+            if (t.restartCount < 2) {
+                t.restartCount++
+                t.phase = 0
+                t.phaseStartedAt = now
+                ElderLog.log(applicationContext, "QR", "点「扫一扫」后 5 秒仍未进取景页，重新开始第${t.restartCount}次")
+                hint("扫一扫还没打开，再试一次…", 2_500L)
+            } else {
+                finish("还没打开微信扫一扫，请在微信里手动点右上角「+ → 扫一扫」（详情见运行日志 QR）")
+            }
+            return
+        }
+
+        val mainTabs = countMainTabs(nodes, h)
+        val onMainTabs = mainTabs >= 2
+        if (onMainTabs) {
+            t.noMainSince = 0L
+            t.backCount = 0
+            if (now - t.lastClickAt < 1_200L) return
+
+            val plusNamed = nodes.filter { n ->
+                WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), WX_HOME_PLUS_LABELS) &&
+                    isQrNodeUsable(n, w, h) && !isEditableNode(n) && boundsOf(n).let { b ->
+                        ElderQrUiLogic.isTopRightPlusBounds(b.left, b.top, b.right, b.bottom, w, h)
+                    }
+            }
+            // 图标字体无 contentDescription 的「+」兜底：同右上角区域里最靠右的可点按钮
+            val plusFallback = nodes.filter { n ->
+                !isEditableNode(n) && isQrNodeUsable(n, w, h) && boundsOf(n).let { b ->
+                    ElderQrUiLogic.isTopRightPlusBounds(b.left, b.top, b.right, b.bottom, w, h)
+                }
+            }
+            val plus = (plusNamed.ifEmpty { plusFallback }).maxByOrNull { boundsOf(it).right }
+            if (plus != null && t.plusClickCount < 5) {
+                val rect = boundsOf(plus)
+                val ok = qrTapClick(plus)
+                t.lastClickAt = now
+                t.plusClickCount++
+                ElderLog.log(
+                    applicationContext, "QR",
+                    "主界面点右上角「+」 ok=$ok 第${t.plusClickCount}次 named=${plusNamed.isNotEmpty()} rect=$rect",
+                )
+                hint("正在点微信右上角「+」…", 2_000L)
+                return
+            }
+
+            // 兜底：发现页正文里的「扫一扫」入口（要求不在底部 tab 栏）
+            val discoverScan = nodes.filter { n ->
+                WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), listOf("扫一扫")) &&
+                    isQrNodeUsable(n, w, h) && boundsOf(n).top in ((h * 0.15f).toInt()..(h * 0.75f).toInt())
+            }.minByOrNull { boundsOf(it).top }
+            if (discoverScan != null && now - t.phaseStartedAt > 3_000L) {
+                val ok = qrTapClick(discoverScan)
+                t.lastClickAt = now
+                t.phase = 2
+                t.phaseStartedAt = now
+                t.confirmClicks++
+                ElderLog.log(applicationContext, "QR", "兜底点页面「扫一扫」入口 ok=$ok rect=${boundsOf(discoverScan)}")
+                hint("正在打开扫一扫…", 2_500L)
+                return
+            }
+
+            if (now - t.phaseStartedAt > 12_000L || t.plusClickCount >= 5) {
+                finish("没找到微信右上角「+」，请手动点微信右上角「+」再点「扫一扫」")
+            } else if (now - t.lastNoStepLogAt >= 4_000L) {
+                t.lastNoStepLogAt = now
+                val sample = texts.asSequence().map { it.replace("\n", " ").take(18) }.distinct().take(24).joinToString("|")
+                ElderLog.log(applicationContext, "QR", "主界面未找到可点的右上角「+」(plusClicks=${t.plusClickCount}) 文案=[$sample]")
+            }
+            return
+        }
+
+        // 3) 不在微信主界面（聊天会话、公众号文章、小程序、搜索页等）：安全退回主界面，绝不乱点页面里的同名文字
+        val loadingLike = texts.size <= 4 || texts.any { it.equals("progressBar", ignoreCase = true) }
+        if (loadingLike && now - t.phaseStartedAt < 12_000L) {
+            if (now - t.phaseStartedAt > 2_200L && now - t.lastWaitHintAt >= 3_500L) {
+                t.lastWaitHintAt = now
+                hint("微信正在加载，请稍等…", 3_500L)
+            }
+            return
+        }
+        if (now - t.lastClickAt < 1_500L) return
+        if (t.noMainSince == 0L) {
+            t.noMainSince = now
+            ElderLog.log(applicationContext, "QR", "不在微信主界面（tabs=$mainTabs，可能在聊天/文章/小程序），准备安全退回首页")
+            hint("正在退回微信首页…", 2_500L)
+            return
+        }
+        if (now - t.noMainSince < 1_500L) return
+
+        if (t.backCount >= 5) {
+            if (now - t.noMainSince > 8_000L) {
+                finish("微信当前页面打不开扫一扫，请先手动退回微信首页后再点磁贴")
+            }
+            return
+        }
+
+        val backBtn = findBackButton(nodes, h)
+        if (backBtn != null) {
+            val ok = clickNodeOrParent(backBtn)
+            t.lastClickAt = now
+            t.lastBackAt = now
+            t.backCount++
+            t.noMainSince = now
+            ElderLog.log(applicationContext, "QR", "点微信页面左上角「返回」ok=$ok 第${t.backCount}次")
+            hint("正在返回微信首页…", 2_000L)
+        } else if (now - t.lastBackAt >= 2_500L) {
+            // 页面自带返回按钮没被无障碍暴露时才按系统返回；仅未退出微信二级页前使用，上限 5 次
+            val ok = try { performGlobalAction(GLOBAL_ACTION_BACK); true } catch (_: Throwable) { false }
+            t.lastBackAt = now
+            t.lastClickAt = now
+            t.backCount++
+            t.noMainSince = now
+            ElderLog.log(applicationContext, "QR", "页面无返回按钮，执行一次系统返回 ok=$ok 第${t.backCount}次")
         }
     }
 
