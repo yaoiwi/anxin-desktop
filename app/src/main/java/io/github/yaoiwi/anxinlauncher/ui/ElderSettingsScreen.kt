@@ -1711,11 +1711,46 @@ fun ElderSettingsScreen(
                     Spacer(Modifier.height(20.dp))
 
                             if (sAbout) {
-                // —— v0.7.8：关于（开源致谢收进一个入口，避免在设置页一条条铺开） ——
+                // —— v0.15.18：关于改为直接展示简介、主要功能与特色；开源致谢保留为入口，不放下载链接 ——
                         Text("关于", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SettingsSubInk)
                         Spacer(Modifier.height(6.dp))
                         AppCard {
                             Column {
+                                Text(
+                                    "安心桌面 v${BuildConfig.VERSION_NAME}",
+                                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "给长辈用的手机桌面：大字大图标、操作简单，子女负责配置，长辈只管用。",
+                                    fontSize = 12.sp, lineHeight = 18.sp, color = SettingsSubInk,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Text("主要功能", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "· 大字大图标磁贴桌面，Windows / 彩色 / 简约三套主题，字号与磁贴大小可调\n" +
+                                        "· 打电话：内置通讯录、大按键拨号盘、一键直拨家人、挂断自动回桌面\n" +
+                                        "· 微信：视频 / 语音通话一键直拨，扫一扫、收付款码自动修正到长辈能点开\n" +
+                                        "· 家人：来电播报姓名，紧急求助一键给家人发位置短信，报平安\n" +
+                                        "· 提醒：吃药喝水提醒、整点报时、夜间勿扰、未接来电提醒\n" +
+                                        "· 工具：天气、手电筒、放大镜、收款码等常用磁贴",
+                                    fontSize = 12.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Text("特色", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "· 纯本地运行：不上传数据、不联网，隐私留在手机里\n" +
+                                        "· 权限按需申请：用到哪项才问哪项，不搞一次性全家桶授权\n" +
+                                        "· 会说话：来电报姓名、按键有语音，减少长辈看不清、点错的问题\n" +
+                                        "· 防误触：关键操作有确认，双开应用选一次就记住，以后直达\n" +
+                                        "· 干净：GPL-3.0 开源，无广告、无推荐、无后台悄悄下载",
+                                    fontSize = 12.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                SectionDivider()
+                                Spacer(Modifier.height(4.dp))
                                 ActionRow(
                                     title = "开源致谢",
                                     summary = "用到的开源库与参考项目共 ${ElderCredits.projects.size} 个，点进去可逐项查看并打开项目主页",
@@ -1723,20 +1758,6 @@ fun ElderSettingsScreen(
                                 )
                             }
                         }
-                        // v0.15.16：只在关于最后放一个超链接，点开 GitHub Release 最新版下载
-                        Text(
-                            "最新版本下载：github.com/yaoiwi/anxin-launcher/releases/latest",
-                            fontSize = 12.sp,
-                            color = SettingsAccent,
-                            modifier = Modifier
-                                .padding(top = 8.dp)
-                                .clickable {
-                                    openCreditLink(
-                                        context,
-                                        "https://github.com/yaoiwi/anxin-launcher/releases/latest",
-                                    )
-                                },
-                        )
                         Spacer(Modifier.height(14.dp))
         }
         }
