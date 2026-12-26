@@ -19,6 +19,12 @@ import android.widget.Toast
  * v0.15.33：新增「付款码」直达——微信付款码用 App Shortcuts 启动参数
  * （action=com.tencent.mm.action.BIZSHORTCUT + LauncherUI.Shortcut.LaunchType=launch_type_offline_wallet），
  * 支付宝付款码用 saId=20000056。付款码只直达 + 监看，不自动点按支付界面任何按钮。
+ *
+ * v0.15.34：收款码直达——
+ *  - 支付宝收款码继续保持 scheme 直达（saId=20000123），主入口失败再试 alipayqr:// 同参数备用；
+ *  - 微信收款码用同一条 launch_type_offline_wallet 启动参数直达「收付款」聚合页，
+ *    无障碍只负责点一次「二维码收款」；参数被忽略时自动回退到首页 4 步。
+ *    微信没有「直接到二维码收款页」的公开参数，且无障碍未开时不会拉起聚合页（避免误把付款码当收款码）。
  */
 object ElderQrLauncher {
     fun appName(key: String): String =
@@ -50,12 +56,15 @@ object ElderQrLauncher {
         }
         val pkg = ElderQrUiLogic.packageOf(key) ?: return false
         val service = WeChatCallAccessibilityService.instance
-        // 先尝试不走无障碍的直达方式：支付宝 scheme，以及微信扫一扫 / 付款码的启动参数
+        // v0.15.34：无无障碍时先判断能否真正到达目标页。微信收款码的启动参数只能到「收付款」聚合页
+        //（默认展示付款码），不能算直达；此时直接返回 false 让界面引导开无障碍，绝不先拉起付款码页。
+        if (service == null && !ElderQrUiLogic.hasDirectEntry(key)) return false
+        // 先尝试不走无障碍的直达方式：支付宝 scheme（主 + 备用），以及微信扫一扫 / 付款码 / 收款码的启动参数
         val direct = openDirect(context, key, pkg) ||
             (key == ElderGuard.ACTION_WX_SCAN && openWxScanByShortcutExtra(context)) ||
-            (key == ElderGuard.ACTION_WX_PAY && openWxPayByShortcutExtra(context))
+            (key == ElderGuard.ACTION_WX_PAY && openWxOfflineWalletByShortcutExtra(context, key)) ||
+            (key == ElderGuard.ACTION_WX_RECEIVE_QR && openWxOfflineWalletByShortcutExtra(context, key))
         if (service == null) {
-            if (!ElderQrUiLogic.hasDirectEntry(key)) return false
             if (!direct) return false
             Toast.makeText(context, "正在打开${ElderGuard.tileLabel(key) { it }}…", Toast.LENGTH_LONG).show()
             return true
@@ -69,17 +78,28 @@ object ElderQrLauncher {
         return true
     }
 
-    /** 尝试用 URL scheme 直接打开；没有 scheme、未解析到或启动失败返回 false */
+    /**
+     * 尝试用 URL scheme 直接打开；主入口失败再试备用 scheme（仅支付宝有备用）。
+     * 没有 scheme、全部未解析到或启动失败返回 false。
+     */
     private fun openDirect(context: Context, key: String, pkg: String): Boolean {
-        val uri = ElderQrUiLogic.directUri(key) ?: return false
-        return try {
-            val intent = Intent(Intent.ACTION_VIEW, uri.toUri()).setPackage(pkg)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (intent.resolveActivity(context.packageManager) != null) {
-                context.startActivity(intent)
-                true
-            } else false
-        } catch (_: Throwable) { false }
+        val main = ElderQrUiLogic.directUri(key) ?: return false
+        val candidates = listOf(main) + ElderQrUiLogic.directUriFallbacks(key)
+        for (uri in candidates) {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, uri.toUri()).setPackage(pkg)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (intent.resolveActivity(context.packageManager) != null) {
+                    context.startActivity(intent)
+                    ElderLog.log(context, "QR", "${appName(key)} ${ElderGuard.tileLabel(key) { it }}：scheme 直达 $uri")
+                    return true
+                }
+            } catch (t: Throwable) {
+                ElderLog.log(context, "QR", "scheme 打开失败($uri)：${t.javaClass.simpleName} ${t.message}")
+            }
+        }
+        ElderLog.log(context, "QR", "${appName(key)} ${ElderGuard.tileLabel(key) { it }}：没有可用的 scheme，将回退常规入口")
+        return false
     }
 
     /**
@@ -105,13 +125,16 @@ object ElderQrLauncher {
     }
 
     /**
-     * v0.15.33：微信付款码直达。使用微信 App Shortcuts 同款参数：
+     * v0.15.33 / v0.15.34：微信付款码 / 收款码直达。使用微信 App Shortcuts 同款参数：
      * action=com.tencent.mm.action.BIZSHORTCUT，
      * extra LauncherUI.Shortcut.LaunchType=launch_type_offline_wallet，
-     * 微信启动后自己打开「向商家付款」付款码页。
-     * 只传参数、不自动点按任何支付按钮；个别版本忽略参数时回退为微信首页并由无障碍提示手动进入。
+     * 微信启动后自己打开「收付款」聚合页：
+     *  - 付款码：聚合页默认就是付款码页，只传参数、不自动点按任何支付按钮；
+     *  - 收款码：聚合页里由无障碍只点一次「二维码收款」，到收款码页才提示成功。
+     * 个别版本忽略参数时回退为微信首页：付款码只提示手动进入，收款码按原 4 步无障碍流程兜底。
      */
-    private fun openWxPayByShortcutExtra(context: Context): Boolean {
+    private fun openWxOfflineWalletByShortcutExtra(context: Context, key: String): Boolean {
+        val label = if (key == ElderGuard.ACTION_WX_RECEIVE_QR) "收款码（收付款页）" else "付款码"
         return try {
             val intent = context.packageManager.getLaunchIntentForPackage(ElderQrUiLogic.WECHAT_PKG)
                 ?: return false
@@ -125,12 +148,12 @@ object ElderQrLauncher {
             context.startActivity(intent)
             ElderLog.log(
                 context, "QR",
-                "微信付款码：已通过 ${ElderQrUiLogic.WX_PAY_SHORTCUT_ACTION} + " +
+                "微信${label}：已通过 ${ElderQrUiLogic.WX_PAY_SHORTCUT_ACTION} + " +
                     "${ElderQrUiLogic.WX_PAY_LAUNCH_TYPE_EXTRA}=${ElderQrUiLogic.WX_PAY_LAUNCH_TYPE_VALUE} 启动",
             )
             true
         } catch (t: Throwable) {
-            ElderLog.log(context, "QR", "微信付款码直达失败：${t.javaClass.simpleName} ${t.message}")
+            ElderLog.log(context, "QR", "微信${label}直达失败：${t.javaClass.simpleName} ${t.message}")
             false
         }
     }
