@@ -1721,23 +1721,22 @@ fun ElderSettingsScreen(
                                     summary = "用到的开源库与参考项目共 ${ElderCredits.projects.size} 个，点进去可逐项查看并打开项目主页",
                                     onClick = { showCredits = true },
                                 )
-                                // v0.15.15：像 VpnAutoSwitch 一样，在关于里放最新版下载入口（releases/latest 永远指向最新版本）
-                                ActionRow(
-                                    title = "最新版本下载",
-                                    summary = "当前 v${BuildConfig.VERSION_NAME}，点开 GitHub Release 下载最新安装包；覆盖安装即可，设置会保留",
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                android.content.Intent(
-                                                    android.content.Intent.ACTION_VIEW,
-                                                    "https://github.com/yaoiwi/anxin-launcher/releases/latest".toUri(),
-                                                )
-                                            )
-                                        }.onFailure { toast(context, "没找到能打开网页的应用") }
-                                    },
-                                )
                             }
                         }
+                        // v0.15.16：只在关于最后放一个超链接，点开 GitHub Release 最新版下载
+                        Text(
+                            "最新版本下载：github.com/yaoiwi/anxin-launcher/releases/latest",
+                            fontSize = 12.sp,
+                            color = SettingsAccent,
+                            modifier = Modifier
+                                .padding(top = 8.dp)
+                                .clickable {
+                                    openCreditLink(
+                                        context,
+                                        "https://github.com/yaoiwi/anxin-launcher/releases/latest",
+                                    )
+                                },
+                        )
                         Spacer(Modifier.height(14.dp))
         }
         }
