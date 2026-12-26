@@ -61,13 +61,23 @@ fun queryPackageLaunchTargets(context: Context, pkg: String): List<PackageLaunch
     }
 
     val bySerial = LinkedHashMap<Long, PackageLaunchTarget>()
+    // v0.15.17：诊断日志（tag AnxDualApp）。个别 ROM（如 MIUI 双开 user 999）对分身空间拿不到
+    // serialNumber，userSerial 会是 -1；这里把每个空间的结果打出来，用户回传日志即可定位弹窗循环问题。
     for (u in users) {
-        val serial = try { um?.getSerialNumberForUser(u) ?: -1L } catch (_: Throwable) { -1L }
-        if (serial < 0L || bySerial.containsKey(serial)) continue
+        val serial = try {
+            um?.getSerialNumberForUser(u) ?: -1L
+        } catch (t: Throwable) {
+            android.util.Log.w("AnxDualApp", "getSerialNumberForUser failed for $u", t)
+            -1L
+        }
+        if (serial < -1L || bySerial.containsKey(serial)) continue
         val isCurrent = u == myUser
         var found: PackageLaunchTarget? = null
         if (la != null) {
-            val list = try { la.getActivityList(pkg, u) } catch (_: Throwable) { null }
+            val list = try { la.getActivityList(pkg, u) } catch (t: Throwable) {
+                android.util.Log.w("AnxDualApp", "getActivityList failed pkg=$pkg user=$u", t)
+                null
+            }
             if (!list.isNullOrEmpty()) {
                 val info = list.firstOrNull { it.componentName?.packageName == pkg } ?: list.first()
                 val comp = info.componentName
@@ -91,9 +101,14 @@ fun queryPackageLaunchTargets(context: Context, pkg: String): List<PackageLaunch
                 found = PackageLaunchTarget(pkg, cls, u, serial, label, isCurrent)
             }
         }
-        if (found != null) bySerial[serial] = found
+        if (found != null) {
+            android.util.Log.d("AnxDualApp", "target pkg=$pkg serial=$serial cls=${found.className} current=$isCurrent")
+            bySerial[serial] = found
+        }
     }
-    return bySerial.values.sortedWith(compareByDescending<PackageLaunchTarget> { it.isCurrentUser }.thenBy { it.userSerial })
+    val out = bySerial.values.sortedWith(compareByDescending<PackageLaunchTarget> { it.isCurrentUser }.thenBy { it.userSerial })
+    android.util.Log.d("AnxDualApp", "query pkg=$pkg users=${users.size} targets=${out.size}")
+    return out
 }
 
 /** 按选定用户空间直接拉起指定组件，不再走系统选择器；失败返回 false，不擅自改开主空间账号 */

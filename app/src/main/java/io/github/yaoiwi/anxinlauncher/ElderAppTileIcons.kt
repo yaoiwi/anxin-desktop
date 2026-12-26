@@ -33,7 +33,7 @@ object ElderAppTileIcons {
         listOf("com.eg.android.AlipayGphone") to Spec(
             "com.eg.android.AlipayGphone", Kind.CHAR, "支", 0xFF0074D2L, WHITE,
         ),
-        listOf("com.ss.android.ugc.aweme") to Spec(
+        listOf("com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.lite") to Spec(
             "com.ss.android.ugc.aweme", Kind.GLYPH, "@mark/note", 0xFF242428L, WHITE,
         ),
         listOf("com.taobao.taobao") to Spec(
@@ -42,7 +42,7 @@ object ElderAppTileIcons {
         listOf("com.autonavi.minimap") to Spec(
             "com.autonavi.minimap", Kind.GLYPH, "@mark/nav", 0xFF007E73L, WHITE,
         ),
-        listOf("com.ss.android.article.news") to Spec(
+        listOf("com.ss.android.article.news", "com.ss.android.article.lite") to Spec(
             "com.ss.android.article.news", Kind.CHAR, "头", 0xFFC62828L, WHITE,
         ),
         listOf("com.sankuai.meituan") to Spec(
@@ -167,6 +167,85 @@ object ElderAppTileIcons {
             "com.huawei.photos",
         ) to Spec(
             "com.android.gallery3d", Kind.GLYPH, "@mark/photo", 0xFF596870L, WHITE,
+        ),
+        // v0.15.17：更多常见应用（社交内容 / 办公购物 / 运营商 / 系统工具）
+        listOf("com.sina.weibo") to Spec(
+            "com.sina.weibo", Kind.CHAR, "微", 0xFFE6162DL, WHITE,
+        ),
+        listOf("com.xingin.xhs") to Spec(
+            "com.xingin.xhs", Kind.CHAR, "红", 0xFFFF2442L, WHITE,
+        ),
+        listOf("tv.danmaku.bili") to Spec(
+            "tv.danmaku.bili", Kind.CHAR, "B", 0xFF00A1D6L, WHITE,
+        ),
+        listOf("com.alibaba.android.rimet") to Spec(
+            "com.alibaba.android.rimet", Kind.CHAR, "钉", 0xFF1677FFL, WHITE,
+        ),
+        listOf("com.tencent.wework") to Spec(
+            "com.tencent.wework", Kind.CHAR, "企", 0xFF1F7DEBL, WHITE,
+        ),
+        listOf("cn.wps.moffice_eng", "cn.wps.moffice", "com.kingsoft.moffice") to Spec(
+            "cn.wps.moffice_eng", Kind.CHAR, "W", 0xFFC8102EL, WHITE,
+        ),
+        listOf("com.tmall.wireless") to Spec(
+            "com.tmall.wireless", Kind.CHAR, "猫", 0xFFFF0036L, WHITE,
+        ),
+        listOf("com.taobao.idlefish") to Spec(
+            "com.taobao.idlefish", Kind.CHAR, "闲", 0xFFFFE60FL, 0xFF5A4A00L,
+        ),
+        listOf("com.sankuai.meituan.takeoutnew") to Spec(
+            "com.sankuai.meituan.takeoutnew", Kind.CHAR, "卖", 0xFFFFC300L, 0xFF6A4A00L,
+        ),
+        listOf("com.zhihu.android") to Spec(
+            "com.zhihu.android", Kind.CHAR, "知", 0xFF0084FFL, WHITE,
+        ),
+        listOf("com.netease.newsreader.activity") to Spec(
+            "com.netease.newsreader.activity", Kind.CHAR, "易", 0xFFC20C0CL, WHITE,
+        ),
+        listOf("com.hunantv.imgo.activity") to Spec(
+            "com.hunantv.imgo.activity", Kind.CHAR, "芒", 0xFFEF7D00L, WHITE,
+        ),
+        listOf("com.greenpoint.android.mc10086.shell") to Spec(
+            "com.greenpoint.android.mc10086.shell", Kind.CHAR, "移", 0xFF0085D0L, WHITE,
+        ),
+        listOf("com.sinovatech.unicom.ui") to Spec(
+            "com.sinovatech.unicom.ui", Kind.CHAR, "联", 0xFFE60027L, WHITE,
+        ),
+        listOf("com.ct.client") to Spec(
+            "com.ct.client", Kind.CHAR, "电", 0xFF0079C1L, WHITE,
+        ),
+        listOf(
+            "com.huawei.appmarket",
+            "com.xiaomi.market",
+            "com.heytap.market",
+            "com.bbk.appstore",
+            "com.vivo.appstore",
+            "com.tencent.android.qqdownloader",
+            "com.baidu.appsearch",
+        ) to Spec(
+            "com.huawei.appmarket", Kind.GLYPH, "@mark/globe", 0xFF00A862L, WHITE,
+        ),
+        listOf(
+            "com.android.calculator2",
+            "com.miui.calculator",
+            "com.huawei.calculator",
+            "com.coloros.calculator",
+            "com.vivo.calculator",
+            "com.sec.android.app.popupcalculator",
+        ) to Spec(
+            "com.android.calculator2", Kind.CHAR, "算", 0xFF455A64L, WHITE,
+        ),
+        listOf(
+            "com.android.deskclock",
+            "com.huawei.deskclock",
+            "com.coloros.alarm",
+            "com.vivo.alarm",
+            "com.sec.android.app.clockpackage",
+        ) to Spec(
+            "com.android.deskclock", Kind.GLYPH, "@mark/clock", 0xFF3949ABL, WHITE,
+        ),
+        listOf("com.android.settings") to Spec(
+            "com.android.settings", Kind.CHAR, "设", 0xFF5E6D77L, WHITE,
         ),
     )
 

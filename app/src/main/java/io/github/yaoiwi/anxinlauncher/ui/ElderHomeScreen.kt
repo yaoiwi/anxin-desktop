@@ -981,9 +981,15 @@ private fun HomeContent(
             val targets = try { queryPackageLaunchTargets(context, pkg) } catch (_: Throwable) { emptyList() }
             if (targets.size >= 2) {
                 val savedVal = try { prefs.getDualChoiceValue(pkg) } catch (_: Throwable) { null }
-                val chosen = targets.firstOrNull {
-                    ElderDualAppLogic.matchesChoice(savedVal, it.userSerial, it.className)
-                }
+                android.util.Log.d("AnxDualApp", "open pkg=$pkg saved=${savedVal != null} targets=${targets.size} " +
+                    targets.joinToString(";") { "serial=${it.userSerial} cls=${it.className}" })
+                val chosen = targets.getOrNull(
+                    ElderDualAppLogic.pickTargetIndex(
+                        savedVal,
+                        targets.map { it.userSerial },
+                        targets.map { it.className },
+                    ),
+                )
                 if (chosen != null) {
                     if (!launchPackageTarget(context, chosen)) {
                         toast(context, "默认的那个暂时打不开，可长按卡片编辑重选默认")
@@ -1003,12 +1009,20 @@ private fun HomeContent(
             targets = promptData.third,
             currentChoiceValue = null,
             onSelect = { target ->
-                try {
+                val saved = try {
                     prefs.setDualChoice(
                         promptData.first,
                         ElderDualAppLogic.SavedChoice(target.userSerial, target.className),
                     )
-                } catch (_: Throwable) {}
+                    true
+                } catch (t: Throwable) {
+                    android.util.Log.w("AnxDualApp", "save dual choice failed pkg=${promptData.first}", t)
+                    false
+                }
+                android.util.Log.d(
+                    "AnxDualApp",
+                    "picked pkg=${promptData.first} serial=${target.userSerial} cls=${target.className} saved=$saved",
+                )
                 dualPrompt = null
                 if (!launchPackageTarget(context, target)) {
                     toast(context, "这个应用暂时打不开，请确认它在系统里已开启")

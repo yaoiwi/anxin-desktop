@@ -238,9 +238,11 @@ internal fun ElderCardEditDialog(
                             var choiceVal by remember(tileKey) { mutableStateOf(dualPrefs.getDualChoiceValue(tileKey)) }
                             var showChooser by remember(tileKey) { mutableStateOf(false) }
                             val labels = dualOptionLabels(label, dualTargets)
-                            val matchedIndex = dualTargets.indexOfFirst {
-                                ElderDualAppLogic.matchesChoice(choiceVal, it.userSerial, it.className)
-                            }
+                            val matchedIndex = ElderDualAppLogic.pickTargetIndex(
+                                choiceVal,
+                                dualTargets.map { it.userSerial },
+                                dualTargets.map { it.className },
+                            )
                             Spacer(Modifier.height(14.dp))
                             Text("双开默认应用", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(4.dp))

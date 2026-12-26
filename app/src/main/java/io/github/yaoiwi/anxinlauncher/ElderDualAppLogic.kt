@@ -8,11 +8,13 @@ package io.github.yaoiwi.anxinlauncher
 object ElderDualAppLogic {
     data class SavedChoice(val userSerial: Long, val className: String)
 
-    /** 存进偏好字符串的格式：每行 pkg<TAB>userSerial<TAB>className（包名和类名天然不含 TAB/换行） */
+    /** 存进偏好字符串的格式：每行 pkg<TAB>userSerial<TAB>className（包名和类名天然不含 TAB/换行）。
+     *  v0.15.17：允许 userSerial = -1（部分 ROM 对双开/分身空间拿不到 serial，如 MIUI 的 XSpace user 999），
+     *  只过滤明确非法的 < -1，否则这类设备上每次保存都会被静默丢弃、每次点击都要重新选。 */
     fun encodeMap(map: Map<String, SavedChoice>): String {
         val sb = StringBuilder()
         for ((pkg, c) in map) {
-            if (pkg.isBlank() || c.className.isBlank() || c.userSerial < 0L) continue
+            if (pkg.isBlank() || c.className.isBlank() || c.userSerial < -1L) continue
             if (pkg.contains('\t') || pkg.contains('\n') || c.className.contains('\t') || c.className.contains('\n')) continue
             if (sb.isNotEmpty()) sb.append('\n')
             sb.append(pkg).append('\t').append(c.userSerial).append('\t').append(c.className)
@@ -29,7 +31,7 @@ object ElderDualAppLogic {
             val pkg = parts[0]
             val serial = parts[1].toLongOrNull()
             val cls = parts[2]
-            if (pkg.isBlank() || serial == null || serial < 0L || cls.isBlank()) continue
+            if (pkg.isBlank() || serial == null || serial < -1L || cls.isBlank()) continue
             out[pkg] = SavedChoice(serial, cls)
         }
         return out
@@ -45,7 +47,7 @@ object ElderDualAppLogic {
         val parts = valueRaw.split('\t')
         if (parts.size != 2) return null
         val serial = parts[0].toLongOrNull() ?: return null
-        if (serial < 0L || parts[1].isBlank()) return null
+        if (serial < -1L || parts[1].isBlank()) return null
         return SavedChoice(serial, parts[1])
     }
 
@@ -77,5 +79,19 @@ object ElderDualAppLogic {
         isCurrentUser -> "$baseLabel（主应用）"
         dualIndex <= 0 -> "$baseLabel（双开应用）"
         else -> "$baseLabel（双开应用 ${dualIndex + 1}）"
+    }
+
+    /**
+     * v0.15.17：按已保存的选择挑出要打开的目标下标；返回 -1 表示没有可直达的默认（需要重新询问）。
+     * 顺序：先精确 (userSerial, className) 匹配；miss 且确实保存过时，退而按 className 匹配，
+     * 但只在唯一命中时才直达（同类名多个空间时无法区分，宁可再问一次也不开错账号）。
+     */
+    fun pickTargetIndex(savedVal: String?, userSerials: List<Long>, classNames: List<String>): Int {
+        if (savedVal.isNullOrBlank()) return -1
+        val saved = parseChoiceValue(savedVal) ?: return -1
+        val exact = userSerials.indexOfFirst { it == saved.userSerial }
+        if (exact >= 0 && classNames.getOrNull(exact) == saved.className) return exact
+        val byClass = classNames.withIndex().filter { it.value == saved.className }
+        return if (byClass.size == 1) byClass[0].index else -1
     }
 }

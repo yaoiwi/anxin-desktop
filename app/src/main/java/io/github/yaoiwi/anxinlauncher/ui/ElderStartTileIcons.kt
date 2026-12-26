@@ -391,6 +391,13 @@ private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
             }, tint, style = stroke)
         }
 
+        // v0.15.17：时钟盘面 + 时针分针（时钟 / 闹钟类应用共用）
+        key == "@mark/clock" -> {
+            circle(12f, 12f, 8.3f)
+            line(12f, 12f, 12f, 6.9f)
+            line(12f, 12f, 15.7f, 14.3f)
+        }
+
         else -> {
             rrect(4.2f, 4.2f, 15.6f, 15.6f, 3f)
             dot(12f, 12f, 2.1f)
