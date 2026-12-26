@@ -1463,18 +1463,19 @@ private fun HomeContent(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        // v0.6.0 首页底部只保留「家人」，减少误触；紧急求助移到家人页底部（仍需长按 2 秒）
-        BigActionButton(
-            text = "家人",
-            fontTier = fontTier,
-            modifier = Modifier.fillMaxWidth(),
-            background = if (wpStyle) ElderWpTiles.orange else ElderAccentFill,
-            contentColor = if (wpStyle) ElderWpTiles.onTile else ElderOnAccent,
-            corner = if (wpStyle) 0.dp else 20.dp,
-            onClick = onOpenFamily,
-        )
+        // v0.6.0 非 Windows 主题首页底部保留「家人」入口；Windows 磁贴主题与 v0.15.3 一致不显示
+        if (!wpStyle) {
+            Spacer(Modifier.height(12.dp))
+            BigActionButton(
+                text = "家人",
+                fontTier = fontTier,
+                modifier = Modifier.fillMaxWidth(),
+                background = ElderAccentFill,
+                contentColor = ElderOnAccent,
+                corner = 20.dp,
+                onClick = onOpenFamily,
+            )
+        }
     }
 
     // v0.14.0：「今日提醒」磁贴点开看今天的药与日程（有未确认提醒时走上面的逐项确认弹窗）
