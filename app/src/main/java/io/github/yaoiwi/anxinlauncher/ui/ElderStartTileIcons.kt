@@ -89,11 +89,10 @@ private fun parseLawnIcon(name: String): List<Pair<Path, Float>>? = lawnIconCach
 }
 
 private fun DrawScope.drawGlyph(rawKey: String, tint: Color, bg: Color) {
-    // v0.15.25：系统内置动作优先走 Lawnicons 系统图标，与常用应用磁贴统一线条风格；
-    // 保留手绘语义图形的动作（未接来电/大字拨号/亮度/扫一扫/家人/微信通话等）线宽同步统一到 1.5/1.25
+    // v0.15.26：所有图标（含 Lawnicons 路径与手绘语义图形）线条统一 1.5 圆头圆角
+    // 系统内置动作优先走 Lawnicons 系统图标；未接来电/大字拨号/亮度/扫一扫/家人/微信通话保留手绘
     val key = ElderLawnicons.forSystemAction(rawKey) ?: rawKey
     val stroke = Stroke(width = 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val fine = Stroke(width = 1.25f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
     fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
         drawLine(tint, Offset(x1, y1), Offset(x2, y2), strokeWidth = stroke.width, cap = StrokeCap.Round)
@@ -176,7 +175,7 @@ private fun DrawScope.drawGlyph(rawKey: String, tint: Color, bg: Color) {
             drawPath(Path().apply {
                 moveTo(13.5f, 3.5f); lineTo(20.5f, 3.5f); lineTo(20.5f, 10.5f)
                 moveTo(20f, 4f); lineTo(14.5f, 9.5f)
-            }, tint, style = fine)
+            }, tint, style = stroke)
         }
 
         key == ElderGuard.ACTION_DIALPAD -> {
@@ -270,7 +269,7 @@ private fun DrawScope.drawGlyph(rawKey: String, tint: Color, bg: Color) {
             circle(8f, 10f, 1.9f)
             drawPath(Path().apply {
                 moveTo(5f, 16.4f); cubicTo(5f, 13.6f, 11f, 13.6f, 11f, 16.4f)
-            }, tint, style = fine)
+            }, tint, style = stroke)
             line(13.5f, 9.4f, 18f, 9.4f)
             line(13.5f, 12.4f, 18f, 12.4f)
             line(13.5f, 15.4f, 16.4f, 15.4f)
@@ -286,11 +285,11 @@ private fun DrawScope.drawGlyph(rawKey: String, tint: Color, bg: Color) {
 
         // 收款码：标准二维码定位框（左上、右上、左下）+ 右下码点，一眼认出是收款二维码
         key == ElderGuard.ACTION_WX_RECEIVE_QR || key == ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> {
-            rrect(3f, 3f, 6.4f, 6.4f, 1.1f, style = fine)
+            rrect(3f, 3f, 6.4f, 6.4f, 1.1f, style = stroke)
             rrect(4.9f, 4.9f, 2.6f, 2.6f, 0.5f, style = null, fill = tint)
-            rrect(14.6f, 3f, 6.4f, 6.4f, 1.1f, style = fine)
+            rrect(14.6f, 3f, 6.4f, 6.4f, 1.1f, style = stroke)
             rrect(16.5f, 4.9f, 2.6f, 2.6f, 0.5f, style = null, fill = tint)
-            rrect(3f, 14.6f, 6.4f, 6.4f, 1.1f, style = fine)
+            rrect(3f, 14.6f, 6.4f, 6.4f, 1.1f, style = stroke)
             rrect(4.9f, 16.5f, 2.6f, 2.6f, 0.5f, style = null, fill = tint)
             rrect(14.6f, 14.6f, 2.6f, 2.6f, 0.4f, style = null, fill = tint)
             rrect(18.4f, 14.6f, 2.6f, 2.6f, 0.4f, style = null, fill = tint)
@@ -367,7 +366,7 @@ private fun DrawScope.drawGlyph(rawKey: String, tint: Color, bg: Color) {
 
         key == "@mark/globe" -> {
             circle(12f, 12f, 8.3f)
-            drawOval(tint, Offset(8.7f, 3.7f), Size(6.6f, 16.6f), style = fine)
+            drawOval(tint, Offset(8.7f, 3.7f), Size(6.6f, 16.6f), style = stroke)
             line(3.7f, 12f, 20.3f, 12f)
         }
 
@@ -383,7 +382,7 @@ private fun DrawScope.drawGlyph(rawKey: String, tint: Color, bg: Color) {
                 moveTo(20.5f, 3.5f); lineTo(3.5f, 10.8f); lineTo(10.4f, 13.6f); lineTo(13.2f, 20.5f)
                 close()
             }, tint, style = stroke)
-            drawLine(tint, Offset(10.4f, 13.6f), Offset(20.5f, 3.5f), strokeWidth = fine.width, cap = StrokeCap.Round)
+            drawLine(tint, Offset(10.4f, 13.6f), Offset(20.5f, 3.5f), strokeWidth = stroke.width, cap = StrokeCap.Round)
         }
 
         key == "@mark/wave" -> {
