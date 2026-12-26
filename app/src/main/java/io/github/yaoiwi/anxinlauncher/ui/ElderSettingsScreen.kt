@@ -214,6 +214,9 @@ fun ElderSettingsScreen(
     val remindersStore = remember { ElderRemindersStore(context) }
     var remindersCount by remember { mutableStateOf(remindersStore.load().size) }
     var sosAutoSms by remember { mutableStateOf(prefs.sosAutoSms) }
+    var sosRecipientIds by remember { mutableStateOf(prefs.sosRecipientIds) }
+    var showSosRecipients by remember { mutableStateOf(false) }
+    var sosRecipientsTick by remember { mutableStateOf(0) }
     var showReminders by remember { mutableStateOf(false) }
     // v0.10.0：从长辈桌面「首次提醒」直达权限 / 保活（未完成向导时直接跳到对应步骤）
     val requestedPanel = initialPanel
@@ -269,6 +272,8 @@ fun ElderSettingsScreen(
                 medsCount = try { ElderMedsStore(context).load().size } catch (_: Throwable) { medsCount }
                 remindersCount = try { ElderRemindersStore(context).load().size } catch (_: Throwable) { remindersCount }
                 sosAutoSms = prefs.sosAutoSms
+                sosRecipientIds = prefs.sosRecipientIds
+                sosRecipientsTick++
                 callLogGranted = context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
                     android.content.pm.PackageManager.PERMISSION_GRANTED
                 smsGranted = context.checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
@@ -457,6 +462,7 @@ fun ElderSettingsScreen(
                     wxAutoAnswer = prefs.wxAutoAnswer,
                     homeStyle = homeStyle,
                     sosAutoSms = prefs.sosAutoSms,
+                    sosRecipientIds = prefs.sosRecipientIds,
                     speakReminders = prefs.speakReminders,
                     quietHours = prefs.quietHours,
                     returnHomeAfterCall = prefs.returnHomeAfterCall,
@@ -541,6 +547,10 @@ fun ElderSettingsScreen(
         hasBackupData = familyCount > 0 || medsCount > 0 || remindersCount > 0 ||
             !io.github.yaoiwi.anxinlauncher.ElderInfoCards.isEmpty(infoCard),
         pinEnabled = prefs.pinEnabled && prefs.hasPin,
+        sosSmsOn = prefs.sosAutoSms,
+        sosSmsPermissionGranted = try {
+            context.checkSelfPermission(android.Manifest.permission.SEND_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } catch (_: Throwable) { smsGranted },
             wizardDone = prefs.setupWizardDone,
             nowMs = System.currentTimeMillis(),
         )
@@ -925,9 +935,13 @@ fun ElderSettingsScreen(
                                 Text("紧急求助自动短信", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
                                 Spacer(Modifier.height(3.dp))
                                 Text(
-                                    if (sosAutoSms) "已开启：长按 2 秒进紧急求助时，自动给最多 3 位家人发求助短信并附最后已知位置（无定位则附家庭住址）"
-                                    else "未开启（默认）：仅打开紧急求助拨号页；开启需授权短信与粗略定位",
-                                    fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
+                                    when {
+                                        sosAutoSms && !smsGranted -> "已开启但「发送短信」权限未允许（可能被系统收回）！短信发不出，请点右侧重新授权"
+                                        sosAutoSms -> "已开启：长按 2 秒进紧急求助时，自动给指定最多 3 位家人发求助短信并附位置（无定位附住址）"
+                                        else -> "未开启（默认）：仅打开紧急求助拨号页；开启需授权短信与粗略定位"
+                                    },
+                                    fontSize = 13.sp, lineHeight = 19.sp,
+                                    color = if (sosAutoSms && !smsGranted) MiuixTheme.colorScheme.error else SettingsSubInk,
                                 )
                             }
                             Spacer(Modifier.padding(start = 8.dp))
@@ -946,6 +960,16 @@ fun ElderSettingsScreen(
                                 }
                             })
                         }
+                        ActionRow(
+                            title = if (sosAutoSms && !smsGranted) "紧急短信接收人（注意：短信权限缺失）" else "紧急短信接收人",
+                            summary = run {
+                                val t = sosRecipientsTick
+                                val _unused = t
+                                try { io.github.yaoiwi.anxinlauncher.ElderSosSms.recipientSummary(familyStore.load(), sosRecipientIds) }
+                                catch (_: Throwable) { "点这里选择最多 3 位接收求助短信的家人" }
+                            },
+                            onClick = { showSosRecipients = true },
+                        )
                             shown = true
                         }
                         if (search.rowVisible(K.REMINDERS, allAux)) {
@@ -1797,6 +1821,21 @@ fun ElderSettingsScreen(
     // v0.15.0：家属配置清单弹窗（只列缺项，已完成折叠）
     if (showHealthCheck) {
         familyChecklist?.let { checklist ->
+    if (showSosRecipients) {
+        ElderSosRecipientsDialog(
+            contacts = try { familyStore.load() } catch (_: Throwable) { emptyList() },
+            initialSelectedRaw = sosRecipientIds,
+            onSave = { raw ->
+                prefs.sosRecipientIds = raw
+                sosRecipientIds = prefs.sosRecipientIds
+                sosRecipientsTick++
+                showSosRecipients = false
+                toast(context, "已保存紧急短信接收人")
+            },
+            onDismiss = { showSosRecipients = false },
+        )
+    }
+
             ElderFamilyChecklistDialog(
                 checklist = checklist,
                 onAction = { key ->
@@ -1810,6 +1849,12 @@ fun ElderSettingsScreen(
                             showKeepAlive = true
                         }
                         "accessibility" -> WeChatCallLauncher.openAccessibilitySettings(context)
+                        "sosSms" -> sosPermissionLauncher.launch(
+                            arrayOf(
+                                android.Manifest.permission.SEND_SMS,
+                                android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                            )
+                        )
                         "backup" -> {
                             exportPassword = null
                             val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())
@@ -2019,6 +2064,9 @@ fun ElderSettingsScreen(
                             tileColors = data.tileColors
                             prefs.sosAutoSms = data.prefs.sosAutoSms && smsGranted
                             sosAutoSms = prefs.sosAutoSms
+                            prefs.sosRecipientIds = data.prefs.sosRecipientIds
+                            sosRecipientIds = prefs.sosRecipientIds
+                            sosRecipientsTick++
                             prefs.wxAutoAnswer = data.prefs.wxAutoAnswer
                             WeChatCallAccessibilityService.instance?.setAutoAnswer(data.prefs.wxAutoAnswer)
                             wxAutoAnswer = data.prefs.wxAutoAnswer

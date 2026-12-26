@@ -63,7 +63,7 @@ object ElderSettingsKeywords {
     const val INFO_CARD = "紧急信息卡 信息卡 住址 血型 病史 过敏 常用药 导航 急救 家庭住址"
     const val MEDS = "吃药提醒 吃药 药物 用药 药盒 药单 服药"
     const val MISSED = "未接来电 未接 漏接 回拨 通话记录"
-    const val SOS_SMS = "紧急求助自动短信 紧急求助 求助短信 自动短信 定位 求助"
+    const val SOS_SMS = "紧急求助自动短信 紧急求助 求助短信 自动短信 定位 求助 接收人 紧急短信联系人"
     const val REMINDERS = "通用提醒 复诊 缴费 生日 日程 提醒 纪念日"
     const val REPEAT_RING = "提醒没确认就重复响铃 重复响铃 没确认 未确认 重复 响铃 再响"
     const val SPEAK_REMINDERS = "提醒到点语音播报 语音播报 朗读 播报 语音 到点"

@@ -24,6 +24,9 @@ object ElderHealthCheck {
         val nowMs: Long,
         /** v0.15.1：系统无障碍开关开着、但服务正在重连（与「开关未开启」分开，后者才算缺项） */
         val accessibilityConnecting: Boolean = false,
+        /** v0.15.3：紧急求助自动短信开关与「发送短信」权限是否仍有效（未开启 SOS 时权限项不列入缺项） */
+        val sosSmsOn: Boolean = false,
+        val sosSmsPermissionGranted: Boolean = true,
     )
 
     data class Item(
@@ -246,6 +249,17 @@ fun buildFamilyChecklist(input: ElderHealthCheck.Input, contactCount: Int, canOp
             detail = b.detail,
             ok = b.ok,
             actionLabel = b.actionLabel,
+        )
+    }
+    if (input.sosSmsOn) {
+        val sosOk = input.sosSmsPermissionGranted
+        recommended += ChecklistItem(
+            key = "sosSms",
+            title = "求助短信权限",
+            detail = if (sosOk) "紧急求助自动短信已开启，「发送短信」权限已允许"
+            else "紧急求助自动短信已开启，但「发送短信」权限未允许或被系统收回，真求助时短信会发不出",
+            ok = sosOk,
+            actionLabel = if (sosOk) "" else "去允许",
         )
     }
     return FamilyChecklist(essential = essential, recommended = recommended)

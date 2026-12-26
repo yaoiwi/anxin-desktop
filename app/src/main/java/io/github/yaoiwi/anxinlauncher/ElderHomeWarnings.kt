@@ -28,6 +28,8 @@ object ElderHomeWarnings {
     const val TARGET_ACCESSIBILITY = "accessibility"
     /** 点击黄条跳到系统通知使用权设置 */
     const val TARGET_NOTIFICATION_ACCESS = "notification_access"
+    /** 点击黄条去重新允许「发送短信」运行时权限 */
+    const val TARGET_SMS_PERMISSION = "sms_permission"
 
     data class ServiceWarning(val target: String, val text: String)
 
@@ -61,6 +63,8 @@ object ElderHomeWarnings {
         remoteSmsOn: Boolean,
         notificationAccess: Boolean,
         inReconnectGrace: Boolean = false,
+        sosSmsOn: Boolean = false,
+        smsPermissionGranted: Boolean = true,
     ): List<ServiceWarning> = buildList {
         if (needsWeChatHelper && accessibilityEnabledInSettings && !accessibilityConnected && !inReconnectGrace) {
             add(
@@ -75,6 +79,14 @@ object ElderHomeWarnings {
                 ServiceWarning(
                     TARGET_NOTIFICATION_ACCESS,
                     "短信报平安 / 找手机的通知使用权被系统关了，点这里重新开启 ›",
+                )
+            )
+        }
+        if (sosSmsOn && !smsPermissionGranted) {
+            add(
+                ServiceWarning(
+                    TARGET_SMS_PERMISSION,
+                    "紧急求助自动短信的「发送短信」权限未允许（可能被系统收回），点这里去允许 ›",
                 )
             )
         }

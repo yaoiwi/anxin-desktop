@@ -49,6 +49,8 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         val altName: String?,
         val mode: WeChatCallMode,
         val startedAt: Long,
+        /** v0.15.3：失败兜底时给老人「一键改打普通电话」的号码（未提供则空） */
+        val fallbackPhone: String = "",
     ) {
         /** v0.7.1：备注名搜不到时自动改用家人姓名重搜 */
         var usingAlt: Boolean = false
@@ -462,12 +464,12 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         try { maybeStartIncomingCallWatch() } catch (_: Throwable) {}
     }
 
-    fun startCall(name: String, mode: WeChatCallMode, fallbackName: String? = null) {
+    fun startCall(name: String, mode: WeChatCallMode, fallbackName: String? = null, fallbackPhone: String? = null) {
         stopInternal()
         val now = SystemClock.uptimeMillis()
         val primary = name.trim()
         val alt = fallbackName?.trim()?.takeIf { it.isNotEmpty() && it != primary }
-        task = Task(primaryName = primary, altName = alt, mode = mode, startedAt = now)
+        task = Task(primaryName = primary, altName = alt, mode = mode, startedAt = now, fallbackPhone = fallbackPhone?.trim().orEmpty())
         hint("正在打开微信找「$primary」…", 4_000L)
         val opened = WeChatCallLauncher.openWeChatHome(applicationContext)
         ElderLog.init(applicationContext)
@@ -578,11 +580,39 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
      * 结束当前任务并把原因显示在屏幕顶部的状态条上。
      * v0.7.1 起不再依赖后台 Toast（国产 ROM 常把后台通知拦掉，用户只看到开始那一条，以为没反应）。
      */
-    private fun finish(message: String, longToast: Boolean = true) {
-        val elapsed = task?.let { SystemClock.uptimeMillis() - it.startedAt }
-        ElderLog.log(applicationContext, "WX", "任务结束(用时 ${elapsed ?: -1}ms): $message")
+    private fun finish(message: String, longToast: Boolean = true, isCallFailure: Boolean = false) {
+        val t = task
+        val elapsed = t?.let { SystemClock.uptimeMillis() - it.startedAt }
+        ElderLog.log(applicationContext, "WX", "任务结束(用时 ${elapsed ?: -1}ms): $message" + if (isCallFailure) " [自动拨号失败]" else "")
         stopInternal()
         hint(message, if (longToast) 6_000L else 3_000L)
+        // v0.15.3：自动拨号最终失败（非老人主动切走）时兜底拉回桌面，并在桌面弹常驻大字说明与一键改打普通电话
+        if (isCallFailure && t != null) scheduleCallFailureFallback(t, message)
+    }
+
+    private fun scheduleCallFailureFallback(t: Task, message: String) {
+        val app = applicationContext
+        val failAt = System.currentTimeMillis()
+        try {
+            val prefs = ElderPrefs(app)
+            prefs.saveWxDialFailure(message = message, phone = t.fallbackPhone, contact = t.primaryName, atMs = failAt)
+        } catch (_: Throwable) {}
+        handler.postDelayed({
+            try {
+                if (instance !== this) return@postDelayed
+                val prefs = ElderPrefs(app)
+                // 期间若已有更新的一次失败，或老人已经手动点掉了这条提示，就不再重复拉回
+                if (prefs.wxDialFailureAtMs != failAt || prefs.wxDialFailureDismissedAtMs >= failAt) return@postDelayed
+                val fg = try { liveForegroundPackage() } catch (_: Throwable) { null }
+                if (WxDialFailureLogic.shouldPullHomeAfterFailure(fg, packageName, WeChatCallLauncher.PKG)) {
+                    val ok = ElderCallReturn.returnHome(app)
+                    if (!ok) try { performGlobalAction(GLOBAL_ACTION_HOME) } catch (_: Throwable) {}
+                    ElderLog.log(app, "WX", "自动拨号失败兜底回桌面结果=$ok（前台=$fg）")
+                } else {
+                    ElderLog.log(app, "WX", "自动拨号失败，但老人已切到 $fg，不强行拉回（下次回桌面显示原因）")
+                }
+            } catch (_: Throwable) {}
+        }, WX_FAIL_RETURN_DELAY_MS)
     }
 
     /** 在微信/支付宝界面上方显示一条不拦触摸的状态提示；失败时回退到 Toast */
@@ -810,7 +840,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         val now = SystemClock.uptimeMillis()
         t.tickCount++
         if (now - t.startedAt > TIMEOUT_MS) {
-            finish("微信自动操作已超时，已停在当前页面，可手动点微信「+」继续")
+            finish("微信自动操作已超时，已停在当前页面，可手动点微信「+」继续", isCallFailure = true)
             return
         }
 
@@ -829,7 +859,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                 )
             }
             if (!t.enteredWeChat) {
-                if (now - t.startedAt > 12_000L) finish("没能打开微信，请点卡片重试")
+                if (now - t.startedAt > 12_000L) finish("没能打开微信，请点卡片重试", isCallFailure = true)
                 return
             }
             // 首次开微信语音/视频会弹系统麦克风/相机权限：提示点「允许」并继续等待，不再误判成离开微信
@@ -894,7 +924,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                             applicationContext, "WX",
                             "微信界面读不到任何文字（nodes=${nodes.size}，可能是节点树被微信限制）",
                         )
-                        finish("微信没有向无障碍服务开放界面：请到系统设置 → 无障碍，把「安心桌面 · 微信通话助手」关闭后重新打开一次")
+                        finish("微信没有向无障碍服务开放界面：请到系统设置 → 无障碍，把「安心桌面 · 微信通话助手」关闭后重新打开一次", isCallFailure = true)
                         return
                     }
                 } else {
@@ -1040,7 +1070,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
             if (current != name) {
                 if (t.lastSearchQuery == name && now - t.lastSearchAt < 1_600L) return
                 if (t.inputAttempts >= 12) {
-                    finish("没能在微信搜索框输入「$name」，请手动在微信里搜索并拨号")
+                    finish("没能在微信搜索框输入「$name」，请手动在微信里搜索并拨号", isCallFailure = true)
                     return
                 }
                 // 先让搜索框拿到焦点：单独一次点击后等下一轮再写，避免刚点开就写入失败；
@@ -1110,7 +1140,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         if (searchEditable != null && t.lastSearchQuery == name && waitedSinceSearch > 1_500L) {
             if (noResultHint || waitedSinceSearch > 13_000L) {
                 if (switchToAlternateName(t, now)) return
-                finish("微信里没找到「$name」，请子女在「管理家人」里填对微信备注名")
+                finish("微信里没找到「$name」，请子女在「管理家人」里填对微信备注名", isCallFailure = true)
                 return
             }
         }
@@ -1153,7 +1183,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
             val settle = if (t.searchSubmitClickCount > 0) 3_000L else 1_500L
             if (waitedSinceSearch < settle) return
             if (switchToAlternateName(t, now)) return
-            finish("微信联系人里没找到「$name」（同名只在聊天记录里），请子女核对「管理家人」里的微信备注名")
+            finish("微信联系人里没找到「$name」（同名只在聊天记录里），请子女核对「管理家人」里的微信备注名", isCallFailure = true)
             return
         }
         val candidate = rowPick?.node
@@ -1164,7 +1194,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
             t.sameClickCount = if (sig == t.lastClickRect) t.sameClickCount + 1 else 1
             t.lastClickRect = sig
             if (t.sameClickCount >= 4) {
-                finish("点不开「$name」的聊天，请手动进入微信点 TA 后拨号")
+                finish("点不开「$name」的聊天，请手动进入微信点 TA 后拨号", isCallFailure = true)
                 return
             }
             val ok = clickNodeOrParent(candidate)
@@ -1189,7 +1219,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
             if (now - t.lastClickAt >= 900L) {
                 if (searchEntry != null) {
                     if (t.searchEntryClicks >= 4) {
-                        finish("微信搜索入口打不开，请手动在微信里点「搜索」找「$name」")
+                        finish("微信搜索入口打不开，请手动在微信里点「搜索」找「$name」", isCallFailure = true)
                         return
                     }
                     val ok = clickNodeOrParent(searchEntry)
@@ -1224,7 +1254,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                     }
                 }
                 if (now - t.lastSearchEntryClickAt > 2_500L) {
-                    finish("没找到微信的搜索入口，请手动在微信里点「搜索」找「$name」")
+                    finish("没找到微信的搜索入口，请手动在微信里点「搜索」找「$name」", isCallFailure = true)
                 }
             }
             return
@@ -1250,7 +1280,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         val backBtn = findBackButton(nodes, h)
         if (backBtn != null) {
             if (t.backCount >= 3) {
-                finish("没能回到微信首页，请手动在微信里点「搜索」找「$name」")
+                finish("没能回到微信首页，请手动在微信里点「搜索」找「$name」", isCallFailure = true)
                 return
             }
             if (now - t.lastClickAt >= 1_200L) {
@@ -1270,7 +1300,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
             return
         }
         if (now - t.noMainSince > 10_000L) {
-            finish("没认出微信当前页面，已停在微信里；请手动在微信里点「搜索」找「$name」")
+            finish("没认出微信当前页面，已停在微信里；请手动在微信里点「搜索」找「$name」", isCallFailure = true)
         }
     }
 
@@ -1466,6 +1496,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
                 finish(
                     "微信聊天菜单没能打开，请手动点聊天页右下角的「+」，再选「" +
                         (if (t.mode.isVoice) "语音通话" else "视频通话") + "」",
+                    isCallFailure = true,
                 )
                 return
             }
@@ -1504,7 +1535,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
     /** 菜单连点无反应时收起面板回到聊天页重试（最多两次）；仍失败则停手并说明原因 */
     private fun recoverFromStuck(t: Task, nodes: List<AccessibilityNodeInfo>) {
         if (t.recoveryCount >= 2) {
-            finish("没找到「${t.name}」的${t.mode.label}按钮，请手动点微信「+」选择")
+            finish("没找到「${t.name}」的${t.mode.label}按钮，请手动点微信「+」选择", isCallFailure = true)
             return
         }
         t.recoveryCount++
@@ -1590,6 +1621,7 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         /** 来电观察节奏：800ms 一次足够跟上微信来电弹窗 */
         private const val WATCHER_TICK_MS = 800L
         private const val WX_RETURN_TICK_MS = 1_000L
+        private const val WX_FAIL_RETURN_DELAY_MS = 2_500L
         /** v0.8.0：自检只读检测的轮询间隔与总超时（等微信冷启动完成） */
         private const val PROBE_FIRST_DELAY_MS = 1_200L
         private const val PROBE_TICK_MS = 500L

@@ -395,6 +395,7 @@ object WeChatCallLauncher {
         contactName: String,
         mode: WeChatCallMode,
         fallbackName: String? = null,
+        fallbackPhone: String? = null,
     ): Boolean {
         val target = contactName.trim()
         if (target.isEmpty()) {
@@ -407,7 +408,7 @@ object WeChatCallLauncher {
         }
         val service = WeChatCallAccessibilityService.instance
         if (service != null) {
-            service.startCall(target, mode, fallbackName)
+            service.startCall(target, mode, fallbackName, fallbackPhone)
             Toast.makeText(context, "正在打开与「$target」的微信${mode.label}…", Toast.LENGTH_SHORT).show()
             return true
         }
@@ -481,4 +482,22 @@ data class WxProbeOutcome(
             )
         }
     }
+}
+/**
+ * v0.15.3：微信自动拨号失败兜底回桌面与常驻提示的纯逻辑判断（JVM 单测可覆盖）。
+ */
+object WxDialFailureLogic {
+    /** 失败提示在首页弹窗展示的最长有效期（防止几小时前的旧失败打扰老人） */
+    const val NOTICE_MAX_AGE_MS = 3 * 60_000L
+
+    fun shouldShowNotice(atMs: Long, dismissedAtMs: Long, nowMs: Long): Boolean =
+        atMs > 0L && atMs > dismissedAtMs &&
+            nowMs >= atMs - 5_000L && nowMs - atMs <= NOTICE_MAX_AGE_MS
+
+    /**
+     * 延迟几秒准备拉回桌面时再次检查：只有前台仍是微信、本应用或未知时才拉回；
+     * 若老人在这几秒内主动切到了抖音/电话等别的 App，绝不拽回。
+     */
+    fun shouldPullHomeAfterFailure(foregroundPkg: String?, ownPkg: String, wechatPkg: String): Boolean =
+        foregroundPkg.isNullOrBlank() || foregroundPkg == ownPkg || foregroundPkg == wechatPkg
 }

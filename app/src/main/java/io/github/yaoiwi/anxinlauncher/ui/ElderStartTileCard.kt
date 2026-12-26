@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -266,9 +267,10 @@ internal fun StartMosaicGrid(
     boxes: List<ElderStartScreenLogic.PlacedBox>,
     totalHeight: Dp,
     modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
     itemContent: @Composable (ElderStartScreenLogic.PlacedBox) -> Unit,
 ) {
-    val scroll = rememberScrollState()
+    val scroll = scrollState
     val density = LocalDensity.current
     Layout(
         modifier = modifier
@@ -316,15 +318,6 @@ internal fun StartClockHeader(
     val lunarShort = lunarFull.substringBefore(" · ") // 去掉「· 马年」后缀，防止日期行末尾被挤成省略号
     val dateLine = if (lunarShort.isBlank()) dateStr else "$dateStr · $lunarShort"
 
-    val weatherColor = if (weather != null) {
-        when (ElderWeatherLogic.tempEmphasis(weather)) {
-            ElderWeatherLogic.TempEmphasis.HOT -> Color(0xFFC62828)
-            ElderWeatherLogic.TempEmphasis.COLD -> Color(0xFF1565C0)
-            ElderWeatherLogic.TempEmphasis.PRECIP -> Color(0xFF0277BD)
-            ElderWeatherLogic.TempEmphasis.NONE -> ElderInk
-        }
-    } else ElderInk
-
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         val availableWidthDp = maxWidth.value.toInt()
         // v0.15.1：按容器真实可用宽度与系统字体缩放自动降时间字号、收窄天气块
@@ -344,36 +337,15 @@ internal fun StartClockHeader(
                 overflow = TextOverflow.Clip,
                 modifier = Modifier.weight(1f),
             )
-            if (weather != null) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    modifier = Modifier
-                        .widthIn(max = spec.weatherMaxWidthDp.dp)
-                        .padding(end = 10.dp),
-                ) {
-                    Text(
-                        text = if (spec.compactWeatherText) ElderWeatherLogic.compactPrimaryLine(weather) else ElderWeatherLogic.primaryLine(weather),
-                        fontSize = spec.weatherPrimarySp.sp,
-                        lineHeight = (spec.weatherPrimarySp * 1.25f).sp,
-                        fontWeight = FontWeight.Bold,
-                        color = weatherColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!spec.hideWeatherRange) {
-                        Text(
-                            text = ElderWeatherLogic.rangeLine(weather),
-                            fontSize = spec.weatherRangeSp.sp,
-                            lineHeight = (spec.weatherRangeSp * 1.3f).sp,
-                            fontWeight = FontWeight.Medium,
-                            color = ElderSubInk,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-            }
+            WeatherInlineBlock(
+                weather = weather,
+                primarySp = spec.weatherPrimarySp,
+                rangeSp = spec.weatherRangeSp,
+                maxWidthDp = spec.weatherMaxWidthDp.toFloat(),
+                compactText = spec.compactWeatherText,
+                hideRange = spec.hideWeatherRange,
+                endPaddingDp = 10f,
+            )
             HeaderSmallButton(text = "设置", onClick = onOpenSettings)
         }
         Text(
@@ -413,3 +385,55 @@ private fun rememberLunarText(nowMillis: Long): String? {
 
 private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
     this.then(Modifier.clickable(onClick = onClick))
+
+/**
+ * v0.15.3：可复用的顶部天气块——纯展示（不带任何 clickable、不播报），高温暖红/低温深蓝/雨雪雨蓝。
+ * Windows 开始屏幕与「简约卡片 / 大字单列」主题共用。
+ */
+@Composable
+internal fun WeatherInlineBlock(
+    weather: ElderWeatherLogic.WeatherReading?,
+    primarySp: Float,
+    rangeSp: Float,
+    maxWidthDp: Float,
+    modifier: Modifier = Modifier,
+    compactText: Boolean = false,
+    hideRange: Boolean = false,
+    endPaddingDp: Float = 4f,
+) {
+    if (weather == null) return
+    val weatherColor = when (ElderWeatherLogic.tempEmphasis(weather)) {
+        ElderWeatherLogic.TempEmphasis.HOT -> Color(0xFFC62828)
+        ElderWeatherLogic.TempEmphasis.COLD -> Color(0xFF1565C0)
+        ElderWeatherLogic.TempEmphasis.PRECIP -> Color(0xFF0277BD)
+        ElderWeatherLogic.TempEmphasis.NONE -> ElderInk
+    }
+    Column(
+        horizontalAlignment = Alignment.End,
+        modifier = modifier
+            .widthIn(max = maxWidthDp.dp)
+            .padding(end = endPaddingDp.dp),
+    ) {
+        Text(
+            text = if (compactText) ElderWeatherLogic.compactPrimaryLine(weather) else ElderWeatherLogic.primaryLine(weather),
+            fontSize = primarySp.sp,
+            lineHeight = (primarySp * 1.25f).sp,
+            fontWeight = FontWeight.Bold,
+            color = weatherColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!hideRange) {
+            Text(
+                text = ElderWeatherLogic.rangeLine(weather),
+                fontSize = rangeSp.sp,
+                lineHeight = (rangeSp * 1.3f).sp,
+                fontWeight = FontWeight.Medium,
+                color = ElderSubInk,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}

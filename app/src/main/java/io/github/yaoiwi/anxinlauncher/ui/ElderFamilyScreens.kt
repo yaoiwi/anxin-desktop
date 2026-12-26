@@ -328,6 +328,7 @@ internal fun SosOverlay(
     onDial: (String) -> Unit,
     infoCard: io.github.yaoiwi.anxinlauncher.ElderInfoCard = io.github.yaoiwi.anxinlauncher.ElderInfoCard(),
     onOpenInfoCard: (() -> Unit)? = null,
+    smsStatus: io.github.yaoiwi.anxinlauncher.ElderSosSms.SosSmsStatus? = null,
     onBack: () -> Unit,
 ) {
     Column(
@@ -343,6 +344,26 @@ internal fun SosOverlay(
             fontSize = tierSp(15, fontTier),
             color = ElderSubInk,
         )
+        if (smsStatus != null) {
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(if (wpTiles) 0.dp else 14.dp))
+                    .background(
+                        (if (smsStatus.isError) ElderDanger else ElderAccent).copy(alpha = 0.14f)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    smsStatus.text,
+                    fontSize = tierSp(15, fontTier),
+                    lineHeight = tierSp(21, fontTier),
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (smsStatus.isError) ElderDanger else ElderInk,
+                )
+            }
+        }
         Spacer(Modifier.height(12.dp))
 
         Row(

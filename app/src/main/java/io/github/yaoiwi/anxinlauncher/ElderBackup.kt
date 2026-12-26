@@ -39,6 +39,8 @@ object ElderBackup {
         val homeStyle: Int = 1,
         /** v0.5.0：SOS 自动短信开关（权限需在新设备上重新授予） */
         val sosAutoSms: Boolean = false,
+        /** v0.15.3：指定 SOS 紧急短信接收人 id 列表（逗号分隔，最多 3 位；旧备份缺省空串沿用默认） */
+        val sosRecipientIds: String = "",
         /** v0.12.0：提醒语音播报 / 夜间勿扰 / 挂断电话自动回桌面 */
         val speakReminders: Boolean = true,
         val quietHours: Boolean = true,
@@ -96,6 +98,7 @@ object ElderBackup {
                     .put("wxAutoAnswer", data.prefs.wxAutoAnswer)
                     .put("homeStyle", data.prefs.homeStyle)
                     .put("sosAutoSms", data.prefs.sosAutoSms)
+                    .put("sosRecipientIds", data.prefs.sosRecipientIds)
                     .put("speakReminders", data.prefs.speakReminders)
                     .put("quietHours", data.prefs.quietHours)
                     .put("returnHomeAfterCall", data.prefs.returnHomeAfterCall)
@@ -151,6 +154,7 @@ object ElderBackup {
                 wxAutoAnswer = prefsObj.optBoolean("wxAutoAnswer", false),
                 homeStyle = prefsObj.optInt("homeStyle", 1).coerceIn(0, 2),
                 sosAutoSms = prefsObj.optBoolean("sosAutoSms", false),
+                sosRecipientIds = prefsObj.optString("sosRecipientIds", ""),
                 speakReminders = prefsObj.optBoolean("speakReminders", true),
                 quietHours = prefsObj.optBoolean("quietHours", true),
                 returnHomeAfterCall = prefsObj.optBoolean("returnHomeAfterCall", true),

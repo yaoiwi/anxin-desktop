@@ -483,6 +483,45 @@ class ElderPrefs(context: Context) {
         get() = sp.getBoolean("sosAutoSms", false)
         set(v) { sp.edit { putBoolean("sosAutoSms", v) } }
 
+    /** v0.15.3：紧急短信指定接收人 id（逗号分隔，最多 3 位；空串 = 默认按排序前 3 位） */
+    var sosRecipientIds: String
+        get() = sp.getString("sosRecipientIds", "") ?: ""
+        set(v) { sp.edit { putString("sosRecipientIds", v) } }
+
+    // —— v0.15.3：微信自动拨号失败兜底提示（跨进程持久化，服务记录后回桌面由首页弹大字框展示） ——
+    var wxDialFailureAtMs: Long
+        get() = sp.getLong("wxDialFailureAtMs", 0L)
+        set(v) { sp.edit { putLong("wxDialFailureAtMs", v) } }
+
+    var wxDialFailureMsg: String
+        get() = sp.getString("wxDialFailureMsg", "") ?: ""
+        set(v) { sp.edit { putString("wxDialFailureMsg", v) } }
+
+    var wxDialFailurePhone: String
+        get() = sp.getString("wxDialFailurePhone", "") ?: ""
+        set(v) { sp.edit { putString("wxDialFailurePhone", v) } }
+
+    var wxDialFailureContact: String
+        get() = sp.getString("wxDialFailureContact", "") ?: ""
+        set(v) { sp.edit { putString("wxDialFailureContact", v) } }
+
+    var wxDialFailureDismissedAtMs: Long
+        get() = sp.getLong("wxDialFailureDismissedAtMs", 0L)
+        set(v) { sp.edit { putLong("wxDialFailureDismissedAtMs", v) } }
+
+    fun saveWxDialFailure(message: String, phone: String, contact: String, atMs: Long) {
+        sp.edit {
+            putLong("wxDialFailureAtMs", atMs)
+            putString("wxDialFailureMsg", message.take(120))
+            putString("wxDialFailurePhone", phone)
+            putString("wxDialFailureContact", contact.take(20))
+        }
+    }
+
+    fun dismissWxDialFailure() {
+        sp.edit { putLong("wxDialFailureDismissedAtMs", wxDialFailureAtMs) }
+    }
+
     /** v0.5.0：首次子女设置向导是否已完成（或已跳过） */
     var setupWizardDone: Boolean
         get() = sp.getBoolean("setupWizardDone", false)

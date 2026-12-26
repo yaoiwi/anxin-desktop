@@ -365,4 +365,28 @@ object ElderStartScreenLogic {
             }
         }
     }
+
+
+    /**
+     * v0.15.3：首屏底部「露出下一行半截」视口高度微调（纯函数，单位均为 dp）。
+     * [rowBounds] 为内容坐标系里每一行的 (top, bottom) 列表（升序）。仅在确有超出屏幕的内容时微调；
+     * 若当前视口底边本就已自然露出 22%~86% 的下一行则保持原高度（不产生多余空隙）。
+     */
+    fun peekViewportHeightDp(viewportDp: Float, rowBounds: List<Pair<Float, Float>>): Float {
+        if (viewportDp <= 0f || rowBounds.isEmpty()) return viewportDp
+        val sorted = rowBounds.sortedBy { it.first }
+        if (sorted.last().second <= viewportDp + 1f) return viewportDp
+        val cut = sorted.firstOrNull { it.second > viewportDp } ?: return viewportDp
+        val rowH = (cut.second - cut.first).coerceAtLeast(1f)
+        val rem = viewportDp - cut.first
+        return when {
+            rem in (0.22f * rowH)..(0.86f * rowH) -> viewportDp
+            rem < 0.22f * rowH -> {
+                val prevBottom = sorted.filter { it.second <= cut.first + 0.5f }.maxOfOrNull { it.second }
+                if (prevBottom != null && prevBottom > viewportDp * 0.4f) prevBottom else viewportDp
+            }
+            else -> (cut.first + 0.55f * rowH).coerceIn(viewportDp * 0.45f, viewportDp)
+        }
+    }
+
 }
