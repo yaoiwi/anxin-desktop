@@ -161,19 +161,25 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         val activePkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
         if (!activePkg.isNullOrBlank() && !isImePackage(activePkg)) return activePkg
         val ws = try { windows } catch (_: Throwable) { null } ?: return null
-        val candidates = ws.filter { w ->
-            try { w.isActive || w.type == AccessibilityWindowInfo.TYPE_APPLICATION } catch (_: Throwable) { false }
+        // v0.15.6：先收集 isActive 窗口与普通应用窗口包名，优先选真正处于活动状态的窗口，
+        // 避免后台高 layer 应用窗口排在前面被误当成前台而中断挂断回桌面观察。
+        val activeSorted = ws.filter { w -> try { w.isActive } catch (_: Throwable) { false } }
+            .sortedByDescending { w -> try { w.layer } catch (_: Throwable) { 0 } }
+        val appSorted = ws.filter { w ->
+            try { !w.isActive && w.type == AccessibilityWindowInfo.TYPE_APPLICATION } catch (_: Throwable) { false }
         }.sortedByDescending { w -> try { w.layer } catch (_: Throwable) { 0 } }
-        for (w in candidates) {
-            val root = try { w.root } catch (_: Throwable) { null } ?: continue
-            try {
-                val pkg = root.packageName?.toString()
-                if (!pkg.isNullOrBlank() && !isImePackage(pkg)) return pkg
-            } finally {
+
+        fun pkgOf(w: AccessibilityWindowInfo): String? {
+            val root = try { w.root } catch (_: Throwable) { null } ?: return null
+            return try { root.packageName?.toString() } finally {
                 try { root.recycle() } catch (_: Throwable) {}
             }
         }
-        return null
+        return WeChatUiLogic.pickForegroundWindowPkg(
+            activeWindowPkgs = activeSorted.map { pkgOf(it) },
+            appWindowPkgs = appSorted.map { pkgOf(it) },
+            isImePkg = { isImePackage(it) },
+        )
     }
 
     private val wxReturnWatcher = object : Runnable {

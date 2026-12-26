@@ -101,6 +101,22 @@ object ElderCallReturn {
     fun shouldClearTrackingOnRinging(previousState: String?, persistedOffhookAtMs: Long): Boolean =
         previousState != "OFFHOOK" && persistedOffhookAtMs <= 0L
 
+    /**
+     * v0.15.6：挂断后 1 秒延迟执行回桌面前的二次复查——这 1 秒内若来了新电话（响铃/接通）、
+     * 或老人又主动拨出了新号码，放弃拉回桌面，避免把刚弹出的来电/拨号界面拽走。
+     */
+    fun shouldRunDelayedCallReturn(
+        callStateNow: String?,
+        newDialAtMs: Long,
+        idleAtMs: Long,
+        offhookAtMs: Long,
+    ): Boolean {
+        if (callStateNow == "RINGING" || callStateNow == "OFFHOOK") return false
+        if (newDialAtMs > idleAtMs) return false
+        if (offhookAtMs > 0L) return false
+        return true
+    }
+
     fun enabled(context: Context): Boolean =
         try { ElderPrefs(context).returnHomeAfterCall } catch (_: Throwable) { false }
 

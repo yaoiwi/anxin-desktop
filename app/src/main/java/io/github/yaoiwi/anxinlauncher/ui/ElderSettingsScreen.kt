@@ -2081,10 +2081,12 @@ fun ElderSettingsScreen(
                             fontTier = prefs.fontTier
                             prefs.homeStyle = data.prefs.homeStyle
                             homeStyle = prefs.homeStyle
-                            prefs.directDial = data.prefs.directDial
-                            directDial = data.prefs.directDial && context.checkSelfPermission(
+                            // v0.15.6：直拨无 CALL_PHONE 权限时 prefs 也要落 false，否则下次进来开关又显示开
+                            val restoredDirect = data.prefs.directDial && context.checkSelfPermission(
                                 android.Manifest.permission.CALL_PHONE
                             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                            prefs.directDial = restoredDirect
+                            directDial = restoredDirect
                             prefs.speakReminders = data.prefs.speakReminders
                             speakReminders = data.prefs.speakReminders
                             prefs.quietHours = data.prefs.quietHours
@@ -2103,7 +2105,7 @@ fun ElderSettingsScreen(
                             prefs.weatherCityLat = data.prefs.weatherCityLat
                             prefs.weatherCityLon = data.prefs.weatherCityLon
                             weatherTick = weatherTick + 1
-                            data.prefs.tileSpanOverrides.forEach { (k, v) -> prefs.setTileSpanOverride(k, v) }
+                            prefs.replaceTileSpanOverrides(data.prefs.tileSpanOverrides)
                             if (data.prefs.darkModeMode != prefs.darkThemeMode) onDarkModeChange(data.prefs.darkModeMode)
                             toast(context, "已恢复备份：${saved.tiles.size} 张卡片、${data.family.size} 位家人")
                         } catch (_: Throwable) {

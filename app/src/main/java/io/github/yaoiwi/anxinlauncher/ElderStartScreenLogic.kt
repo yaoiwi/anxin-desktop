@@ -30,6 +30,11 @@ object ElderStartScreenLogic {
     /** 桌面未放「家人」卡时，末尾补一张家人宽条用的内部占位 key（不存进用户磁贴列表） */
     const val FALLBACK_FAMILY_KEY = "@start/family_fallback"
 
+    /** v0.15.6：所有主题去掉底部「家人」大按钮后，若磁贴列表不含「家人」则在网格末尾兜底补一张，保证能进家人页（幂等） */
+    fun ensureFamilyTile(tiles: List<String>): List<String> =
+        if (ElderGuard.ACTION_FAMILY in tiles || FALLBACK_FAMILY_KEY in tiles) tiles
+        else tiles + FALLBACK_FAMILY_KEY
+
     /** 动态轮播：12 秒一轮，前 7 秒看图标正面、后 5 秒看动态信息；各卡按 key 哈希错峰 */
     const val ROTATE_PERIOD_MS = 12_000L
     const val FRONT_DURATION_MS = 7_000L
@@ -305,6 +310,17 @@ object ElderStartScreenLogic {
             if (key.isNotEmpty() && key.length <= 120 && sv != SPAN_AUTO) obj.put(key, sv)
         }
         return obj.toString()
+    }
+
+    /** v0.15.6：整体替换覆盖表前的清洗（trim key、规范化尺寸、剔除自动/0 覆盖与空白 key） */
+    fun sanitizeSpans(map: Map<String, Int>): Map<String, Int> {
+        val clean = LinkedHashMap<String, Int>()
+        for ((k, v) in map) {
+            val key = k.trim()
+            val sv = normalizeSpanOverride(v)
+            if (key.isNotEmpty() && key.length <= 120 && sv != SPAN_AUTO) clean[key] = sv
+        }
+        return clean
     }
 
     /** 更新单卡尺寸覆盖（传 SPAN_AUTO 清除覆盖） */

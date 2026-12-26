@@ -1326,9 +1326,7 @@ private fun HomeContent(
             val labelMap = remember(tiles, tileLabels) {
                 tiles.associateWith { elderCardLabel(context, it, tileLabels) }
             }
-            val gridKeys = remember(tiles) {
-                if (ElderGuard.ACTION_FAMILY in tiles) tiles else tiles + ElderStartScreenLogic.FALLBACK_FAMILY_KEY
-            }
+            val gridKeys = remember(tiles) { ElderStartScreenLogic.ensureFamilyTile(tiles) }
             val modeNow = prefs.tileSizeMode
             val spanOverridesNow = prefs.tileSpanOverrides()
             val rotateOn = prefs.liveTileRotate
@@ -1416,7 +1414,9 @@ private fun HomeContent(
             BoxWithConstraints(modifier = Modifier.weight(1f, fill = true).fillMaxWidth()) {
                 val gridCols = if (singleStyle) 1 else 2
                 val cardRowHDp = (if (singleStyle) tileSingleHeightDp(fontTier) else tileClassicHeightDp(fontTier)).value
-                val rowCount = (tiles.size + gridCols - 1) / gridCols
+                // v0.15.6：所有主题底部都不再放「家人」大按钮；若家人磁贴被删则网格末尾兜底补一张
+                val gridItems = remember(tiles) { ElderStartScreenLogic.ensureFamilyTile(tiles) }
+                val rowCount = (gridItems.size + gridCols - 1) / gridCols
                 val gridRows = remember(rowCount, cardRowHDp) {
                     (0 until rowCount).map { i ->
                         val top = i * (cardRowHDp + 14f)
@@ -1432,7 +1432,9 @@ private fun HomeContent(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    itemsIndexed(tiles, key = { _, key -> key }) { _, key ->
+                    itemsIndexed(gridItems, key = { _, key -> key }) { _, rawKey ->
+                        val isFallback = rawKey == ElderStartScreenLogic.FALLBACK_FAMILY_KEY
+                        val key = if (isFallback) ElderGuard.ACTION_FAMILY else rawKey
                         val sub = tileSubInfo(key, familyList, infoCardName, missedCount)
                         if (singleStyle) {
                             ElderTileCard(
@@ -1444,8 +1446,8 @@ private fun HomeContent(
                                 sub = sub,
                                 avatar = tileAvatarContact(key, familyList),
                                 fontTier = fontTier,
-                                onClick = { handleTile(key) },
-                                onLongClick = { onEditCard(key) },
+                                onClick = { if (isFallback) onOpenFamily() else handleTile(key) },
+                                onLongClick = { if (isFallback) onOpenFamily() else onEditCard(key) },
                             )
                         } else {
                             ElderTileCardClassic(
@@ -1454,27 +1456,13 @@ private fun HomeContent(
                                 sub = sub,
                                 avatar = tileAvatarContact(key, familyList),
                                 fontTier = fontTier,
-                                onClick = { handleTile(key) },
-                                onLongClick = { onEditCard(key) },
+                                onClick = { if (isFallback) onOpenFamily() else handleTile(key) },
+                                onLongClick = { if (isFallback) onOpenFamily() else onEditCard(key) },
                             )
                         }
                     }
                 }
             }
-        }
-
-        // v0.6.0 非 Windows 主题首页底部保留「家人」入口；Windows 磁贴主题与 v0.15.3 一致不显示
-        if (!wpStyle) {
-            Spacer(Modifier.height(12.dp))
-            BigActionButton(
-                text = "家人",
-                fontTier = fontTier,
-                modifier = Modifier.fillMaxWidth(),
-                background = ElderAccentFill,
-                contentColor = ElderOnAccent,
-                corner = 20.dp,
-                onClick = onOpenFamily,
-            )
         }
     }
 

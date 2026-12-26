@@ -659,6 +659,12 @@ class ElderPrefs(context: Context) {
         sp.edit { putString("tileSpanOverrides", ElderStartScreenLogic.formatSpans(next)) }
     }
 
+    /** v0.15.6：恢复备份时整体替换尺寸覆盖表，清掉备份之后新增的残留覆盖 */
+    fun replaceTileSpanOverrides(map: Map<String, Int>) {
+        val clean = ElderStartScreenLogic.sanitizeSpans(map)
+        sp.edit { putString("tileSpanOverrides", ElderStartScreenLogic.formatSpans(clean)) }
+    }
+
     val hasPin: Boolean get() = sp.getString("pinHash", "").orEmpty().isNotEmpty()
 
     fun savePin(pin: String) {

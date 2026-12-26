@@ -113,10 +113,23 @@ class ElderCallerAnnounceReceiver : BroadcastReceiver() {
             if (shouldHandle) {
                 try {
                     val pending = goAsync()
+                    val idleAtMs = nowMs
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                         try {
                             if (!ElderCallReturn.enabled(app)) {
                                 pending.finish()
+                                return@postDelayed
+                            }
+                            // v0.15.6：延迟这 1 秒内若有新来电响铃/新拨号，不拽回来电界面
+                            val ep = ElderPrefs(app)
+                            if (!ElderCallReturn.shouldRunDelayedCallReturn(
+                                    lastCallState,
+                                    ep.callFromHomeAtMs,
+                                    idleAtMs,
+                                    ep.callFromHomeOffhookAtMs,
+                                )
+                            ) {
+                                try { pending.finish() } catch (_: Throwable) {}
                                 return@postDelayed
                             }
                             // v0.15.1：挂断后 1 秒从服务实时窗口读取前台包名（服务未连时回退 3 秒内新鲜缓存）

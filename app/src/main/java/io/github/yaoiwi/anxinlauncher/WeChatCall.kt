@@ -21,6 +21,24 @@ enum class WeChatCallMode(val label: String) {
  */
 object WeChatUiLogic {
     val WECHAT_PKG = "com.tencent.mm"
+
+    /**
+     * v0.15.6：从窗口候选包名里挑选真实前台包名——优先 isActive 窗口，避免把后台未销毁的
+     * 高 layer 应用窗口误判成前台，导致「用户已挂断但以为切去别的 App」而提前停止回桌面观察。
+     */
+    fun pickForegroundWindowPkg(
+        activeWindowPkgs: List<String?>,
+        appWindowPkgs: List<String?>,
+        isImePkg: (String) -> Boolean,
+    ): String? {
+        for (p in activeWindowPkgs) {
+            if (!p.isNullOrBlank() && !isImePkg(p)) return p
+        }
+        for (p in appWindowPkgs) {
+            if (!p.isNullOrBlank() && !isImePkg(p)) return p
+        }
+        return null
+    }
     val VOICE_LABELS = listOf("语音通话", "语音聊天")
     val VIDEO_LABELS = listOf("视频通话", "视频聊天")
 

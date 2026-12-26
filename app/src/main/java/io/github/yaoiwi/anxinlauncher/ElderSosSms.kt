@@ -47,6 +47,8 @@ object ElderSosSms {
         var okRecipients = 0
         var failedRecipients = 0
         var finished = false
+        var submittedSync = 0
+        var lastStatus: SosSmsStatus? = null
     }
 
     private val batchSeq = AtomicLong(1L)
@@ -84,6 +86,13 @@ object ElderSosSms {
         "30 秒内已发过求助短信，本次不重复群发以免打扰家人；需要紧急帮助请直接点下方电话拨打",
         isError = false,
     )
+
+    /**
+     * v0.15.6：冷却期内再次进入求助页时，优先展示本批次真实进度/回执结果（含失败红字告警），
+     * 不再用「30 秒内已发过」把「未发出」的紧急警告盖掉；进程重启无内存批次时才显示冷却提示。
+     */
+    fun cooldownStatus(lastBatchStatus: SosSmsStatus?): SosSmsStatus =
+        lastBatchStatus ?: resendCooldownStatus()
 
     fun composeBody(place: String?): String {
         val base = "紧急求助！我在使用「安心桌面」，请尽快给我打电话或来找我。"
@@ -206,7 +215,9 @@ object ElderSosSms {
             }
             if (b.recipientsFinished >= b.expectedRecipients) {
                 b.finished = true
-                afterResultsStatus(b.expectedRecipients, b.okRecipients, b.failedRecipients)
+                val final = afterResultsStatus(b.expectedRecipients, b.okRecipients, b.failedRecipients)
+                b.lastStatus = final
+                final
             } else null
         }
         if (snapshot != null) notifyStatus(snapshot)
@@ -237,9 +248,9 @@ object ElderSosSms {
             synchronized(lock) { currentBatch = null }
             return initial
         }
-        // 冷却期内不取消正在发送的批次跟踪，也不重复群发；继续保留原批次的回执更新
+        // 冷却期内不取消正在发送的批次跟踪，也不重复群发；继续保留原批次回执更新与真实结果展示
         if (isWithinResendCooldown(prefs.lastSosSmsSentAtMs, nowMs)) {
-            return resendCooldownStatus()
+            return cooldownStatus(synchronized(lock) { currentBatch?.lastStatus })
         }
 
         val batchId = batchSeq.getAndIncrement()
@@ -256,7 +267,6 @@ object ElderSosSms {
         }
         val batch = Batch(batchId, targets.size, parts.size)
         synchronized(lock) { currentBatch = batch }
-        try { prefs.lastSosSmsSentAtMs = nowMs } catch (_: Throwable) {}
 
         targets.forEachIndexed { index, number ->
             try {
@@ -276,10 +286,17 @@ object ElderSosSms {
                 }
                 if (parts.size == 1) sms.sendTextMessage(number, null, parts[0], sentList[0], null)
                 else sms.sendMultipartTextMessage(number, null, parts, sentList, null)
+                synchronized(lock) { batch.submittedSync++ }
             } catch (_: Throwable) {
                 // 同步抛异常（如权限刚被收回）：直接按该收件人失败计入同一批次
                 onPartResult(batchId, index, android.app.Activity.RESULT_CANCELED, isSyncFailure = true)
             }
+        }
+
+        // v0.15.6：只有至少一位家人真正提交给了系统发送服务才进入 30 秒冷却；
+        // 若全部同步抛异常（一条都没交出去），不写冷却时间，允许老人立刻重试。
+        if (batch.submittedSync > 0) {
+            try { prefs.lastSosSmsSentAtMs = nowMs } catch (_: Throwable) {}
         }
 
         // 超时兜底：若 ROM 没回调部分 sentIntent，按未确认收尾，避免界面一直停在「正在发送」
@@ -289,10 +306,12 @@ object ElderSosSms {
                 if (b != null && b.id == batchId && !b.finished) {
                     b.finished = true
                     val pendingRecipients = b.expectedRecipients - b.recipientsFinished
-                    afterResultsStatus(
+                    val st = afterResultsStatus(
                         b.expectedRecipients, b.okRecipients, b.failedRecipients + pendingRecipients,
                         timedOut = true,
                     )
+                    b.lastStatus = st
+                    st
                 } else null
             }
             if (timeoutStatus != null) notifyStatus(timeoutStatus)
@@ -304,8 +323,11 @@ object ElderSosSms {
     private fun afterSendSubmittedStatus(batchId: Long): SosSmsStatus = synchronized(lock) {
         val b = currentBatch
         if (b != null && b.id == batchId) {
-            if (b.finished) afterResultsStatus(b.expectedRecipients, b.okRecipients, b.failedRecipients)
-            else initialStatus(true, true, b.expectedRecipients)
+            val st = b.lastStatus
+                ?: if (b.finished) afterResultsStatus(b.expectedRecipients, b.okRecipients, b.failedRecipients)
+                else initialStatus(true, true, b.expectedRecipients)
+            b.lastStatus = st
+            st
         } else initialStatus(true, true, 0)
     }
 }
