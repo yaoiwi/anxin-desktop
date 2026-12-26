@@ -134,6 +134,11 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
     private var task: Task? = null
     @Volatile private var qrTask: QrTask? = null
 
+    // —— v0.15.32：MIUI/HyperOS 双开系统选择框自动点选（仅用户点双开卡片后的短时间窗内生效） ——
+    private class DualPick(val wantDual: Boolean, val expiresAt: Long)
+    @Volatile private var dualPick: DualPick? = null
+    @Volatile private var dualPickLastWindowLogAt: Long = 0L
+
     // —— v0.7.1：微信/支付宝界面上的步骤状态条（无障碍悬浮窗，不拦截触摸，不依赖后台 Toast） ——
     private var hintView: TextView? = null
     private var hintWm: WindowManager? = null
@@ -431,6 +436,89 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         }
     }
 
+    // v0.15.32：轮询 MIUI 双开系统的「原始应用 / 双开应用」选择框，出现即按记忆自动点选一次
+    private val dualPickTicker = object : Runnable {
+        override fun run() {
+            val p = dualPick ?: return
+            if (SystemClock.uptimeMillis() > p.expiresAt) {
+                dualPick = null
+                ElderLog.log(applicationContext, "AnxDualApp", "等待 MIUI 双开选择框超时（未出现，或已被系统/用户处理）")
+                return
+            }
+            val ok = try { tryPickMiuiDualResolver(p) } catch (_: Throwable) { false }
+            if (ok) {
+                dualPick = null
+                return
+            }
+            handler.postDelayed(this, ElderDualResolverLogic.PICK_TICK_MS)
+        }
+    }
+
+    /**
+     * 由 [launchPackageTarget] 在点击双开/分身目标前调用：登记本次希望点选的空间，
+     * 接下来 10 秒内若 MIUI 弹出系统级双开选择框，就自动点「双开应用」（wantDual=true）
+     * 或「原始应用」（wantDual=false）。
+     */
+    fun expectDualChoice(wantDual: Boolean) {
+        dualPick = DualPick(wantDual, SystemClock.uptimeMillis() + ElderDualResolverLogic.PICK_WINDOW_MS)
+        dualPickLastWindowLogAt = 0L
+        handler.removeCallbacks(dualPickTicker)
+        handler.postDelayed(dualPickTicker, ElderDualResolverLogic.PICK_TICK_MS)
+        ElderLog.log(
+            applicationContext, "AnxDualApp",
+            "双开系统选择框自动点选已待命：期望=${if (wantDual) "双开应用" else "原始应用"}",
+        )
+    }
+
+    /** 扫描所有可见应用窗口，只处理 com.miui.securitycore（XSpaceResolveActivity），按精确文案点一次 */
+    private fun tryPickMiuiDualResolver(p: DualPick): Boolean {
+        val ws = try { windows } catch (_: Throwable) { null } ?: return false
+        for (w in ws) {
+            val root = try { w.root } catch (_: Throwable) { null } ?: continue
+            try {
+                val pkg = root.packageName?.toString()
+                if (!ElderDualResolverLogic.isMiuiResolverWindow(pkg)) continue
+                val nodes = ArrayList<AccessibilityNodeInfo>(64)
+                collectNodes(root, nodes, 0)
+                val visible = ArrayList<String>(nodes.size)
+                for (n in nodes) {
+                    n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { visible.add(it) }
+                    n.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { visible.add(it) }
+                }
+                val label = ElderDualResolverLogic.pickLabel(visible, p.wantDual)
+                if (label == null) {
+                    // 窗口已出现但选项还没渲染完 / 是其他安全弹窗：留个节流日志便于真机排查，不点任何东西
+                    val now = SystemClock.uptimeMillis()
+                    if (now - dualPickLastWindowLogAt >= 1_000L) {
+                        dualPickLastWindowLogAt = now
+                        ElderLog.log(
+                            applicationContext, "AnxDualApp",
+                            "检测到 $pkg 窗口但未见双开选项，可见文案=${visible.take(12)}",
+                        )
+                    }
+                    continue
+                }
+                val target = nodes.firstOrNull { n ->
+                    WeChatUiLogic.matchesExact(n.text?.toString(), n.contentDescription?.toString(), listOf(label)) &&
+                        boundsOf(n).let { it.width() > 0 && it.height() > 0 }
+                }
+                if (target == null) continue
+                val ok = clickNodeOrParent(target)
+                ElderLog.log(
+                    applicationContext, "AnxDualApp",
+                    "检测到 MIUI 双开系统选择框($pkg)，自动点「$label」${if (ok) "成功" else "失败"} " +
+                        "rect=${boundsOf(target).toShortString()}",
+                )
+                if (ok) return true
+            } catch (_: Throwable) {
+                // 选择框关闭瞬间节点可能失效，下一轮再试
+            } finally {
+                recycleQuietly(root)
+            }
+        }
+        return false
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -452,6 +540,8 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(watcher)
         handler.removeCallbacks(wxReturnWatcher)
         wxReturnTracker.reset()
+        dualPick = null
+        handler.removeCallbacks(dualPickTicker)
         handler.removeCallbacks(hideHintRunnable)
         try {
             hintView?.let { v -> hintWm?.removeView(v) }
@@ -470,6 +560,8 @@ open class WeChatCallAccessibilityService : AccessibilityService() {
         if (instance === this) instance = null
         handler.removeCallbacks(wxReturnWatcher)
         wxReturnTracker.reset()
+        dualPick = null
+        handler.removeCallbacks(dualPickTicker)
         return super.onUnbind(intent)
     }
 

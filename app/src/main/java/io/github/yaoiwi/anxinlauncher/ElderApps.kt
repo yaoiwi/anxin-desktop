@@ -125,9 +125,29 @@ fun queryPackageLaunchTargets(context: Context, pkg: String): List<PackageLaunch
  * v0.15.30：分身空间启动失败时绝不回退到不带 UserHandle 的 startActivity
  * （那会触发 MIUI 的「原始应用/双开应用」系统选择器或打开错误账号）。
  * userHandle 直接取自系统 API 本次查询返回的对象，不依赖隐藏 API 构造。
+ *
+ * v0.15.32：`expectSystemDualPick = true` 表示这是同包名多空间（双开/分身）场景。
+ * 在 MIUI / HyperOS 上系统服务会拦截第三方桌面调用并弹出 XSpaceResolveActivity 选择框；
+ * 这里提前通知无障碍服务在接下来 10 秒内按本次目标（主空间 / 双开空间）自动点选，
+ * 让用户点卡片后不必再选一次。没有开启无障碍或不是 MIUI 时此参数无副作用。
  */
-fun launchPackageTarget(context: Context, target: PackageLaunchTarget): Boolean {
+fun launchPackageTarget(
+    context: Context,
+    target: PackageLaunchTarget,
+    expectSystemDualPick: Boolean = false,
+): Boolean {
     val app = context.applicationContext
+    if (expectSystemDualPick) {
+        val service = WeChatCallAccessibilityService.instance
+        if (service != null) {
+            service.expectDualChoice(wantDual = !target.isCurrentUser)
+        } else {
+            ElderLog.log(
+                app, "AnxDualApp",
+                "无障碍服务未连接，MIUI 系统双开选择框无法自动点选（请到设置开启「微信通话助手」无障碍）",
+            )
+        }
+    }
     val component = android.content.ComponentName(target.packageName, target.className)
     val la = app.getSystemService(android.content.pm.LauncherApps::class.java)
     if (la != null) {

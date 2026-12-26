@@ -4,13 +4,17 @@ import androidx.core.net.toUri
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 
 /**
  * 微信 / 支付宝「收款码」「扫一扫」入口（v0.5.0）。
  * 复用已有的可选无障碍服务：仅前台按步骤点按正向入口，不碰支付确认、转账等敏感按钮。
  * 未开启无障碍时返回 false，由界面弹窗引导开启，或降级为「只打开微信/支付宝」。
+ *
+ * v0.15.32：微信扫一扫新增「启动参数直达」——与小米支付小部件/微信 App Shortcuts 相同的做法：
+ * 正常启动微信并附带 LauncherUI.From.Scaner.Shortcut=true，由微信自己进入扫一扫页；
+ * 成功时不再需要无障碍点「+ → 扫一扫」。无障碍仍会继续监看（已到目标页直接提示完成，
+ * 如果某个微信版本忽略了参数，就照旧自动点按兜底）。
  */
 object ElderQrLauncher {
     fun appName(key: String): String =
@@ -42,19 +46,19 @@ object ElderQrLauncher {
         }
         val pkg = ElderQrUiLogic.packageOf(key) ?: return false
         val service = WeChatCallAccessibilityService.instance
-        // 无障碍没开时：支付宝两个入口仍可尝试 URL scheme 直达；微信扫一扫/收款码依赖无障碍点按，交回界面引导开启
+        // 先尝试不走无障碍的直达方式：支付宝 scheme，以及微信扫一扫的启动参数
+        val direct = openDirect(context, key, pkg) ||
+            (key == ElderGuard.ACTION_WX_SCAN && openWxScanByShortcutExtra(context))
         if (service == null) {
-            if (!ElderQrUiLogic.canOpenWithoutAccessibility(key)) return false
-            if (openDirect(context, key, pkg)) {
-                Toast.makeText(context, "正在打开${ElderGuard.tileLabel(key) { it }}…", Toast.LENGTH_LONG).show()
-                return true
-            }
-            return false
+            if (!ElderQrUiLogic.hasDirectEntry(key)) return false
+            if (!direct) return false
+            Toast.makeText(context, "正在打开${ElderGuard.tileLabel(key) { it }}…", Toast.LENGTH_LONG).show()
+            return true
         }
-        var opened = openDirect(context, key, pkg)
-        if (!opened) {
+        if (!direct) {
             if (!openApp(context, key)) return false
         }
+        // 无论直达是否成功都启动无障碍监看：已到目标页会识别后立刻停手；版本差异忽略参数时照旧点按兜底
         service.startQr(key)
         Toast.makeText(context, "正在打开${ElderGuard.tileLabel(key) { it }}…", Toast.LENGTH_LONG).show()
         return true
@@ -71,5 +75,27 @@ object ElderQrLauncher {
                 true
             } else false
         } catch (_: Throwable) { false }
+    }
+
+    /**
+     * v0.15.32：微信扫一扫直达。与小米桌面支付小部件/微信 App Shortcuts 同款参数：
+     * 正常启动微信，附带 LauncherUI.From.Scaner.Shortcut=true（布尔 extra），微信内部据此打开扫一扫页。
+     * 不指定未导出的 Activity 类，也不依赖 weixin:// 自定义 scheme，升级微信后失效概率低。
+     * 失败返回 false，由调用方回退到原有「打开微信 + 无障碍点按」流程。
+     */
+    private fun openWxScanByShortcutExtra(context: Context): Boolean {
+        return try {
+            val intent = context.packageManager.getLaunchIntentForPackage(ElderQrUiLogic.WECHAT_PKG)
+                ?: return false
+            intent.putExtra(ElderQrUiLogic.WX_SCAN_SHORTCUT_EXTRA, true)
+            // 与微信启动入口一致：从桌面点击时 NEW_TASK；已在微信里时清掉上层回到 LauncherUI 并接收新 extra
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            context.startActivity(intent)
+            ElderLog.log(context, "QR", "微信扫一扫：已通过 LauncherUI.From.Scaner.Shortcut 启动")
+            true
+        } catch (t: Throwable) {
+            ElderLog.log(context, "QR", "微信扫一扫直达失败：${t.javaClass.simpleName} ${t.message}")
+            false
+        }
     }
 }

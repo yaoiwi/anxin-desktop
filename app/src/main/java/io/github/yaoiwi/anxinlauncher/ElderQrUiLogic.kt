@@ -21,11 +21,22 @@ object ElderQrUiLogic {
         ElderGuard.ACTION_ALIPAY_SCAN -> "alipayqr://platformapi/startapp?saId=10000007"
         // v0.11.1 修复：收款码只能用 20000123；20000056 是「付款码（向商家付款）」，绝不能用在收款码磁贴
         ElderGuard.ACTION_ALIPAY_RECEIVE_QR -> "alipays://platformapi/startapp?saId=20000123"
-        // v0.12.2：微信扫一扫不再尝试 weixin://dl/scan。真机日志显示该 scheme 在微信 8.0.80 上
-        // 可能长时间停在「progressBar / 更多信息」加载页或直接拉不起微信，改为正常启动微信后由无障碍点「+ → 扫一扫」
+        // v0.12.2：微信扫一扫不再尝试 weixin://dl/scan（真机 8.0.80 会卡加载页）
         ElderGuard.ACTION_WX_SCAN -> null
         else -> null
     }
+
+    /**
+     * v0.15.32：微信扫一扫的「启动参数直达」——参考小米支付小部件/系统快捷方式的做法：
+     * 正常启动微信（MAIN/LAUNCHER 的 LauncherUI）并附带 LauncherUI.From.Scaner.Shortcut=true，
+     * 微信启动后自己进入扫一扫页，不依赖无障碍点按。
+     * 不写进 directUri：它不是 URI scheme，旧测试与语义保持 scheme 专用。
+     */
+    const val WX_SCAN_SHORTCUT_EXTRA = "LauncherUI.From.Scaner.Shortcut"
+
+    /** 是否有「无需无障碍」的直达方式（Alipay scheme 或 微信扫一扫启动参数） */
+    fun hasDirectEntry(key: String): Boolean =
+        directUri(key) != null || key == ElderGuard.ACTION_WX_SCAN
 
     fun packageOf(key: String): String? = when (key) {
         ElderGuard.ACTION_WX_RECEIVE_QR, ElderGuard.ACTION_WX_SCAN -> WECHAT_PKG

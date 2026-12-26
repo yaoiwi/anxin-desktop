@@ -1002,7 +1002,7 @@ private fun HomeContent(
                 )
                 ElderLog.log(context, "AnxDualApp", "pick pkg=$pkg index=${chosen?.let { targets.indexOf(it) } ?: -1}")
                 if (chosen != null) {
-                    if (!launchPackageTarget(context, chosen)) {
+                    if (!launchPackageTarget(context, chosen, expectSystemDualPick = true)) {
                         toast(context, "默认的那个暂时打不开，可长按卡片编辑重选默认")
                     }
                 } else {
@@ -1036,7 +1036,7 @@ private fun HomeContent(
                     "picked pkg=${promptData.first} userId=${target.userId} serial=${target.userSerial} cls=${target.className} saved=$saved",
                 )
                 dualPrompt = null
-                if (!launchPackageTarget(context, target)) {
+                if (!launchPackageTarget(context, target, expectSystemDualPick = true)) {
                     toast(context, "这个应用暂时打不开，请确认它在系统里已开启")
                 }
             },
