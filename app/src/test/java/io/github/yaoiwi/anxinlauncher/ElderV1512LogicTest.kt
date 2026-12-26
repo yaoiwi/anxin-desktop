@@ -11,7 +11,7 @@ class ElderV1512LogicTest {
         val s = ElderAppTileIcons.specFor("com.netease.cloudmusic")
         assertEquals("com.netease.cloudmusic", s!!.packageName)
         assertEquals(ElderAppTileIcons.Kind.GLYPH, s.kind)
-        assertEquals("@logo/ncm", s.mark)
+        assertEquals("@lawn/netease_music", s.mark)
         assertEquals(0xFFC20C0CL, s.bgHex)
         assertEquals(0xFFFFFFFFL, s.contentHex)
     }
@@ -20,7 +20,7 @@ class ElderV1512LogicTest {
     fun weChat_officialSolidLogoOnWeChatGreen() {
         val wx = ElderAppTileIcons.specFor("com.tencent.mm")!!
         assertEquals(ElderAppTileIcons.Kind.GLYPH, wx.kind)
-        assertEquals("@logo/wechat", wx.mark)
+        assertEquals("@lawn/wechat", wx.mark)
         assertEquals(0xFF07C160L, wx.bgHex)
         assertEquals(0xFFFFFFFFL, wx.contentHex)
     }

@@ -68,44 +68,44 @@ class ElderV1517LogicTest {
 
     @Test
     fun socialAndContentApps_mapped() {
-        assertEquals("微" to 0xFFE6162DL, specOf("com.sina.weibo").let { it.mark to it.bgHex })
-        assertEquals("@logo/xhs" to 0xFFFF2442L, specOf("com.xingin.xhs").let { it.mark to it.bgHex })
-        assertEquals("@logo/bili" to 0xFF00A1D6L, specOf("tv.danmaku.bili").let { it.mark to it.bgHex })
-        assertEquals("@logo/zhihu" to 0xFF0084FFL, specOf("com.zhihu.android").let { it.mark to it.bgHex })
-        assertEquals("易" to 0xFFC20C0CL, specOf("com.netease.newsreader.activity").let { it.mark to it.bgHex })
-        assertEquals("芒" to 0xFFEF7D00L, specOf("com.hunantv.imgo.activity").let { it.mark to it.bgHex })
+        assertEquals("@lawn/weibo" to 0xFFE6162DL, specOf("com.sina.weibo").let { it.mark to it.bgHex })
+        assertEquals("@lawn/xiaohongshu" to 0xFFFF2442L, specOf("com.xingin.xhs").let { it.mark to it.bgHex })
+        assertEquals("@lawn/bilibili" to 0xFF00A1D6L, specOf("tv.danmaku.bili").let { it.mark to it.bgHex })
+        assertEquals("@lawn/zhihu" to 0xFF0084FFL, specOf("com.zhihu.android").let { it.mark to it.bgHex })
+        assertEquals("@lawn/news" to 0xFFC20C0CL, specOf("com.netease.newsreader.activity").let { it.mark to it.bgHex })
+        assertEquals("@lawn/mango" to 0xFFEF7D00L, specOf("com.hunantv.imgo.activity").let { it.mark to it.bgHex })
     }
 
     @Test
     fun workAndShoppingApps_mapped() {
-        assertEquals("钉" to 0xFF1677FFL, specOf("com.alibaba.android.rimet").let { it.mark to it.bgHex })
+        assertEquals("@lawn/dingtalk" to 0xFF1677FFL, specOf("com.alibaba.android.rimet").let { it.mark to it.bgHex })
         assertEquals("企" to 0xFF1F7DEBL, specOf("com.tencent.wework").let { it.mark to it.bgHex })
-        assertEquals("W" to 0xFFC8102EL, specOf("cn.wps.moffice_eng").let { it.mark to it.bgHex })
+        assertEquals("@lawn/wps_office" to 0xFFC8102EL, specOf("cn.wps.moffice_eng").let { it.mark to it.bgHex })
         assertEquals(specOf("cn.wps.moffice_eng"), specOf("cn.wps.moffice"))
         assertEquals("猫" to 0xFFFF0036L, specOf("com.tmall.wireless").let { it.mark to it.bgHex })
         val fish = specOf("com.taobao.idlefish")
-        assertEquals("闲" to 0xFFFFE60FL, fish.mark to fish.bgHex)
-        assertEquals(0xFF5A4A00L, fish.contentHex)
+        assertEquals("@lawn/idle_fish" to 0xFFFFE60FL, fish.mark to fish.bgHex)
+        assertEquals(0xFFFFFFFFL, fish.contentHex)
         val takeout = specOf("com.sankuai.meituan.takeoutnew")
-        assertEquals("卖", takeout.mark)
-        assertEquals(0xFF6A4A00L, takeout.contentHex)
+        assertEquals("@lawn/meituan_takeaway", takeout.mark)
+        assertEquals(0xFFFFFFFFL, takeout.contentHex)
     }
 
     @Test
     fun carriersAndStoreAndSystemApps_mapped() {
-        assertEquals("移" to 0xFF0085D0L, specOf("com.greenpoint.android.mc10086.shell").let { it.mark to it.bgHex })
-        assertEquals("联" to 0xFFE60027L, specOf("com.sinovatech.unicom.ui").let { it.mark to it.bgHex })
-        assertEquals("电" to 0xFF0079C1L, specOf("com.ct.client").let { it.mark to it.bgHex })
+        assertEquals("@lawn/china_mobile" to 0xFF0085D0L, specOf("com.greenpoint.android.mc10086.shell").let { it.mark to it.bgHex })
+        assertEquals("@lawn/china_unicom" to 0xFFE60027L, specOf("com.sinovatech.unicom.ui").let { it.mark to it.bgHex })
+        assertEquals("@lawn/china_telecom" to 0xFF0079C1L, specOf("com.ct.client").let { it.mark to it.bgHex })
         // 各家应用市场共用地球图形绿色
-        assertEquals("@mark/globe" to 0xFF00A862L, specOf("com.huawei.appmarket").let { it.mark to it.bgHex })
+        assertEquals("@lawn/huawei_appgallery" to 0xFF00A862L, specOf("com.huawei.appmarket").let { it.mark to it.bgHex })
         assertEquals(specOf("com.huawei.appmarket"), specOf("com.xiaomi.market"))
         assertEquals(specOf("com.huawei.appmarket"), specOf("com.bbk.appstore"))
-        assertEquals("算", specOf("com.miui.calculator").mark)
+        assertEquals("@lawn/miui_calculator", specOf("com.miui.calculator").mark)
         assertEquals(specOf("com.miui.calculator"), specOf("com.huawei.calculator"))
         // 时钟组用新时钟图形；设置单字
-        assertEquals("@mark/clock" to 0xFF3949ABL, specOf("com.android.deskclock").let { it.mark to it.bgHex })
+        assertEquals("@lawn/aosp_clock" to 0xFF3949ABL, specOf("com.android.deskclock").let { it.mark to it.bgHex })
         assertEquals(specOf("com.android.deskclock"), specOf("com.sec.android.app.clockpackage"))
-        assertEquals("设" to 0xFF5E6D77L, specOf("com.android.settings").let { it.mark to it.bgHex })
+        assertEquals("@lawn/generic_settings" to 0xFF5E6D77L, specOf("com.android.settings").let { it.mark to it.bgHex })
     }
 
     @Test

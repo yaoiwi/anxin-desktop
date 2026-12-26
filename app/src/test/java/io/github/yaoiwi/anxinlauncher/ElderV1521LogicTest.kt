@@ -14,7 +14,7 @@ class ElderV1521LogicTest {
     fun kuaishou_officialSolidLogoOnOfficialOrange() {
         val s = ElderAppTileIcons.specFor("com.smile.gifmaker")!!
         assertEquals(ElderAppTileIcons.Kind.GLYPH, s.kind)
-        assertEquals("@logo/kuaishou", s.mark)
+        assertEquals("@lawn/kwai", s.mark)
         assertEquals(0xFFFF5000L, s.bgHex)
         assertEquals(0xFFFFFFFFL, s.contentHex)
     }
@@ -30,9 +30,9 @@ class ElderV1521LogicTest {
     @Test
     fun videoApps_sharePlayGlyph_distinctBrandColors() {
         // 快手之外的三家视频继续共用播放键线条，仅底色不同
-        assertEquals("@mark/play", ElderAppTileIcons.specFor("com.qiyi.video")!!.mark)
-        assertEquals("@mark/play", ElderAppTileIcons.specFor("com.tencent.qqlive")!!.mark)
-        assertEquals("@mark/play", ElderAppTileIcons.specFor("com.youku.phone")!!.mark)
+        assertEquals("@lawn/iqiyi", ElderAppTileIcons.specFor("com.qiyi.video")!!.mark)
+        assertEquals("@lawn/tencent_video", ElderAppTileIcons.specFor("com.tencent.qqlive")!!.mark)
+        assertEquals("@lawn/youku", ElderAppTileIcons.specFor("com.youku.phone")!!.mark)
         assertEquals(0xFF00BE06L, ElderAppTileIcons.specFor("com.qiyi.video")!!.bgHex)
         assertEquals(0xFFFF7A21L, ElderAppTileIcons.specFor("com.tencent.qqlive")!!.bgHex)
         assertEquals(0xFF00B7EFL, ElderAppTileIcons.specFor("com.youku.phone")!!.bgHex)
@@ -41,10 +41,10 @@ class ElderV1521LogicTest {
     @Test
     fun douyin_officialLogo_QQmusicAndNcmDistinct() {
         // 抖音改官方音符实体标志（纯黑底）；QQ音乐仍是线条音符；网易云官方标志
-        assertEquals("@logo/douyin", ElderAppTileIcons.specFor("com.ss.android.ugc.aweme")!!.mark)
+        assertEquals("@lawn/tiktok", ElderAppTileIcons.specFor("com.ss.android.ugc.aweme")!!.mark)
         assertEquals(0xFF000000L, ElderAppTileIcons.specFor("com.ss.android.ugc.aweme")!!.bgHex)
-        assertEquals("@mark/note", ElderAppTileIcons.specFor("com.tencent.qqmusic")!!.mark)
-        assertEquals("@logo/ncm", ElderAppTileIcons.specFor("com.netease.cloudmusic")!!.mark)
+        assertEquals("@lawn/qqmusic", ElderAppTileIcons.specFor("com.tencent.qqmusic")!!.mark)
+        assertEquals("@lawn/netease_music", ElderAppTileIcons.specFor("com.netease.cloudmusic")!!.mark)
     }
 
     @Test
@@ -82,16 +82,16 @@ class ElderOfficialLogosIntegrityTest {
             "com.tencent.mobileqq" to "qq",
             "com.eg.android.AlipayGphone" to "alipay",
             "com.taobao.taobao" to "taobao",
-            "tv.danmaku.bili" to "bili",
+            "tv.danmaku.bili" to "bilibili",
             "com.zhihu.android" to "zhihu",
-            "com.xingin.xhs" to "xhs",
-            "com.ss.android.ugc.aweme" to "douyin",
-            "com.smile.gifmaker" to "kuaishou",
-            "com.netease.cloudmusic" to "ncm",
+            "com.xingin.xhs" to "xiaohongshu",
+            "com.ss.android.ugc.aweme" to "tiktok",
+            "com.smile.gifmaker" to "kwai",
+            "com.netease.cloudmusic" to "netease_music",
         )
         for ((pkg, key) in officialSpecs) {
             val s = ElderAppTileIcons.specFor(pkg)!!
-            assertEquals("@logo/$key", s.mark)
+            assertEquals("@lawn/$key", s.mark)
             assertEquals(ElderAppTileIcons.Kind.GLYPH, s.kind)
             assertEquals(0xFFFFFFFFL, s.contentHex)
         }

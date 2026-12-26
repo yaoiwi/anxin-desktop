@@ -13,7 +13,7 @@ class ElderV1513LogicTest {
     fun neteaseCloudMusic_officialSolidLogoOnClassicRed() {
         val s = ElderAppTileIcons.specFor("com.netease.cloudmusic")!!
         assertEquals(ElderAppTileIcons.Kind.GLYPH, s.kind)
-        assertEquals("@logo/ncm", s.mark)
+        assertEquals("@lawn/netease_music", s.mark)
         // 最经典正红 #C20C0C 保留，不透明白标
         assertEquals(0xFFC20C0CL, s.bgHex)
         assertEquals(0xFFFFFFFFL, s.contentHex)
@@ -23,14 +23,14 @@ class ElderV1513LogicTest {
     fun weChat_officialSolidLogoOnWeChatGreen() {
         val wx = ElderAppTileIcons.specFor("com.tencent.mm")!!
         assertEquals(ElderAppTileIcons.Kind.GLYPH, wx.kind)
-        assertEquals("@logo/wechat", wx.mark)
+        assertEquals("@lawn/wechat", wx.mark)
         assertEquals(0xFF07C160L, wx.bgHex)
         assertEquals(0xFFFFFFFFL, wx.contentHex)
     }
 
     @Test
     fun otherThemesAndOtherApps_untouched() {
-        assertNull(ElderAppTileIcons.specFor("@logo/ncm"))
+        assertNull(ElderAppTileIcons.specFor("@lawn/netease_music"))
         assertNull(ElderAppTileIcons.specFor(ElderGuard.ACTION_WX_CALL))
         // 内置开始屏幕磁贴（@mark/wx）不受应用磁贴映射影响
         assertNull(ElderAppTileIcons.specFor("@mark/wx"))

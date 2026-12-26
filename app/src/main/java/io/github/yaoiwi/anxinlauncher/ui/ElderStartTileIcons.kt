@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import io.github.yaoiwi.anxinlauncher.ElderAppTileIcons
 import io.github.yaoiwi.anxinlauncher.ElderGuard
+import io.github.yaoiwi.anxinlauncher.ElderLawnicons
 import io.github.yaoiwi.anxinlauncher.ElderOfficialLogos
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -72,6 +73,21 @@ private fun parseOfficialLogo(name: String): Path? = officialLogoCache.getOrPut(
     }.getOrNull()
 }
 
+/**
+ * v0.15.24：Lawnicons 白色线条图标缓存（key 为 "@lawn/<name>" 的 name 部分）。
+ * 每条路径保留原 SVG 的描边宽度（24×24 虚拟坐标），解析失败返回 null 降级为空白图形。
+ */
+private val lawnIconCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<Path, Float>>?>()
+
+private fun parseLawnIcon(name: String): List<Pair<Path, Float>>? = lawnIconCache.getOrPut(name) {
+    runCatching {
+        val specs = ElderLawnicons.ICONS[name] ?: return@runCatching null
+        specs.map { sp ->
+            PathParser().parsePathString(sp.d).toPath() to sp.width
+        }
+    }.getOrNull()
+}
+
 private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
     val stroke = Stroke(width = 1.85f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val fine = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -95,7 +111,14 @@ private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
     }
 
     when {
-        // v0.15.23：官方实体标志（白色实心 + 官方品牌色磁贴底），微信/QQ/支付宝/淘宝/B站/知乎/小红书/抖音/快手/网易云
+        // v0.15.24：Lawnicons 统一白色线条图形（官方品牌色磁贴底 + 下方文字）
+        key.startsWith("@lawn/") -> {
+            parseLawnIcon(key.removePrefix("@lawn/"))?.forEach { (p, w) ->
+                drawPath(p, tint, style = Stroke(width = w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+
+        // v0.15.23：官方实体标志（保留兼容），微信/QQ/支付宝/淘宝/B站/知乎/小红书/抖音/快手/网易云
         key.startsWith("@logo/") -> {
             parseOfficialLogo(key.removePrefix("@logo/"))?.let { drawPath(it, tint) }
         }
