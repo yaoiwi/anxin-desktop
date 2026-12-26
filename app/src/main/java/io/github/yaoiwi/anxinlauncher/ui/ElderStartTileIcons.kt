@@ -10,10 +10,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +47,22 @@ internal fun StartTileGlyph(
             drawGlyph(tileKey, tint, bg)
         }
     }
+}
+
+/**
+ * 官方标志原路径的视觉中心约在 (12.6, 11.1)；统一放大 1.1 倍并平移回 (12, 12) 正中心。
+ * Matrix.values 为列主序 4×4：[0]=scaleX、[5]=scaleY、[12]=translateX、[13]=translateY。
+ */
+private val ncmOfficialLogoPath: Path by lazy {
+    val p = PathParser().parsePathString(ElderAppTileIcons.NCM_LOGO_PATH).toPath()
+    val m = Matrix()
+    val s = 1.1f
+    m.values[0] = s
+    m.values[5] = s
+    m.values[12] = 12f - 12.6f * s
+    m.values[13] = 12f - 11.1f * s
+    p.transform(m)
+    p
 }
 
 private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
@@ -280,20 +298,10 @@ private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
             line(20f, 9.5f, 20f, 14.5f)
         }
 
-        // v0.15.12：网易云音乐黑胶唱片 + 唱针（配品牌红底白线，小尺寸也一眼认出是音乐/唱片）
+        // v0.15.13：网易云音乐最经典的官方标志（白色实心图形 + 最经典正红 #C20C0C 磁贴底），
+        // 替换 v0.15.12 自创的黑胶唱片唱针线条；仅在 Windows 磁贴主题由 StartTileCard 传入。
         key == "@mark/ncm" -> {
-            circle(10.6f, 12.6f, 8.4f)
-            drawPath(Path().apply {
-                moveTo(5.8f, 9.8f)
-                cubicTo(7.0f, 7.4f, 9.8f, 6.2f, 12.4f, 6.8f)
-                moveTo(15.4f, 15.4f)
-                cubicTo(14.2f, 17.8f, 11.4f, 19.0f, 8.8f, 18.4f)
-            }, tint, style = fine)
-            circle(10.6f, 12.6f, 2.3f)
-            drawPath(Path().apply {
-                moveTo(18.8f, 4.6f); lineTo(20.6f, 5.8f); lineTo(17.6f, 13.6f)
-            }, tint, style = stroke)
-            dot(18.8f, 4.6f, 1.15f)
+            drawPath(ncmOfficialLogoPath, tint)
         }
 
         key == "@mark/weather" -> {
