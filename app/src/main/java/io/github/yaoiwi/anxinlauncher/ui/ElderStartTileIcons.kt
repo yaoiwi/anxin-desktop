@@ -70,36 +70,44 @@ private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
     }
 
     when {
-        // 微信双气泡：前泡先用底色遮掉后泡交线（@mark/wx 为 Windows 磁贴微信主包自定义图标）
+        // 微信双气泡（v0.15.12 美化）：经典右上后泡 + 左下前泡自然叠压，闭合小尾巴 + 四个对称圆眼；
+        // 后泡与前泡都用底色填充后再描边，交界处干净不穿插（仅 Windows 磁贴主题使用 StartTileGlyph）
         key == "@mark/wx" || key == ElderGuard.ACTION_WX_CALL || key == ElderGuard.ACTION_WX_VOICE ||
             key == ElderGuard.ACTION_WX_VIDEO || ElderGuard.wxPersonTarget(key) != null ||
             ElderGuard.isLegacyWxTile(key) -> {
-            drawRoundRect(tint, Offset(11.5f, 3.5f), Size(9.5f, 7.5f), CornerRadius(3.5f, 3.5f), style = fine)
-            drawLine(tint, Offset(17f, 11f), Offset(18.8f, 12.8f), fine.width, cap = StrokeCap.Round)
-            drawPath(Path().apply {
-                moveTo(4.2f, 16.5f)
-                cubicTo(4.2f, 12.6f, 7.4f, 10f, 11.2f, 10f)
-                cubicTo(15f, 10f, 18.2f, 12.6f, 18.2f, 16.5f)
-                cubicTo(18.2f, 20.4f, 15f, 22.4f, 11.2f, 22.4f)
-                cubicTo(9.4f, 22.4f, 7.8f, 21.9f, 6.6f, 21.2f)
-                lineTo(3.8f, 22f)
-                lineTo(4.8f, 19.3f)
-                cubicTo(4.4f, 18.4f, 4.2f, 17.5f, 4.2f, 16.5f)
+            val backBubble = Path().apply {
+                moveTo(10.4f, 7.8f)
+                cubicTo(10.4f, 5.0f, 12.8f, 3.4f, 15.8f, 3.4f)
+                cubicTo(18.8f, 3.4f, 21.2f, 5.0f, 21.2f, 7.8f)
+                cubicTo(21.2f, 9.9f, 19.9f, 11.3f, 18.3f, 11.9f)
+                lineTo(20.0f, 13.7f)
+                lineTo(17.0f, 12.3f)
+                cubicTo(16.6f, 12.3f, 16.2f, 12.3f, 15.8f, 12.3f)
+                cubicTo(12.8f, 12.3f, 10.4f, 10.6f, 10.4f, 7.8f)
                 close()
-            }, bg)
-            drawPath(Path().apply {
-                moveTo(4.2f, 16.5f)
-                cubicTo(4.2f, 12.6f, 7.4f, 10f, 11.2f, 10f)
-                cubicTo(15f, 10f, 18.2f, 12.6f, 18.2f, 16.5f)
-                cubicTo(18.2f, 20.4f, 15f, 22.4f, 11.2f, 22.4f)
-                cubicTo(9.4f, 22.4f, 7.8f, 21.9f, 6.6f, 21.2f)
-                lineTo(3.8f, 22f)
-                lineTo(4.8f, 19.3f)
-                cubicTo(4.4f, 18.4f, 4.2f, 17.5f, 4.2f, 16.5f)
+            }
+            drawPath(backBubble, bg)
+            drawPath(backBubble, tint, style = stroke)
+
+            val frontBubble = Path().apply {
+                moveTo(3.0f, 15.4f)
+                cubicTo(3.0f, 12.0f, 5.9f, 9.8f, 9.4f, 9.8f)
+                cubicTo(12.9f, 9.8f, 15.8f, 12.0f, 15.8f, 15.4f)
+                cubicTo(15.8f, 18.8f, 12.9f, 20.8f, 9.4f, 20.8f)
+                cubicTo(8.2f, 20.8f, 7.0f, 20.6f, 6.0f, 20.1f)
+                lineTo(3.3f, 21.3f)
+                lineTo(4.2f, 18.7f)
+                cubicTo(3.4f, 17.7f, 3.0f, 16.6f, 3.0f, 15.4f)
                 close()
-            }, tint, style = stroke)
-            dot(8.5f, 15.6f, 1.05f)
-            dot(13.6f, 15.6f, 1.05f)
+            }
+            drawPath(frontBubble, bg)
+            drawPath(frontBubble, tint, style = stroke)
+
+            // 后泡两眼、前泡两眼（中心对称分布）
+            dot(13.7f, 7.2f, 1.0f)
+            dot(17.9f, 7.2f, 1.0f)
+            dot(7.3f, 14.8f, 1.1f)
+            dot(11.5f, 14.8f, 1.1f)
         }
 
         key == ElderGuard.ACTION_DIAL || ElderGuard.callPersonPhone(key) != null -> {
@@ -270,6 +278,22 @@ private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
             line(12f, 3.5f, 12f, 20.5f)
             line(16f, 6.5f, 16f, 17.5f)
             line(20f, 9.5f, 20f, 14.5f)
+        }
+
+        // v0.15.12：网易云音乐黑胶唱片 + 唱针（配品牌红底白线，小尺寸也一眼认出是音乐/唱片）
+        key == "@mark/ncm" -> {
+            circle(10.6f, 12.6f, 8.4f)
+            drawPath(Path().apply {
+                moveTo(5.8f, 9.8f)
+                cubicTo(7.0f, 7.4f, 9.8f, 6.2f, 12.4f, 6.8f)
+                moveTo(15.4f, 15.4f)
+                cubicTo(14.2f, 17.8f, 11.4f, 19.0f, 8.8f, 18.4f)
+            }, tint, style = fine)
+            circle(10.6f, 12.6f, 2.3f)
+            drawPath(Path().apply {
+                moveTo(18.8f, 4.6f); lineTo(20.6f, 5.8f); lineTo(17.6f, 13.6f)
+            }, tint, style = stroke)
+            dot(18.8f, 4.6f, 1.15f)
         }
 
         key == "@mark/weather" -> {

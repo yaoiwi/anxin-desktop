@@ -48,6 +48,10 @@ object ElderAppTileIcons {
         listOf("com.ximalaya.ting.android") to Spec(
             "com.ximalaya.ting.android", Kind.GLYPH, "@mark/wave", 0xFF5C2D91L, WHITE,
         ),
+        // v0.15.12：网易云音乐（品牌红 #C20C0C + 黑胶唱片唱针线条图标）
+        listOf("com.netease.cloudmusic") to Spec(
+            "com.netease.cloudmusic", Kind.GLYPH, "@mark/ncm", 0xFFC20C0CL, WHITE,
+        ),
         listOf(
             "com.moji.mjweather",
             "com.miui.weather2",
