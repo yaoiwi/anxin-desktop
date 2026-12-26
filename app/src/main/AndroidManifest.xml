@@ -5,7 +5,8 @@
     <!--
       v0.2.0 起不再申请 QUERY_ALL_PACKAGES：
       Android 11+ 用 <queries> 精确声明「需要看见」的应用/动作即可，不拿全量应用清单；
-      不申请通讯录权限；天气功能不读取定位（原有 ACCESS_COARSE_LOCATION 仅供 SOS 紧急求助），CALL_PHONE 仅用于可选的一键直拨。
+      READ_CONTACTS 仅在「打电话」内置通讯录页由用户主动点击「允许读取通讯录」后按需申请；只在内存展示，不复制入库、不进备份。
+      天气功能不读取定位（原有 ACCESS_COARSE_LOCATION 仅供 SOS 紧急求助），CALL_PHONE 仅用于可选的一键直拨。
       v0.15.0：新增 INTERNET 仅用于子女手动开启天气后请求免 Key 的 Open-Meteo 公共天气接口，不上传个人数据。
     -->
     <queries>
@@ -60,7 +61,9 @@
 
     <!-- 一键直拨权限：普通安装不请求运行时权限；只有子女手动开启「一键直拨」开关时才申请 -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
-    <!-- v0.7.3 双卡拨号沿用系统默认电话卡：仅用于读取系统默认通话卡，不读取通讯录 / 设备识别码 -->
+    <!-- v0.15.10 「打电话」内置通讯录：按需申请；拒绝后仍可用系统选人（免权限）与拨号键盘 -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- v0.7.3 双卡拨号沿用系统默认电话卡：仅用于读取系统默认通话卡，不读取设备识别码 -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- 声明非强制电话硬件：平板/无卡设备仍可安装（直拨失败会自动回落系统拨号盘），同时满足 Lint -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />

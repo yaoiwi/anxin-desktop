@@ -141,17 +141,44 @@ internal fun DialPadOverlay(
     onDial: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    var number by remember { mutableStateOf("") }
-    val context = LocalContext.current
     BackHandler { onBack() }
-    // 离开拨号盘时停止报号，避免退到桌面还在读数字
-    DisposableEffect(Unit) { onDispose { ElderSpeech.stop() } }
-    val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#")
     Column(
         modifier = Modifier.fillMaxSize().background(ElderBg).padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text("大字拨号", fontSize = tierSp(32, fontTier), fontWeight = FontWeight.Bold, color = ElderInk)
         Spacer(Modifier.height(10.dp))
+        DialPadPanel(
+            fontTier = fontTier,
+            wpTiles = wpTiles,
+            onDial = onDial,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.height(10.dp))
+        BigActionButton(
+            text = "返回桌面",
+            fontTier = fontTier,
+            background = if (wpTiles) ElderWpTiles.back else ElderAccentFill,
+            contentColor = if (wpTiles) ElderWpTiles.onTile else ElderOnAccent,
+            corner = if (wpTiles) 0.dp else 20.dp,
+            onClick = onBack,
+        )
+    }
+}
+
+/** 拨号盘主体（号码框 + 3x4 按键 + 删除/拨打），供独立拨号页与「打电话」页内标签共用 */
+@Composable
+internal fun DialPadPanel(
+    fontTier: Int,
+    wpTiles: Boolean,
+    onDial: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var number by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    // 离开拨号面板时停止报号，避免退到桌面或切回联系人还在读数字
+    DisposableEffect(Unit) { onDispose { ElderSpeech.stop() } }
+    val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#")
+    Column(modifier = modifier.fillMaxSize()) {
         Box(
             modifier = Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(if (wpTiles) 0.dp else 20.dp))
@@ -230,15 +257,6 @@ internal fun DialPadOverlay(
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
-        BigActionButton(
-            text = "返回桌面",
-            fontTier = fontTier,
-            background = if (wpTiles) ElderWpTiles.back else ElderAccentFill,
-            contentColor = if (wpTiles) ElderWpTiles.onTile else ElderOnAccent,
-            corner = if (wpTiles) 0.dp else 20.dp,
-            onClick = onBack,
-        )
     }
 }
 

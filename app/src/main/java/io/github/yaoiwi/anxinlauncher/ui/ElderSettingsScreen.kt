@@ -637,7 +637,7 @@ fun ElderSettingsScreen(
         Text("安心桌面 · 子女设置", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = SettingsInk)
         Spacer(Modifier.height(4.dp))
         Text(
-            "独立长辈桌面：无 root 可用，不联网；选人走系统选择器免通讯录权限，一键直拨需手动开启并授权。",
+            "独立长辈桌面：无 root 可用，不联网；「打电话」内置联系人列表（授权读取）与拨号键盘，一键直拨需手动开启并授权。",
             fontSize = 14.sp, color = SettingsSubInk,
         )
 
@@ -1112,7 +1112,7 @@ fun ElderSettingsScreen(
                                 Text("一键直拨电话", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = SettingsInk)
                                 Spacer(Modifier.height(3.dp))
                                 Text(
-                                    if (directDial) "已开启：家人页/联系人卡/找联系人直接呼出，双卡按默认电话卡拨打（紧急求助页仍需按绿色拨号键确认）"
+                                    if (directDial) "已开启：家人页/联系人卡/「打电话」页直接呼出，双卡按默认电话卡拨打（紧急求助页仍需按绿色拨号键确认）"
                                     else "未开启（默认）：自动打开系统拨号盘并填好号码，由老人按绿色拨号键确认",
                                     fontSize = 13.sp, lineHeight = 19.sp, color = SettingsSubInk,
                                 )

@@ -293,7 +293,8 @@ fun ElderTilesDialog(
                             Text(labelOf(key), fontSize = 14.sp)
                             Text(
                                 when {
-                                    key == ElderGuard.ACTION_CONTACT_PICK -> "点开选通讯录里的人再拨号"
+                                    key == ElderGuard.ACTION_DIAL -> "内置大字联系人列表与拨号键盘，不用再翻系统界面"
+                                    key == ElderGuard.ACTION_CONTACT_PICK -> "点开用系统选择器挑一位联系人拨号（免通讯录权限）"
                                     key == ElderGuard.ACTION_WX_CALL -> "点开先选打视频或打语音，再选家人头像；可用「编辑」绑定固定家人"
                                     key == ElderGuard.ACTION_MISSED -> "显示漏接的电话，点一下直接回拨"
                                     key == ElderGuard.ACTION_DIALPAD -> "内置大字数字键盘，不靠系统小键盘"

@@ -85,6 +85,7 @@ import io.github.yaoiwi.anxinlauncher.ElderBackupHint
 import io.github.yaoiwi.anxinlauncher.ElderBattery
 import io.github.yaoiwi.anxinlauncher.ElderBatteryWatch
 import io.github.yaoiwi.anxinlauncher.ElderBrightness
+import io.github.yaoiwi.anxinlauncher.ElderCallTab
 import io.github.yaoiwi.anxinlauncher.ElderDualAppLogic
 import io.github.yaoiwi.anxinlauncher.ElderCallSim
 import io.github.yaoiwi.anxinlauncher.ElderFamily
@@ -155,7 +156,7 @@ private fun speakTime(context: Context, nowMillis: Long) {
 
 private enum class HomeOverlay {
     NONE, FAMILY, SOS, WX_CALL, INFO_CARD, NIGHT,
-    MISSED, DIALPAD,
+    MISSED, CALL,
 }
 
 /** 内置动作与名称解析（与 PackageManager 打交道，放 UI 层，纯过滤逻辑在 ElderGuard 单测） */
@@ -243,6 +244,7 @@ fun ElderHomeScreen(
     val tileStore = remember { ElderTileStore(context) }
     val prefs = remember { ElderPrefs(context) }
     var overlay by remember { mutableStateOf(HomeOverlay.NONE) }
+    var callInitialTab by remember { mutableStateOf(ElderCallTab.CONTACTS) }
     var contacts by remember { mutableStateOf<List<FamilyContact>>(emptyList()) }
     var missedCalls by remember { mutableStateOf<List<MissedCall>>(emptyList()) }
     var cardEditKey by remember { mutableStateOf<String?>(null) }
@@ -284,7 +286,7 @@ fun ElderHomeScreen(
         mutableStateOf(ElderKeepAlive.shouldPromptFirstRun(prefs.setupWizardDone, prefs.firstRunPromptShown))
     }
 
-    // v0.7.0：Windows 磁贴主题下，二级页面（家人 / 微信 / 求助 / 信息卡 / 未接来电 / 拨号盘）同步使用磁贴色块
+    // v0.7.0：Windows 磁贴主题下，二级页面（家人 / 微信 / 求助 / 信息卡 / 未接来电 / 打电话通讯录与拨号盘）同步使用磁贴色块
     val wpTiles = ElderHomeStyle.clamp(homeStyle) == ElderHomeStyle.WINDOWS
 
     val openOverlay: (HomeOverlay) -> Unit = { target ->
@@ -335,7 +337,8 @@ fun ElderHomeScreen(
             if (ok && closeAfter) closeOverlay()
         }
     }
-    val openDialer: () -> Unit = {
+    /** 仅作兜底保留：用户在「打电话」页明确点「打开系统拨号盘」时才跳系统空拨号盘 */
+    val openSystemDialer: () -> Unit = {
         if (ElderCallSim.mayNeedPermission(context) && !prefs.simPermissionPrompted) {
             prefs.simPermissionPrompted = true
             pendingDial = "" to prefs.directDial
@@ -435,12 +438,14 @@ fun ElderHomeScreen(
                         },
                         onBack = closeOverlay,
                     )
-                    HomeOverlay.DIALPAD -> DialPadOverlay(
+                    HomeOverlay.CALL -> CallHubOverlay(
+                        initialTab = callInitialTab,
                         fontTier = fontTier,
                         wpTiles = wpTiles,
                         onDial = { number ->
                             startDial(number, prefs.directDial, true)
                         },
+                        onOpenSystemDialer = openSystemDialer,
                         onBack = closeOverlay,
                     )
                     HomeOverlay.NONE -> HomeContent(
@@ -455,9 +460,11 @@ fun ElderHomeScreen(
                         onOpenWx = { openOverlay(HomeOverlay.WX_CALL) },
                         onOpenNight = { openOverlay(HomeOverlay.NIGHT) },
                         onOpenMissed = { openOverlay(HomeOverlay.MISSED) },
-                        onOpenDialpad = { openOverlay(HomeOverlay.DIALPAD) },
+                        onOpenCallTab = { targetTab ->
+                            callInitialTab = targetTab
+                            openOverlay(HomeOverlay.CALL)
+                        },
                         onDial = { startDial(it, prefs.directDial, false) },
-                        onOpenDialer = openDialer,
                         onOpenQrGuide = { key -> qrGuideKey = key },
                         onStartWxPerson = { c, voice ->
                             startWx(c, if (voice) WeChatCallMode.VOICE else WeChatCallMode.VIDEO)
@@ -756,9 +763,8 @@ private fun HomeContent(
     onOpenWx: () -> Unit,
     onOpenNight: () -> Unit,
     onOpenMissed: () -> Unit,
-    onOpenDialpad: () -> Unit,
+    onOpenCallTab: (ElderCallTab) -> Unit,
     onDial: (String) -> Unit,
-    onOpenDialer: () -> Unit,
     onOpenQrGuide: (String) -> Unit,
     onStartWxPerson: (FamilyContact, Boolean) -> Unit,
     onEditCard: (String) -> Unit,
@@ -1047,8 +1053,8 @@ private fun HomeContent(
                 }
             }
             key == ElderGuard.ACTION_MISSED -> onOpenMissed()
-            key == ElderGuard.ACTION_DIALPAD -> onOpenDialpad()
-            key == ElderGuard.ACTION_DIAL -> onOpenDialer()
+            key == ElderGuard.ACTION_DIALPAD -> onOpenCallTab(ElderCallTab.DIALPAD)
+            key == ElderGuard.ACTION_DIAL -> onOpenCallTab(ElderCallTab.CONTACTS)
             ElderGuard.isQrAction(key) -> {
                 if (!ElderQrLauncher.start(context, key)) onOpenQrGuide(key)
             }
