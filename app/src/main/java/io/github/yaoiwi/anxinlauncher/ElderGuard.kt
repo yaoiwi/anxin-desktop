@@ -491,6 +491,21 @@ class ElderPrefs(context: Context) {
         get() = sp.getString("sosRecipientIds", "") ?: ""
         set(v) { sp.edit { putString("sosRecipientIds", v) } }
 
+    /** v0.15.9：双开应用按包名记住的默认启动目标（编码串由 ElderDualAppLogic 解析，不存备份） */
+    var dualAppChoicesRaw: String
+        get() = sp.getString("dualAppChoicesV1", "") ?: ""
+        set(v) { sp.edit { putString("dualAppChoicesV1", v) } }
+
+    fun getDualChoiceValue(pkg: String): String? = ElderDualAppLogic.choiceValueFor(dualAppChoicesRaw, pkg)
+
+    fun setDualChoice(pkg: String, choice: ElderDualAppLogic.SavedChoice?) {
+        dualAppChoicesRaw = if (choice == null) {
+            ElderDualAppLogic.withoutPackage(dualAppChoicesRaw, pkg)
+        } else {
+            ElderDualAppLogic.withChoice(dualAppChoicesRaw, pkg, choice)
+        }
+    }
+
     /** 上一次实际提交求助短信的时间戳：防误触连续重发给家人造成骚扰（不存备份） */
     var lastSosSmsSentAtMs: Long
         get() = sp.getLong("lastSosSmsSentAtMs", 0L)

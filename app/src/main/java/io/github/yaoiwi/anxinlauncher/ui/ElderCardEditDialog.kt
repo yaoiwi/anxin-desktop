@@ -38,13 +38,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.yaoiwi.anxinlauncher.ElderDualAppLogic
 import io.github.yaoiwi.anxinlauncher.ElderFamilyStore
 import io.github.yaoiwi.anxinlauncher.ElderGuard
+import io.github.yaoiwi.anxinlauncher.ElderPrefs
 import io.github.yaoiwi.anxinlauncher.ElderQrLauncher
 import io.github.yaoiwi.anxinlauncher.ElderTorch
 import io.github.yaoiwi.anxinlauncher.LaunchableApp
 import io.github.yaoiwi.anxinlauncher.WeChatCallLauncher
 import io.github.yaoiwi.anxinlauncher.queryLaunchableApps
+import io.github.yaoiwi.anxinlauncher.queryPackageLaunchTargets
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -222,6 +225,70 @@ internal fun ElderCardEditDialog(
                         }
                         Spacer(Modifier.height(6.dp))
                         AppButton(text = "恢复默认颜色", onClick = { onColorChange(null) })
+                    }
+
+                    // v0.15.9：双开/分身应用默认打开哪个空间，可在编辑里重选或清除默认
+                    val dualTargetsList = if (!tileKey.startsWith("@")) {
+                        try { queryPackageLaunchTargets(context, tileKey) } catch (_: Throwable) { emptyList() }
+                    } else emptyList()
+                    if (dualTargetsList.size >= 2) {
+                        item {
+                            val dualTargets = dualTargetsList
+                            val dualPrefs = remember { ElderPrefs(context) }
+                            var choiceVal by remember(tileKey) { mutableStateOf(dualPrefs.getDualChoiceValue(tileKey)) }
+                            var showChooser by remember(tileKey) { mutableStateOf(false) }
+                            val labels = dualOptionLabels(label, dualTargets)
+                            val matchedIndex = dualTargets.indexOfFirst {
+                                ElderDualAppLogic.matchesChoice(choiceVal, it.userSerial, it.className)
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Text("双开默认应用", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                if (matchedIndex >= 0) "当前默认：${labels.getOrElse(matchedIndex) { label }}"
+                                else "还没选默认：下次点这张卡片时会先让你选一次。",
+                                fontSize = 12.sp, lineHeight = 18.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                AppButton(
+                                    text = if (matchedIndex >= 0) "重选默认" else "现在选一个",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { showChooser = true },
+                                )
+                                AppButton(
+                                    text = "清除默认",
+                                    modifier = Modifier.weight(1f),
+                                    enabled = matchedIndex >= 0,
+                                    onClick = {
+                                        dualPrefs.setDualChoice(tileKey, null)
+                                        choiceVal = null
+                                    },
+                                )
+                            }
+                            if (showChooser) {
+                                DualAppChooserDialog(
+                                    appLabel = label,
+                                    targets = dualTargets,
+                                    currentChoiceValue = choiceVal,
+                                    onSelect = { target ->
+                                        dualPrefs.setDualChoice(
+                                            tileKey,
+                                            ElderDualAppLogic.SavedChoice(target.userSerial, target.className),
+                                        )
+                                        choiceVal = dualPrefs.getDualChoiceValue(tileKey)
+                                        showChooser = false
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "已保存默认，下次点桌面图标直接打开它",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                    onDismiss = { showChooser = false },
+                                )
+                            }
+                        }
                     }
 
                     val onSpanChange = onSpanSizeChange

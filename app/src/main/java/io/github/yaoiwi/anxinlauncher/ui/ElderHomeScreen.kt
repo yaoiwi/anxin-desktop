@@ -85,6 +85,7 @@ import io.github.yaoiwi.anxinlauncher.ElderBackupHint
 import io.github.yaoiwi.anxinlauncher.ElderBattery
 import io.github.yaoiwi.anxinlauncher.ElderBatteryWatch
 import io.github.yaoiwi.anxinlauncher.ElderBrightness
+import io.github.yaoiwi.anxinlauncher.ElderDualAppLogic
 import io.github.yaoiwi.anxinlauncher.ElderCallSim
 import io.github.yaoiwi.anxinlauncher.ElderFamily
 import io.github.yaoiwi.anxinlauncher.ElderFamilyStore
@@ -112,10 +113,13 @@ import io.github.yaoiwi.anxinlauncher.ElderTileStore
 import io.github.yaoiwi.anxinlauncher.ElderTorch
 import io.github.yaoiwi.anxinlauncher.FamilyContact
 import io.github.yaoiwi.anxinlauncher.MissedCall
+import io.github.yaoiwi.anxinlauncher.PackageLaunchTarget
 import io.github.yaoiwi.anxinlauncher.WeChatCallLauncher
 import io.github.yaoiwi.anxinlauncher.WeChatCallMode
 import io.github.yaoiwi.anxinlauncher.WxDialFailureLogic
+import io.github.yaoiwi.anxinlauncher.launchPackageTarget
 import io.github.yaoiwi.anxinlauncher.queryLaunchableApps
+import io.github.yaoiwi.anxinlauncher.queryPackageLaunchTargets
 import io.github.yaoiwi.anxinlauncher.readPickedPhoneNumber
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
@@ -962,6 +966,52 @@ private fun HomeContent(
         ElderGuard.normalizeTiles(configuredTiles, installed, actions)
     }
 
+    // v0.15.9：双开/分身应用首次点击选默认并持久化，后续点击直达所选用户空间
+    var dualPrompt by remember { mutableStateOf<Triple<String, String, List<PackageLaunchTarget>>?>(null) }
+    val openPackageApp: (String) -> Unit = { pkg ->
+        if (pkg.isBlank() || pkg.startsWith("@")) {
+            launchElderTile(context, pkg)
+        } else {
+            val targets = try { queryPackageLaunchTargets(context, pkg) } catch (_: Throwable) { emptyList() }
+            if (targets.size >= 2) {
+                val savedVal = try { prefs.getDualChoiceValue(pkg) } catch (_: Throwable) { null }
+                val chosen = targets.firstOrNull {
+                    ElderDualAppLogic.matchesChoice(savedVal, it.userSerial, it.className)
+                }
+                if (chosen != null) {
+                    if (!launchPackageTarget(context, chosen)) {
+                        toast(context, "默认的那个暂时打不开，可长按卡片编辑重选默认")
+                    }
+                } else {
+                    dualPrompt = Triple(pkg, elderTileLabel(context, pkg), targets)
+                }
+            } else {
+                launchElderTile(context, pkg)
+            }
+        }
+    }
+    val promptData = dualPrompt
+    if (promptData != null) {
+        DualAppChooserDialog(
+            appLabel = promptData.second,
+            targets = promptData.third,
+            currentChoiceValue = null,
+            onSelect = { target ->
+                try {
+                    prefs.setDualChoice(
+                        promptData.first,
+                        ElderDualAppLogic.SavedChoice(target.userSerial, target.className),
+                    )
+                } catch (_: Throwable) {}
+                dualPrompt = null
+                if (!launchPackageTarget(context, target)) {
+                    toast(context, "这个应用暂时打不开，请确认它在系统里已开启")
+                }
+            },
+            onDismiss = { dualPrompt = null },
+        )
+    }
+
     val handleTile: (String) -> Unit = { key ->
         when {
             key == ElderGuard.ACTION_TODAY -> {
@@ -1015,7 +1065,7 @@ private fun HomeContent(
                     onOpenWx()
                 }
             }
-            else -> launchElderTile(context, key)
+            else -> openPackageApp(key)
         }
     }
 

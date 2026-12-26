@@ -31,3 +31,100 @@ fun queryLaunchableApps(context: Context): List<LaunchableApp> {
     return byPkg.map { LaunchableApp(it.key, it.value) }
         .sortedWith(compareBy({ it.label.lowercase() }, { it.packageName }))
 }
+
+/** 一个具体用户空间里的应用启动目标（双开/分身应用同包名但 userHandle 不同） */
+data class PackageLaunchTarget(
+    val packageName: String,
+    val className: String,
+    val userHandle: android.os.UserHandle,
+    val userSerial: Long,
+    val appLabel: String,
+    val isCurrentUser: Boolean,
+)
+
+/**
+ * 查询某包名在主空间和各分身/工作资料空间中的启动目标；每个用户空间最多取一个启动入口，避免同一空间多入口被误判成双开。
+ */
+fun queryPackageLaunchTargets(context: Context, pkg: String): List<PackageLaunchTarget> {
+    if (pkg.isBlank() || pkg.startsWith("@")) return emptyList()
+    val app = context.applicationContext
+    val um = app.getSystemService(android.os.UserManager::class.java)
+    val la = app.getSystemService(android.content.pm.LauncherApps::class.java)
+    val myUser = android.os.Process.myUserHandle()
+    val users = LinkedHashSet<android.os.UserHandle>()
+    users.add(myUser)
+    if (um != null) {
+        try { users.addAll(um.userProfiles) } catch (_: Throwable) {}
+    }
+    if (la != null) {
+        try { users.addAll(la.profiles) } catch (_: Throwable) {}
+    }
+
+    val bySerial = LinkedHashMap<Long, PackageLaunchTarget>()
+    for (u in users) {
+        val serial = try { um?.getSerialNumberForUser(u) ?: -1L } catch (_: Throwable) { -1L }
+        if (serial < 0L || bySerial.containsKey(serial)) continue
+        val isCurrent = u == myUser
+        var found: PackageLaunchTarget? = null
+        if (la != null) {
+            val list = try { la.getActivityList(pkg, u) } catch (_: Throwable) { null }
+            if (!list.isNullOrEmpty()) {
+                val info = list.firstOrNull { it.componentName?.packageName == pkg } ?: list.first()
+                val comp = info.componentName
+                if (comp != null) {
+                    val label = try { info.label?.toString().orEmpty() } catch (_: Throwable) { "" }
+                    found = PackageLaunchTarget(
+                        pkg, comp.className, u, serial,
+                        label.ifBlank { pkg }, isCurrent,
+                    )
+                }
+            }
+        }
+        if (found == null && isCurrent) {
+            // 兜底：部分 ROM 上 LauncherApps 查不到时退回 PackageManager 主空间启动入口
+            val pmIntent = try { app.packageManager.getLaunchIntentForPackage(pkg) } catch (_: Throwable) { null }
+            val cls = pmIntent?.component?.className
+            if (cls != null) {
+                val label = try {
+                    app.packageManager.getApplicationLabel(app.packageManager.getApplicationInfo(pkg, 0)).toString()
+                } catch (_: Throwable) { pkg }
+                found = PackageLaunchTarget(pkg, cls, u, serial, label, isCurrent)
+            }
+        }
+        if (found != null) bySerial[serial] = found
+    }
+    return bySerial.values.sortedWith(compareByDescending<PackageLaunchTarget> { it.isCurrentUser }.thenBy { it.userSerial })
+}
+
+/** 按选定用户空间直接拉起指定组件，不再走系统选择器；失败返回 false，不擅自改开主空间账号 */
+fun launchPackageTarget(context: Context, target: PackageLaunchTarget): Boolean {
+    val app = context.applicationContext
+    val component = android.content.ComponentName(target.packageName, target.className)
+    val la = app.getSystemService(android.content.pm.LauncherApps::class.java)
+    if (la != null) {
+        try {
+            la.startMainActivity(component, target.userHandle, null, null)
+            return true
+        } catch (_: Throwable) {}
+    }
+    try {
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(component)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        app.startActivity(intent)
+        return true
+    } catch (_: Throwable) {
+        if (target.isCurrentUser) {
+            val fallback = try { app.packageManager.getLaunchIntentForPackage(target.packageName) } catch (_: Throwable) { null }
+            if (fallback != null) {
+                try {
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    app.startActivity(fallback)
+                    return true
+                } catch (_: Throwable) {}
+            }
+        }
+        return false
+    }
+}

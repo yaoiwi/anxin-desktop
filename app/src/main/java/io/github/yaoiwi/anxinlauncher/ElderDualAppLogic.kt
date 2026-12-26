@@ -1,0 +1,81 @@
+package io.github.yaoiwi.anxinlauncher
+
+/**
+ * v0.15.9：双开/分身应用「首次点选默认、后续直达」纯逻辑（不依赖 Android 类，可 JVM 单测）。
+ * 同一个包名可能存在于主用户和双开用户两个 UserHandle 下，且 Activity 类名相同，
+ * 因此必须用 (userSerial, className) 二元组唯一标识一个启动目标。
+ */
+object ElderDualAppLogic {
+    data class SavedChoice(val userSerial: Long, val className: String)
+
+    /** 存进偏好字符串的格式：每行 pkg<TAB>userSerial<TAB>className（包名和类名天然不含 TAB/换行） */
+    fun encodeMap(map: Map<String, SavedChoice>): String {
+        val sb = StringBuilder()
+        for ((pkg, c) in map) {
+            if (pkg.isBlank() || c.className.isBlank() || c.userSerial < 0L) continue
+            if (pkg.contains('\t') || pkg.contains('\n') || c.className.contains('\t') || c.className.contains('\n')) continue
+            if (sb.isNotEmpty()) sb.append('\n')
+            sb.append(pkg).append('\t').append(c.userSerial).append('\t').append(c.className)
+        }
+        return sb.toString()
+    }
+
+    fun decodeMap(raw: String?): Map<String, SavedChoice> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val out = LinkedHashMap<String, SavedChoice>()
+        for (line in raw.split('\n')) {
+            val parts = line.trim('\r').split('\t')
+            if (parts.size != 3) continue
+            val pkg = parts[0]
+            val serial = parts[1].toLongOrNull()
+            val cls = parts[2]
+            if (pkg.isBlank() || serial == null || serial < 0L || cls.isBlank()) continue
+            out[pkg] = SavedChoice(serial, cls)
+        }
+        return out
+    }
+
+    fun choiceValueFor(mapRaw: String?, pkg: String): String? {
+        val c = decodeMap(mapRaw)[pkg] ?: return null
+        return "${c.userSerial}\t${c.className}"
+    }
+
+    fun parseChoiceValue(valueRaw: String?): SavedChoice? {
+        if (valueRaw.isNullOrBlank()) return null
+        val parts = valueRaw.split('\t')
+        if (parts.size != 2) return null
+        val serial = parts[0].toLongOrNull() ?: return null
+        if (serial < 0L || parts[1].isBlank()) return null
+        return SavedChoice(serial, parts[1])
+    }
+
+    fun withChoice(mapRaw: String?, pkg: String, choice: SavedChoice): String {
+        if (pkg.isBlank()) return mapRaw.orEmpty()
+        val next = LinkedHashMap(decodeMap(mapRaw))
+        next[pkg] = choice
+        return encodeMap(next)
+    }
+
+    fun withoutPackage(mapRaw: String?, pkg: String): String {
+        val next = LinkedHashMap(decodeMap(mapRaw))
+        next.remove(pkg)
+        return encodeMap(next)
+    }
+
+    /** 已保存的默认目标是否仍然有效（对应分身还在、类名一致） */
+    fun matchesChoice(valueRaw: String?, userSerial: Long, className: String): Boolean {
+        val c = parseChoiceValue(valueRaw) ?: return false
+        return c.userSerial == userSerial && c.className == className
+    }
+
+    /** 是否需要在首次点击时询问：有 ≥2 个不同用户空间的目标，且当前没有命中的有效默认 */
+    fun shouldAskFirstTime(targetCount: Int, hasValidSavedDefault: Boolean): Boolean =
+        targetCount >= 2 && !hasValidSavedDefault
+
+    /** 选项标题：主空间叫「主应用」，分身空间按顺序叫「双开应用 / 双开应用 2」 */
+    fun optionTitle(baseLabel: String, isCurrentUser: Boolean, dualIndex: Int): String = when {
+        isCurrentUser -> "$baseLabel（主应用）"
+        dualIndex <= 0 -> "$baseLabel（双开应用）"
+        else -> "$baseLabel（双开应用 ${dualIndex + 1}）"
+    }
+}
