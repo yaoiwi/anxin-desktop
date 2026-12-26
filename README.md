@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Compose-1.12-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
   <img src="https://img.shields.io/badge/Miuix-0.9.4-FF6B00?style=flat-square" alt="Miuix" />
-  <img src="https://img.shields.io/badge/Release-0.14.0-brightgreen?style=flat-square" alt="Release" />
+  <img src="https://img.shields.io/github/v/release/yaoiwi/anxin-launcher?style=flat-square&label=Release" alt="Release" />
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License" />
 </p>
 
@@ -44,7 +44,7 @@
 
 ## 📖 使用文档
 
-1. 打开 [Release](https://github.com/yaoiwi/anxin-launcher/releases/latest)，下载 `anxin-launcher-0.14.0-debug-signed.apk` 安装。
+1. 打开 [Release](https://github.com/yaoiwi/anxin-launcher/releases/latest)，下载最新版 `anxin-launcher-x.y.z-debug-signed.apk` 安装（文件名随版本号变化；**覆盖安装即可，设置会保留**）。也可以在 App 内「子女设置 → 关于 → 最新版本下载」一键打开 Release 页。
    - **v0.6.0 起包名改为 `io.github.yaoiwi.anxinlauncher`**（安心桌面英文名 AnxinLauncher）：和旧版 `io.github.appgate.launcher` 是两个独立应用，不会覆盖安装。想保留旧配置，请先在旧版「备份与恢复」导出 JSON，装好新版后导入即可；不保留可直接卸载旧版。
 2. 打开「安心桌面」App（即子女设置），首次进入会显示 7 步向导（**权限 → 保活 → 默认桌面 → 家人 → 磁贴 → PIN**），可随时跳过；也可手动做：
    - 「桌面 → 设为默认桌面」，按 Home 键即进入长辈桌面；
