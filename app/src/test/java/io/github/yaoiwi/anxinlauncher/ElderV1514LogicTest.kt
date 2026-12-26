@@ -33,7 +33,8 @@ class ElderV1514LogicTest {
 
     @Test
     fun videoAndMusicApps_reuseSharedGlyphs() {
-        // 三家视频共用播放键图形，仅底色不同（快手 v0.15.21 起改用官方标志）
+        // 四家视频共用播放键图形，仅底色不同（快手 v0.15.22 起回归线条风格）
+        assertEquals("@mark/play", specOf("com.smile.gifmaker").mark)
         assertEquals("@mark/play", specOf("com.qiyi.video").mark)
         assertEquals("@mark/play", specOf("com.tencent.qqlive").mark)
         assertEquals("@mark/play", specOf("com.youku.phone").mark)

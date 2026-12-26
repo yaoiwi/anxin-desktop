@@ -10,12 +10,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.font.FontWeight
@@ -47,35 +45,6 @@ internal fun StartTileGlyph(
             drawGlyph(tileKey, tint, bg)
         }
     }
-}
-
-/**
- * 官方标志原路径的视觉中心约在 (12.6, 11.1)；统一放大 1.1 倍并平移回 (12, 12) 正中心。
- * Matrix.values 为列主序 4×4：[0]=scaleX、[5]=scaleY、[12]=translateX、[13]=translateY。
- */
-private val ncmOfficialLogoPath: Path by lazy {
-    val p = PathParser().parsePathString(ElderAppTileIcons.NCM_LOGO_PATH).toPath()
-    val m = Matrix()
-    val s = 1.1f
-    m.values[0] = s
-    m.values[5] = s
-    m.values[12] = 12f - 12.6f * s
-    m.values[13] = 12f - 11.1f * s
-    p.transform(m)
-    p
-}
-
-/** v0.15.21：快手官方标志（Simple Icons 官方矢量），中心恰在 (12,12)，略缩 0.98 留磁贴边距 */
-private val kuaishouOfficialLogoPath: Path by lazy {
-    val p = PathParser().parsePathString(ElderAppTileIcons.KS_LOGO_PATH).toPath()
-    val m = Matrix()
-    val s = 0.98f
-    m.values[0] = s
-    m.values[5] = s
-    m.values[12] = 12f - 12f * s
-    m.values[13] = 12f - 12f * s
-    p.transform(m)
-    p
 }
 
 private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
@@ -367,17 +336,6 @@ private fun DrawScope.drawGlyph(key: String, tint: Color, bg: Color) {
             line(12f, 3.5f, 12f, 20.5f)
             line(16f, 6.5f, 16f, 17.5f)
             line(20f, 9.5f, 20f, 14.5f)
-        }
-
-        // v0.15.13：网易云音乐最经典的官方标志（白色实心图形 + 最经典正红 #C20C0C 磁贴底），
-        // 替换 v0.15.12 自创的黑胶唱片唱针线条；仅在 Windows 磁贴主题由 StartTileCard 传入。
-        key == "@mark/ncm" -> {
-            drawPath(ncmOfficialLogoPath, tint)
-        }
-
-        // v0.15.21：快手官方标志（白色实心官方图形 + 官方橙 #FF5000 磁贴底），替换通用播放键
-        key == "@mark/ks" -> {
-            drawPath(kuaishouOfficialLogoPath, tint)
         }
 
         key == "@mark/weather" -> {

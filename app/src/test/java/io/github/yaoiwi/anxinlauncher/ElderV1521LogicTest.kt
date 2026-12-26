@@ -1,50 +1,53 @@
 package io.github.yaoiwi.anxinlauncher
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** v0.15.21 单测：快手换官方标志 + 官方橙 #FF5000，替换通用播放键；极速版共用；其余图标不破 */
+/**
+ * v0.15.22 单测：快手回到通用播放键线条图形（官方橙 #FF5000 保留），与网易云等
+ * 统一为「白色线条图形 + 品牌色底 + 磁贴下方文字」风格。
+ */
 class ElderV1521LogicTest {
     @Test
-    fun kuaishou_usesOfficialLogoOnOfficialOrange() {
+    fun kuaishou_playGlyphOnOfficialOrange() {
         val s = ElderAppTileIcons.specFor("com.smile.gifmaker")!!
-        assertEquals("com.smile.gifmaker", s.packageName)
         assertEquals(ElderAppTileIcons.Kind.GLYPH, s.kind)
-        assertEquals("@mark/ks", s.mark)
-        // 快手官方橙 #FF5000，不透明白标
+        assertEquals("@mark/play", s.mark)
         assertEquals(0xFFFF5000L, s.bgHex)
         assertEquals(0xFFFFFFFFL, s.contentHex)
     }
 
     @Test
     fun kuaishouLite_sharesSameIcon() {
-        val main = ElderAppTileIcons.specFor("com.smile.gifmaker")!!
-        val lite = ElderAppTileIcons.specFor("com.kuaishou.nebula")!!
-        assertEquals(main, lite)
+        assertEquals(
+            ElderAppTileIcons.specFor("com.smile.gifmaker"),
+            ElderAppTileIcons.specFor("com.kuaishou.nebula"),
+        )
     }
 
     @Test
-    fun officialLogoPath_isCompleteValidVector() {
-        val d = ElderAppTileIcons.KS_LOGO_PATH
-        assertTrue(d.startsWith("M18.315 12.264"))
-        assertTrue(d.endsWith("3.4z"))
-        assertFalse(d.contains("NaN"))
-        // 纯数字与路径指令字符合法（Simple Icons 官方输出格式）
-        assertTrue(d.all { it.isDigit() || it in "MmZcalzCAhvHVlLsSqQtT .-z" })
-    }
-
-    @Test
-    fun otherApps_untouched() {
-        assertNull(ElderAppTileIcons.specFor("@mark/ks"))
-        // 网易云官方标志不变
-        val ncm = ElderAppTileIcons.specFor("com.netease.cloudmusic")!!
-        assertEquals("@mark/ncm", ncm.mark)
-        assertEquals(0xFFC20C0CL, ncm.bgHex)
-        // 爱奇艺 / 腾讯视频仍用通用播放键
+    fun videoApps_sharePlayGlyph_distinctBrandColors() {
+        // 四家视频统一播放键线条，仅底色不同
         assertEquals("@mark/play", ElderAppTileIcons.specFor("com.qiyi.video")!!.mark)
         assertEquals("@mark/play", ElderAppTileIcons.specFor("com.tencent.qqlive")!!.mark)
+        assertEquals("@mark/play", ElderAppTileIcons.specFor("com.youku.phone")!!.mark)
+        assertEquals(0xFF00BE06L, ElderAppTileIcons.specFor("com.qiyi.video")!!.bgHex)
+        assertEquals(0xFFFF7A21L, ElderAppTileIcons.specFor("com.tencent.qqlive")!!.bgHex)
+        assertEquals(0xFF00B7EFL, ElderAppTileIcons.specFor("com.youku.phone")!!.bgHex)
+    }
+
+    @Test
+    fun musicApps_shareNoteGlyph_lineStyle() {
+        // 抖音 / QQ音乐 / 网易云统一音符线条，品牌色区分
+        assertEquals("@mark/note", ElderAppTileIcons.specFor("com.ss.android.ugc.aweme")!!.mark)
+        assertEquals("@mark/note", ElderAppTileIcons.specFor("com.tencent.qqmusic")!!.mark)
+        assertEquals("@mark/note", ElderAppTileIcons.specFor("com.netease.cloudmusic")!!.mark)
+    }
+
+    @Test
+    fun retiredOfficialMarks_noLongerMapped() {
+        assertNull(ElderAppTileIcons.specFor("@mark/ks"))
+        assertNull(ElderAppTileIcons.specFor("@mark/ncm"))
     }
 }
